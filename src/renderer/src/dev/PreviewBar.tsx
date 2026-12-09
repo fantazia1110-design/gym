@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
+import { Database, FileJson, FlaskConical, RotateCcw } from 'lucide-react';
+import { StatusDot } from '@renderer/components/ui';
 import { fetchPreviewInfo, previewDownloadUrl, resetPreviewData, type PreviewInfo } from './browser-preview';
 
 /** Dev-only trial toolbar; never included in production bundles. */
@@ -41,33 +43,36 @@ export function PreviewBar() {
     }
   };
 
+  const linkClass =
+    'inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-[var(--gym-border-strong)] bg-[var(--gym-surface)] px-2.5 py-1 font-semibold transition-colors hover:border-[var(--gym-primary)] hover:bg-[var(--gym-primary-soft)]';
+
   return (
-    <div className="flex h-10 items-center justify-between gap-2 border-b border-[var(--gym-border)] bg-[var(--gym-surface-alt)] px-3 text-[11px] text-[var(--gym-text)]">
-      <div className="flex min-w-0 items-center gap-2">
-        <span className="inline-flex shrink-0 items-center rounded-full border border-[var(--gym-info-solid)] bg-[var(--gym-info-soft)] px-2 py-0.5 font-bold text-[var(--gym-info)]">
+    <div className="no-print flex min-h-11 shrink-0 flex-wrap items-center justify-between gap-2 border-b border-[var(--gym-border)] bg-[rgb(var(--gym-surface-rgb)/0.92)] px-3 py-1.5 text-[11px] text-[var(--gym-text)] backdrop-blur">
+      <div className="flex min-w-0 items-center gap-2.5">
+        <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-[rgb(var(--gym-info-rgb)/0.4)] bg-[var(--gym-info-soft)] px-2.5 py-0.5 font-bold text-[var(--gym-info)]">
+          <FlaskConical aria-hidden="true" className="size-3" />
           تجربة متصفح · Browser trial
         </span>
-        <span className="truncate text-[var(--gym-text-muted)]">
-          {error
-            ? 'خدمات المعاينة تُعيد التشغيل… / Preview services restarting…'
-            : info?.setupCompleted
-              ? `SQLite + Main فعليان · ${info.backupCount} backup(s) · بيانات معزولة (.tmp/browser-preview)`
-              : 'SQLite + Argon2id + Backup فعلية · بيانات معزولة قابلة لإعادة الضبط'}
+        <span className="flex min-w-0 items-center gap-1.5 truncate text-[var(--gym-text-muted)]">
+          <StatusDot tone={error ? 'warning' : 'success'} pulse={!error} />
+          <span className="truncate">
+            {error
+              ? 'خدمات المعاينة تُعيد التشغيل… / Preview services restarting…'
+              : info?.setupCompleted
+                ? `SQLite + Main فعليان · ${info.backupCount} backup(s) · بيانات معزولة (.tmp/browser-preview)`
+                : 'SQLite + Argon2id + Backup فعلية · بيانات معزولة قابلة لإعادة الضبط'}
+          </span>
         </span>
       </div>
       <div className="flex shrink-0 items-center gap-1.5">
         {info?.latestVerified ? (
           <>
-            <a
-              href={previewDownloadUrl(info.latestVerified.id, 'sqlite')}
-              className="rounded-[var(--gym-radius-input)] border border-[var(--gym-border-strong)] px-2 py-1 font-semibold hover:bg-[var(--gym-surface)]"
-            >
+            <a href={previewDownloadUrl(info.latestVerified.id, 'sqlite')} className={linkClass}>
+              <Database aria-hidden="true" className="size-3" />
               تنزيل النسخة .sqlite
             </a>
-            <a
-              href={previewDownloadUrl(info.latestVerified.id, 'manifest')}
-              className="hidden rounded-[var(--gym-radius-input)] border border-[var(--gym-border-strong)] px-2 py-1 font-semibold hover:bg-[var(--gym-surface)] sm:inline-block"
-            >
+            <a href={previewDownloadUrl(info.latestVerified.id, 'manifest')} className={`${linkClass} hidden sm:inline-flex`}>
+              <FileJson aria-hidden="true" className="size-3" />
               manifest
             </a>
           </>
@@ -76,8 +81,9 @@ export function PreviewBar() {
           type="button"
           disabled={resetting}
           onClick={() => void reset()}
-          className="cursor-pointer rounded-[var(--gym-radius-input)] border border-[var(--gym-danger-solid)] px-2 py-1 font-semibold text-[var(--gym-danger)] hover:bg-[var(--gym-danger-soft)] disabled:opacity-60"
+          className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-[rgb(var(--gym-danger-rgb)/0.45)] px-2.5 py-1 font-semibold text-[var(--gym-danger)] transition-colors hover:bg-[var(--gym-danger-soft)] disabled:cursor-not-allowed disabled:opacity-60"
         >
+          <RotateCcw aria-hidden="true" className={resetting ? 'size-3 animate-spin' : 'size-3'} />
           {resetting ? '…' : 'إعادة ضبط التجربة / Reset'}
         </button>
       </div>

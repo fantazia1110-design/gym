@@ -1,4 +1,4 @@
-import { hexToRgb } from './color';
+import { bestOnColor, contrastRatio, hexToRgb, mixHex, normalizeHex } from './color';
 import type { ThemeAppearance, ThemeColors, ThemeDefinition } from './types';
 
 const TONE_NAMES = [
@@ -14,10 +14,29 @@ const TONE_KEYS = [
 ] as const;
 
 function kebab(key: string): string {
-  return key.replace(/[A-Z]/g, (m) => `-${m.toLowerCase()}`);
+  return key
+    .replace(/([a-z])(\d+)$/g, '$1-$2')
+    .replace(/[A-Z]/g, (m) => `-${m.toLowerCase()}`);
 }
 
-export function colorsToCssVars(colors: ThemeColors): Record<string, string> {
+/**
+ * Button fills keep `primary` (audited against `primaryForeground`). Small brand text/icons on
+ * surface/primarySoft use this derived tone so deep fills such as Crimson also meet WCAG AA as text.
+ * Derived at CSS-var time so schema v1 exports & custom overrides remain backward-compatible.
+ */
+export function resolvePrimaryText(colors: ThemeColors, minRatio = 4.5): string {
+  const backdrops = [colors.surface, colors.surfaceAlt, colors.primarySoft, colors.bg];
+  const passes = (fg: string) => backdrops.every((bg) => contrastRatio(fg, bg) + 1e-9 >= minRatio);
+  if (passes(colors.primary)) return normalizeHex(colors.primary);
+  const toward = bestOnColor(colors.surface) === '#ffffff' ? '#ffffff' : '#000000';
+  for (let step = 5; step <= 100; step += 5) {
+    const candidate = mixHex(colors.primary, toward, step / 100);
+    if (passes(candidate)) return candidate;
+  }
+  return normalizeHex(colors.text);
+}
+
+export function colorsToCssVars(colors: ThemeColors, primaryTextMinRatio = 4.5): Record<string, string> {
   const out: Record<string, string> = {};
   const addColor = (name: string, hex: string) => {
     out[`--gym-${name}`] = hex;
@@ -37,14 +56,15 @@ export function colorsToCssVars(colors: ThemeColors): Record<string, string> {
     addColor(`${name}-solid`, tone.solid);
     addColor(`on-${name}`, tone.onSolid);
   });
+  addColor('primary-text', resolvePrimaryText(colors, primaryTextMinRatio));
   return out;
 }
 
 export const SHADOW_VALUES: Record<ThemeAppearance['shadow'], string> = {
   none: 'none',
-  sm: '0 1px 2px rgb(0 0 0 / 0.08), 0 1px 3px rgb(0 0 0 / 0.10)',
-  md: '0 4px 12px rgb(0 0 0 / 0.14), 0 2px 4px rgb(0 0 0 / 0.10)',
-  lg: '0 12px 32px rgb(0 0 0 / 0.22), 0 4px 10px rgb(0 0 0 / 0.12)',
+  sm: '0 1px 2px rgb(0 0 0 / 0.06), 0 2px 6px -2px rgb(0 0 0 / 0.10)',
+  md: '0 1px 2px rgb(0 0 0 / 0.08), 0 8px 24px -10px rgb(0 0 0 / 0.24)',
+  lg: '0 2px 4px rgb(0 0 0 / 0.10), 0 20px 44px -16px rgb(0 0 0 / 0.34)',
 };
 
 export const FONT_STACKS: Record<ThemeAppearance['fontFamily'], string> = {
@@ -83,7 +103,7 @@ export function appearanceToCssVars(a: ThemeAppearance): Record<string, string> 
 export function themeToCssVars(theme: ThemeDefinition): Record<string, string> {
   return {
     'color-scheme': theme.mode,
-    ...colorsToCssVars(theme.colors),
+    ...colorsToCssVars(theme.colors, theme.key === 'high-contrast' ? 7 : 4.5),
     ...appearanceToCssVars(theme.appearance),
   };
 }

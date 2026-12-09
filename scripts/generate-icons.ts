@@ -68,20 +68,41 @@ function roundedBoxSdf(px: number, py: number, cx: number, cy: number, hw: numbe
   return Math.hypot(ox, oy) + Math.min(Math.max(qx, qy), 0) - r;
 }
 
+interface Rgb {
+  r: number;
+  g: number;
+  b: number;
+}
+
+function mixRgb(a: Rgb, b: Rgb, w: number): Rgb {
+  const t = clamp01(w);
+  return { r: a.r + (b.r - a.r) * t, g: a.g + (b.g - a.g) * t, b: a.b + (b.b - a.b) * t };
+}
+
+/** Maps a 40x40 SVG viewBox rounded rect into the icon's inner [0.20..0.80] mark region. */
+function svgRectSdf(px: number, py: number, n: number, x: number, y: number, w: number, h: number, rx: number): number {
+  const s = n * 0.6 / 40;
+  const o = n * 0.2;
+  return roundedBoxSdf(px, py, o + (x + w / 2) * s, o + (y + h / 2) * s, (w / 2) * s, (h / 2) * s, rx * s);
+}
+
 /**
- * Renders the local app mark: rounded-square Midnight Black surface with a Royal/Primary dumbbell glyph.
- * Palette comes from centralized design tokens (no independent brand color drift).
+ * Renders the local app mark: top-lit Midnight Black squircle, hairline inner rim, and a vertical
+ * gold-gradient dumbbell matching BrandMark. Palette comes solely from centralized design tokens.
  */
 export function renderIconPng(size: number): Buffer {
   const theme = getBuiltInTheme('midnight-black');
-  const bg = hexToRgb(theme.colors.surface);
-  const fg = hexToRgb(theme.colors.primary);
-  const accent = hexToRgb(theme.colors.primaryForeground);
+  const c = theme.colors;
+  const baseTop = hexToRgb(c.surface);
+  const baseBottom = hexToRgb(c.bg);
+  const goldTop = hexToRgb(c.accent);
+  const goldMid = hexToRgb(c.primary);
+  const goldBottom = hexToRgb(c.primaryActive);
   const ss = size < 48 ? 3 : 2;
   const n = size * ss;
   const out = new Uint8Array(size * size * 4);
-  const radius = n * 0.22;
-  const aa = 1.1;
+  const radius = n * 0.27;
+  const aa = 1.15;
 
   for (let y = 0; y < size; y += 1) {
     for (let x = 0; x < size; x += 1) {
@@ -90,28 +111,35 @@ export function renderIconPng(size: number): Buffer {
         for (let sx = 0; sx < ss; sx += 1) {
           const px = (x + (sx + 0.5) / ss) * ss;
           const py = (y + (sy + 0.5) / ss) * ss;
+          const v = py / n;
           const dBg = roundedBoxSdf(px, py, n / 2, n / 2, n * 0.47, n * 0.47, radius);
           const covBg = clamp01(0.5 - dBg / aa);
-          // Dumbbell: center bar + inner & outer weight plates on both ends.
-          const dBar = roundedBoxSdf(px, py, n / 2, n / 2, n * 0.25, n * 0.045, n * 0.035);
-          const dL1 = roundedBoxSdf(px, py, n * 0.31, n / 2, n * 0.045, n * 0.19, n * 0.035);
-          const dR1 = roundedBoxSdf(px, py, n * 0.69, n / 2, n * 0.045, n * 0.19, n * 0.035);
-          const dL2 = roundedBoxSdf(px, py, n * 0.215, n / 2, n * 0.035, n * 0.135, n * 0.028);
-          const dR2 = roundedBoxSdf(px, py, n * 0.785, n / 2, n * 0.035, n * 0.135, n * 0.028);
-          const dGlyph = Math.min(dBar, dL1, dR1, dL2, dR2);
-          const covGlyph = clamp01(0.5 - dGlyph / aa) * covBg;
-          const dCollar = roundedBoxSdf(px, py, n / 2, n / 2, n * 0.085, n * 0.052, n * 0.025);
-          const covCollar = clamp01(0.5 - dCollar / aa) * covBg;
 
-          const pr = fg.r * covGlyph + bg.r * (1 - covGlyph);
-          const pg = fg.g * covGlyph + bg.g * (1 - covGlyph);
-          const pb = fg.b * covGlyph + bg.b * (1 - covGlyph);
-          const cr = accent.r * covCollar + pr * (1 - covCollar);
-          const cg = accent.g * covCollar + pg * (1 - covCollar);
-          const cb = accent.b * covCollar + pb * (1 - covCollar);
-          r += cr * covBg;
-          g += cg * covBg;
-          b += cb * covBg;
+          // Base squircle: subtle vertical depth + soft top-center sheen from primary gold.
+          let col = mixRgb(baseTop, baseBottom, v * 0.85);
+          const sheen = Math.max(0, 1 - Math.hypot((px / n - 0.5) / 0.55, (v - 0.05) / 0.6)) * 0.09;
+          col = mixRgb(col, goldMid, sheen);
+
+          // Hairline top inner rim (non-textual bevel).
+          const rimBand = Math.max(0, 1 - Math.abs(dBg + n * 0.014) / (n * 0.008));
+          const rimWeight = rimBand * Math.max(0, 1 - v * 1.7) * 0.28;
+          col = mixRgb(col, goldTop, rimWeight);
+
+          // Dumbbell glyph aligned with BrandMark's 40x40 viewBox.
+          const dOuterL = svgRectSdf(px, py, n, 5, 13.5, 4, 13, 1.6);
+          const dOuterR = svgRectSdf(px, py, n, 31, 13.5, 4, 13, 1.6);
+          const dInnerL = svgRectSdf(px, py, n, 10.5, 10, 4.2, 20, 1.8);
+          const dInnerR = svgRectSdf(px, py, n, 25.3, 10, 4.2, 20, 1.8);
+          const dBar = svgRectSdf(px, py, n, 14.7, 17.8, 10.6, 4.4, 1.6);
+          const covOuter = clamp01(0.5 - Math.min(dOuterL, dOuterR) / aa) * 0.8;
+          const covInner = clamp01(0.5 - Math.min(dInnerL, dInnerR, dBar) / aa);
+          const glyphT = clamp01((v - 0.32) / 0.36);
+          const gold = glyphT < 0.5 ? mixRgb(goldTop, goldMid, glyphT * 2) : mixRgb(goldMid, goldBottom, (glyphT - 0.5) * 2);
+          col = mixRgb(col, gold, Math.max(covOuter, covInner) * covBg);
+
+          r += col.r * covBg;
+          g += col.g * covBg;
+          b += col.b * covBg;
           a += covBg;
         }
       }
@@ -165,7 +193,7 @@ export function generateIcons(outDir = path.resolve('build/icons'), rendererPubl
     encodeIco([16, 24, 32, 48, 64, 128, 256].map((s) => ({ size: s, png: pngs.get(s)! }))),
   );
   fs.mkdirSync(rendererPublicDir, { recursive: true });
-  fs.writeFileSync(path.join(rendererPublicDir, 'app-icon.png'), pngs.get(64)!);
+  fs.writeFileSync(path.join(rendererPublicDir, 'app-icon.png'), pngs.get(128)!);
   return { outDir, png512, icoPath, sizes };
 }
 

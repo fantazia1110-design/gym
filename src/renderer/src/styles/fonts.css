@@ -1,10 +1,19 @@
 /* Bundled locally from @fontsource packages — zero CDN / remote font requests. */
+/* Real cuts for 400/500/600/700/800 prevent synthetic bold on Arabic headings & medium UI labels. */
 @font-face {
   font-family: 'Cairo';
   font-style: normal;
   font-weight: 400;
   font-display: swap;
   src: url('@fontsource/cairo/files/cairo-arabic-400-normal.woff2') format('woff2');
+  unicode-range: U+0600-06FF, U+0750-077F, U+0870-088E, U+0890-0891, U+0897-08E1, U+08E3-08FF, U+200C-200E, U+2010-2011, U+204F, U+2E41, U+FB50-FDFF, U+FE70-FE74, U+FE76-FEFC;
+}
+@font-face {
+  font-family: 'Cairo';
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url('@fontsource/cairo/files/cairo-arabic-500-normal.woff2') format('woff2');
   unicode-range: U+0600-06FF, U+0750-077F, U+0870-088E, U+0890-0891, U+0897-08E1, U+08E3-08FF, U+200C-200E, U+2010-2011, U+204F, U+2E41, U+FB50-FDFF, U+FE70-FE74, U+FE76-FEFC;
 }
 @font-face {
@@ -26,9 +35,24 @@
 @font-face {
   font-family: 'Cairo';
   font-style: normal;
+  font-weight: 800;
+  font-display: swap;
+  src: url('@fontsource/cairo/files/cairo-arabic-800-normal.woff2') format('woff2');
+  unicode-range: U+0600-06FF, U+0750-077F, U+0870-088E, U+0890-0891, U+0897-08E1, U+08E3-08FF, U+200C-200E, U+2010-2011, U+204F, U+2E41, U+FB50-FDFF, U+FE70-FE74, U+FE76-FEFC;
+}
+@font-face {
+  font-family: 'Cairo';
+  font-style: normal;
   font-weight: 400;
   font-display: swap;
   src: url('@fontsource/cairo/files/cairo-latin-400-normal.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'Cairo';
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url('@fontsource/cairo/files/cairo-latin-500-normal.woff2') format('woff2');
 }
 @font-face {
   font-family: 'Cairo';
@@ -43,6 +67,13 @@
   font-weight: 700;
   font-display: swap;
   src: url('@fontsource/cairo/files/cairo-latin-700-normal.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'Cairo';
+  font-style: normal;
+  font-weight: 800;
+  font-display: swap;
+  src: url('@fontsource/cairo/files/cairo-latin-800-normal.woff2') format('woff2');
 }
 @font-face {
   font-family: 'Inter';
@@ -71,4 +102,11 @@
   font-weight: 700;
   font-display: swap;
   src: url('@fontsource/inter/files/inter-latin-700-normal.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'Inter';
+  font-style: normal;
+  font-weight: 800;
+  font-display: swap;
+  src: url('@fontsource/inter/files/inter-latin-800-normal.woff2') format('woff2');
 }

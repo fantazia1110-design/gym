@@ -28,3 +28,11 @@
   - `T-P02-04`: واجهة هيكلية `ThemeTargetElement` صالحة لـ DOM وNode.
 - **المتبقي:** شاشة Theme Studio الكاملة (إنشاء/تعديل/نسخ/إعادة تسمية/حذف مخصص/استيراد/تصدير/افتراضي/معاينة حية/إعادة ضبط/ثيم لكل مستخدم) فوق `theme_presets` و`user_preferences` وتُختبر UI + تكاملًا في P14.
 - **قرار الانتقال للمرحلة التالية:** **ناجح لنواة التصميم والثيمات — انتقال إلى PHASE 03** مع إبقاء بند شاشة Theme Studio مفتوحًا صراحة ضمن خطة P14.
+
+---
+
+## ملحق ما بعد البوابة — تحديث الواجهة البصرية (2026-12-09 23:25 UTC)
+- **سياق:** بعد ملاحظة المستخدم أن الشكل تقليدي، أُعيد تصميم طبقة Renderer بالكامل فوق نفس الرموز المركزية (`--gym-*`) دون أي `#hex` في `.tsx` (خلفية `app-canvas` محيطية، `glass-panel`/`surface-card` بحدود داخلية، حقول وحالات `focus/invalid/autofill`، `gym-checkbox` وSelect مخصّصان، أوزان Cairo `500/800` وInter `800` محليًا، أيقونات `lucide-react`، معاينات مصغّرة للمظاهر، واحترام `reduced/none` و`high-contrast`).
+- **`B-P02-04` (اكتُشف باختبار حلّ المتغيرات الجديد وأُصلح):** `kebab('chart1'..'chart6')` في `css-vars.ts` كانت تُصدر `--gym-chart1` بينما `build-tokens.ts` كان يولّد `--color-chart-1: var(--gym-chart-1)` غير المعرفة. عولجت `kebab` (`chart1 → chart-1`) وأصبح `build-tokens.ts` يشتق `semanticTailwindColors` آليًا من `Object.keys(colorsToCssVars(...))` باستثناء `-rgb` لمنع أي انحراف مستقبلي.
+- **`--gym-primary-text` (+`-rgb`):** رمز مشتق وقت توليد متغيرات CSS (دون كسر مخطط التصدير `v1`) للنصوص والأيقونات الصغيرة فوق `surface`/`surfaceAlt`/`primarySoft`/`bg`؛ يُبقي `primary` إن اجتاز `4.5:1` (`7:1` في `high-contrast`) وإلا يمزجه بأقل خطوة `5%` لاجتياز الحد (`crimson`: `#e11d48` للأزرار كما هو، و`#e95676` للنص الصغير بحد أدنى `4.55:1`). أدنى تباين للنصوص فوق وهج الخلفية في المظاهر غير عالية التباين: `text ≥ 13.10:1` و`textMuted ≥ 6.29:1`.
+- **اختبارات إضافية:** `themes.test.ts` أصبحت **8/8** (تشمل حلّ كل `var(--gym-*)` و`*-rgb` في `src/renderer/src/**/*.{ts,tsx,css}` عبر المظاهر التسعة)، و`tests/ui/design-system.test.tsx` **4/4**.

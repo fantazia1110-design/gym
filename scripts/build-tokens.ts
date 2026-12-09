@@ -3,6 +3,7 @@ import path from 'node:path';
 import {
   BUILT_IN_THEMES,
   auditThemeContrast,
+  colorsToCssVars,
   getDefaultTheme,
   themeToCssVars,
 } from '../src/shared/design-tokens';
@@ -27,36 +28,11 @@ const presetBlocks = BUILT_IN_THEMES.map(
   (t) => `:root[data-theme="${t.key}"] {\n${varsBlock(themeToCssVars(t))}\n}`,
 ).join('\n\n');
 
-const semanticTailwindColors = [
-  'primary', 'primary-hover', 'primary-active', 'primary-foreground', 'primary-soft',
-  'secondary', 'secondary-hover', 'secondary-foreground',
-  'accent', 'accent-foreground', 'accent-soft',
-  'bg', 'surface', 'surface-alt', 'elevated',
-  'sidebar-bg', 'sidebar-text', 'sidebar-muted', 'sidebar-active-bg', 'sidebar-active-text', 'sidebar-border',
-  'topbar-bg', 'topbar-border',
-  'text', 'text-muted', 'border', 'border-strong',
-  'success', 'success-soft', 'success-solid', 'on-success',
-  'warning', 'warning-soft', 'warning-solid', 'on-warning',
-  'danger', 'danger-soft', 'danger-solid', 'on-danger',
-  'info', 'info-soft', 'info-solid', 'on-info',
-  'sub-active', 'sub-active-soft', 'sub-active-solid', 'on-sub-active',
-  'sub-pending', 'sub-pending-soft', 'sub-pending-solid', 'on-sub-pending',
-  'sub-frozen', 'sub-frozen-soft', 'sub-frozen-solid', 'on-sub-frozen',
-  'sub-expiring', 'sub-expiring-soft', 'sub-expiring-solid', 'on-sub-expiring',
-  'sub-expired', 'sub-expired-soft', 'sub-expired-solid', 'on-sub-expired',
-  'sub-cancelled', 'sub-cancelled-soft', 'sub-cancelled-solid', 'on-sub-cancelled',
-  'sub-suspended', 'sub-suspended-soft', 'sub-suspended-solid', 'on-sub-suspended',
-  'att-present', 'att-present-soft', 'att-present-solid', 'on-att-present',
-  'att-inside', 'att-inside-soft', 'att-inside-solid', 'on-att-inside',
-  'att-rejected', 'att-rejected-soft', 'att-rejected-solid', 'on-att-rejected',
-  'att-late', 'att-late-soft', 'att-late-solid', 'on-att-late',
-  'att-absent', 'att-absent-soft', 'att-absent-solid', 'on-att-absent',
-  'button-disabled-bg', 'button-disabled-text',
-  'table-header-bg', 'table-header-text', 'table-row-even', 'table-row-hover', 'table-border',
-  'input-bg', 'input-text', 'input-border', 'input-placeholder',
-  'dropdown-bg', 'dropdown-hover', 'modal-bg', 'overlay-bg', 'toast-bg', 'toast-text', 'focus-ring',
-  'chart-1', 'chart-2', 'chart-3', 'chart-4', 'chart-5', 'chart-6', 'chart-grid', 'chart-label',
-];
+// Derive semantic color names directly from colorsToCssVars so @theme inline can never drift
+// from emitted --gym-* variables (catches naming mismatches such as chart1 vs chart-1).
+const semanticTailwindColors = Object.keys(colorsToCssVars(light.colors))
+  .filter((k) => k.startsWith('--gym-') && !k.endsWith('-rgb'))
+  .map((k) => k.slice('--gym-'.length));
 
 const themeInline = semanticTailwindColors
   .map((name) => `  --color-${name}: var(--gym-${name});`)

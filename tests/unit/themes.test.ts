@@ -10,6 +10,7 @@ import {
   contrastRatio,
   getBuiltInTheme,
   getDefaultTheme,
+  mixHex,
   normalizeHex,
   parseExportedTheme,
   parseThemeDefinition,
@@ -107,6 +108,64 @@ describe('PHASE 02 — centralized design tokens & 9 curated presets', () => {
     expect(dataset['motion']).toBe('reduced');
     expect(set.get('--gym-bg')).toBe(theme.colors.bg);
     expect(classes.get('dark')).toBe(true);
+  });
+
+  it('derives AA brand text (--gym-primary-text) and keeps text legible over ambient canvas glows', () => {
+    for (const theme of BUILT_IN_THEMES) {
+      const vars = themeToCssVars(theme);
+      const c = theme.colors;
+      const brandText = vars['--gym-primary-text']!;
+      const min = theme.key === 'high-contrast' ? 7 : 4.5;
+      expect(vars['--gym-primary']).toBe(c.primary);
+      expect(vars['--gym-primary-text-rgb']).toMatch(/^\d{1,3} \d{1,3} \d{1,3}$/);
+      for (const bg of [c.surface, c.surfaceAlt, c.primarySoft, c.bg]) {
+        expect(contrastRatio(brandText, bg), `${theme.key}: primaryText on ${bg}`).toBeGreaterThanOrEqual(min);
+      }
+      if (theme.key !== 'high-contrast') {
+        const dark = theme.mode === 'dark';
+        for (const glow of [mixHex(c.bg, c.primary, dark ? 0.11 : 0.07), mixHex(c.bg, c.accent, dark ? 0.08 : 0.05)]) {
+          expect(contrastRatio(c.text, glow), `${theme.key}: text on glow`).toBeGreaterThanOrEqual(4.5);
+          expect(contrastRatio(c.textMuted, glow), `${theme.key}: muted on glow`).toBeGreaterThanOrEqual(4.5);
+        }
+      }
+    }
+    // Deep button fill override remains exact for buttons while derived text tone adapts for AA.
+    const overridden = applyColorOverrides(getBuiltInTheme('dark-professional'), { primary: '#e11d48' });
+    const vars = colorsToCssVars(overridden.colors);
+    expect(vars['--gym-primary']).toBe('#e11d48');
+    expect(contrastRatio(vars['--gym-primary-text']!, overridden.colors.primarySoft)).toBeGreaterThanOrEqual(4.5);
+  });
+
+  it('resolves every var(--gym-*) and -rgb reference used by renderer TS/TSX/CSS across all 9 presets', () => {
+    const root = path.resolve('src/renderer/src');
+    const files: string[] = [];
+    const walk = (dir: string) => {
+      for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+        const full = path.join(dir, entry.name);
+        if (entry.isDirectory()) walk(full);
+        else if (/\.(tsx|ts|css)$/.test(entry.name)) files.push(full);
+      }
+    };
+    walk(root);
+    const indexCss = fs.readFileSync(path.join(root, 'styles/index.css'), 'utf8');
+    const locallyDefined = new Set(
+      [...indexCss.matchAll(/(--gym-[a-z0-9-]+)\s*:/g)].map((m) => m[1]!),
+    );
+    const referenced = new Set<string>();
+    for (const file of files) {
+      const text = fs.readFileSync(file, 'utf8');
+      for (const m of text.matchAll(/var\(\s*(--gym-[a-z0-9-]+)/g)) {
+        referenced.add(m[1]!);
+      }
+    }
+    expect(referenced.size).toBeGreaterThan(25);
+    for (const theme of BUILT_IN_THEMES) {
+      const vars = themeToCssVars(theme);
+      const missing = [...referenced].filter((name) => !(name in vars) && !locallyDefined.has(name));
+      const missingRgb = [...referenced].filter((name) => name.endsWith('-rgb') && !(name in vars));
+      expect(missing, `${theme.key} missing vars`).toEqual([]);
+      expect(missingRgb, `${theme.key} missing -rgb vars`).toEqual([]);
+    }
   });
 
   it('keeps raw hex colors out of renderer TSX components (single token source)', () => {

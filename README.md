@@ -17,7 +17,7 @@
 ```bash
 npm ci
 npm run typecheck        # فحص Node (Main/Preload/Domain/Application/Scripts) + فحص Web (Renderer)
-npm run test:all         # جميع اختبارات Node + واجهة jsdom (100/100 ناجحة حاليًا)
+npm run test:all         # جميع اختبارات Node + واجهة jsdom (106/106 ناجحة حاليًا)
 npm run verify:migrations
 npm run db:check
 npm run build            # icons -> tokens -> Main + preload.cjs المُحزَّم -> Renderer بـ CSP محلي
@@ -48,7 +48,7 @@ npx electron .           # بعد توفر ثنائي Electron على مضيف �
 | النطاق | الحالة | التحقق |
 |---|---|---|
 | **P00–P01** البيئة، العقود، الصلاحيات (>130 صلاحية / 8 أدوار / 22 وحدة)، المسارات المحلية الآمنة | ناجح | `docs/phases/PHASE-00.md`, `PHASE-01.md` |
-| **P02** نظام التصميم المركزي: 9 مظاهر مضبوطة التباين، كثافات، حركة مخفّضة، بلا `#hex` في `.tsx` | ناجح | `npm run tokens` + `docs/phases/PHASE-02.md` |
+| **P02** نظام التصميم المركزي: 9 مظاهر مضبوطة التباين (+ `--gym-primary-text` للنص الصغير)، واجهة حديثة بأيقونات Lucide وخطوط Cairo/Inter كاملة الأوزان، كثافات، حركة مخفّضة، بلا `#hex` في `.tsx` | ناجح (+ تحديث بصري وإصلاح `B-P02-04` بالملحق) | `npm run tokens` + `docs/phases/PHASE-02.md` |
 | **P03** قاعدة البيانات v3: 94 جدولًا `STRICT` (99 مع FTS)، 295 فهرسًا، 40 Trigger عدم تعديل/عكس، FTS5 عربي/هاتف، ترحيلات ببصمات SHA‑256 | ناجح | `docs/phases/PHASE-03.md`, `docs/reports/database-test-report.md` |
 | نواة Domain/Security: أموال صحيحة `minor`/`bps`/أكبر باقٍ، اشتراكات وحضور وتسعير ومخزون ورواتب وGFS وOutbox، Argon2id (`19456/2/1`) + `parseOptions` rehash، مفاتيح استرداد Base32، RBAC مع تغلّب `deny`، تدقيق متسلسل، Idempotency، ترقيم | مختبَر | `tests/unit`, `tests/security`, `tests/db` |
 | **P04** معالج أول تشغيل (5 خطوات) + Owner + رصيد افتتاحي غير تشغيلي + preflight + أول نسخة `first_run` موثّقة قبل إعلان الاكتمال + استئناف آمن + نسخة `pre_migration` قبل ترقية قاعدة مأهولة + تعافٍ ظاهر عبر `app.retryStartup` | ناجح | `docs/phases/PHASE-04.md` (4 Node/Integration suites + UI) |

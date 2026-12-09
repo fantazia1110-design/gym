@@ -17,9 +17,11 @@ async function mount(): Promise<void> {
 
   createRoot(container).render(
     <StrictMode>
-      {trialBar}
-      <div className={trialBar ? 'h-[calc(100%-2.5rem)]' : 'h-full'}>
-        <App />
+      <div className="flex h-full flex-col">
+        {trialBar}
+        <div className="min-h-0 flex-1">
+          <App />
+        </div>
       </div>
     </StrictMode>,
   );
