@@ -1,0 +1,78 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import react from '@vitejs/plugin-react';
+import tailwindcss from '@tailwindcss/vite';
+import { defineConfig, type Plugin } from 'vite';
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+
+interface CspDirective {
+  name: string;
+  sources: string[];
+}
+
+function productionCspFromJson(): string {
+  // Same single source as src/shared/security/csp.ts, read as JSON so Vite never mixes CJS/ESM loaders.
+  const raw = JSON.parse(fs.readFileSync(path.join(here, 'src/shared/security/csp.json'), 'utf8')) as {
+    directives: CspDirective[];
+  };
+  return raw.directives.map((d) => `${d.name} ${d.sources.join(' ')}`).join('; ');
+}
+
+function productionCspMeta(): Plugin {
+  return {
+    name: 'gym-production-csp-meta',
+    transformIndexHtml: {
+      order: 'post',
+      handler(html, ctx) {
+        // Dev HMR needs the loopback dev origin supplied by Main's response header CSP; production
+        // file:// loads get the strict local-only CSP directly in built index.html.
+        if (!ctx.bundle) return [];
+        return [
+          {
+            tag: 'meta',
+            attrs: { 'http-equiv': 'Content-Security-Policy', content: productionCspFromJson() },
+            injectTo: 'head-prepend',
+          },
+        ];
+      },
+    },
+  };
+}
+
+export default defineConfig({
+  root: path.join(here, 'src/renderer'),
+  base: './',
+  plugins: [react(), tailwindcss(), productionCspMeta()],
+  resolve: {
+    alias: {
+      '@shared': path.join(here, 'src/shared'),
+      '@renderer': path.join(here, 'src/renderer/src'),
+    },
+  },
+  server: {
+    host: '127.0.0.1',
+    port: 5173,
+    strictPort: true,
+    allowedHosts: ['.e2b.app', 'localhost', '127.0.0.1'],
+  },
+  build: {
+    outDir: path.join(here, 'dist/renderer'),
+    emptyOutDir: true,
+    target: 'chrome142',
+    // Tailwind v4 Rolldown transform emits no CSS map; dev server keeps full maps.
+    sourcemap: false,
+    chunkSizeWarningLimit: 900,
+    rollupOptions: {
+      output: {
+        manualChunks(id: string) {
+          if (!id.includes('node_modules')) return undefined;
+          if (id.includes('/recharts/') || id.includes('/d3-')) return 'charts';
+          if (id.includes('/react/') || id.includes('/react-dom/') || id.includes('/react-router')) return 'vendor';
+          return undefined;
+        },
+      },
+    },
+  },
+});

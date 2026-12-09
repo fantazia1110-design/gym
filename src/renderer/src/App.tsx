@@ -1,0 +1,175 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { MonitorX, RefreshCw } from 'lucide-react';
+import type { ErrorPayload } from '@shared/errors';
+import type { AuthResultDto, BootstrapInfoDto, FirstRunResultDto } from '@shared/ipc/contracts';
+import { Alert, BrandLockup, BrandMark, Button, Card, Spinner } from '@renderer/components/ui';
+import { SignInScreen } from '@renderer/features/auth/SignInScreen';
+import { WorkspaceHome } from '@renderer/features/home/WorkspaceHome';
+import { FirstRunWizard } from '@renderer/features/setup/FirstRunWizard';
+import { I18nProvider, useI18n } from '@renderer/i18n/I18nProvider';
+import { callIpc, errorPayloadOf, hasBridge } from '@renderer/lib/bridge';
+import { ThemeProvider, useTheme } from '@renderer/theme/ThemeProvider';
+
+type LoadState =
+  | { phase: 'loading' }
+  | { phase: 'error'; error: ErrorPayload }
+  | { phase: 'ready'; info: BootstrapInfoDto };
+
+function AppInner() {
+  const { t, setLocale } = useI18n();
+  const { setThemeKey, setDensity } = useTheme();
+  const [state, setState] = useState<LoadState>({ phase: 'loading' });
+  const [completed, setCompleted] = useState<FirstRunResultDto | null>(null);
+  // Bearer token lives only in renderer memory (never localStorage/URL/logs); reload requires sign-in.
+  const [auth, setAuth] = useState<AuthResultDto | null>(null);
+  const appliedPersistedDefaults = useRef(false);
+
+  // Apply persisted locale/theme/density once on initial bootstrap (including resume); never clobber
+  // live Step 5 preview choices when bootstrap refreshes after setup completes.
+  useEffect(() => {
+    if (state.phase !== 'ready' || appliedPersistedDefaults.current) return;
+    appliedPersistedDefaults.current = true;
+    setLocale(state.info.defaults.locale);
+    setThemeKey(state.info.defaults.themeKey);
+    setDensity(state.info.defaults.density);
+  }, [state, setLocale, setThemeKey, setDensity]);
+
+  const load = useCallback(async (retryStartup = false) => {
+    setState({ phase: 'loading' });
+    if (!hasBridge()) {
+      setState({ phase: 'error', error: { code: 'FORBIDDEN', message: 'DESKTOP_BRIDGE_UNAVAILABLE' } });
+      return;
+    }
+    try {
+      const info = retryStartup
+        ? await callIpc('app.retryStartup', {})
+        : await callIpc('app.getBootstrap', {});
+      setState({ phase: 'ready', info });
+    } catch (error) {
+      setState({ phase: 'error', error: errorPayloadOf(error) });
+    }
+  }, []);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  if (state.phase === 'loading') {
+    return (
+      <div className="app-canvas flex min-h-full items-center justify-center p-6">
+        <div className="flex flex-col items-center gap-4 text-center animate-fade-in">
+          <BrandMark size={52} />
+          <div className="flex items-center gap-2.5 text-sm font-semibold text-[var(--gym-text-muted)]">
+            <Spinner />
+            <span>{t('common.loading')}</span>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (state.phase === 'error') {
+    const noBridge = state.error.message === 'DESKTOP_BRIDGE_UNAVAILABLE';
+    return (
+      <div className="app-canvas flex min-h-full items-center justify-center p-5">
+        <Card glass className="w-full max-w-lg space-y-5 p-6 animate-pop-in">
+          <div className="flex items-center justify-between gap-3">
+            <BrandLockup title={t('app.name')} size={40} />
+            <span className="icon-tile size-10 border-[rgb(var(--gym-danger-rgb)/0.35)] text-[var(--gym-danger)]">
+              <MonitorX aria-hidden="true" className="size-5" />
+            </span>
+          </div>
+          <Alert tone="danger" title={noBridge ? 'Electron Bridge' : state.error.code}>
+            {noBridge ? (
+              <div className="space-y-2.5">
+                <p>{t('setup.noBridge')}</p>
+                <code dir="ltr" className="inline-block rounded-md border border-[var(--gym-border)] bg-[var(--gym-surface)] px-2.5 py-1 font-mono text-[11px] font-bold">
+                  DESKTOP_BRIDGE_UNAVAILABLE
+                </code>
+              </div>
+            ) : (
+              state.error.message
+            )}
+          </Alert>
+          {!noBridge ? (
+            <Button type="button" size="lg" className="w-full" onClick={() => void load(true)}>
+              <RefreshCw aria-hidden="true" className="size-4" />
+              <span>{t('common.retry')}</span>
+            </Button>
+          ) : null}
+        </Card>
+      </div>
+    );
+  }
+
+  const info = state.info;
+  if (!info.setup.setupCompleted) {
+    return (
+      <FirstRunWizard
+        info={info}
+        onCompleted={(res) => {
+          setCompleted(res);
+          setAuth(null);
+          void load();
+        }}
+      />
+    );
+  }
+
+  const switchUser = async () => {
+    if (auth) {
+      try {
+        await callIpc('auth.logout', { sessionToken: auth.token });
+      } catch {
+        // Token may already be expired; clear locally regardless.
+      }
+    }
+    setAuth(null);
+  };
+
+  if (!auth) {
+    return (
+      <SignInScreen
+        info={info}
+        initialUsername={completed?.ownerUsername ?? ''}
+        onAuthenticated={(res) => setAuth(res)}
+      />
+    );
+  }
+
+  if (auth.session.locked) {
+    return (
+      <SignInScreen
+        info={info}
+        locked={{ token: auth.token, username: auth.user.username, displayName: auth.user.displayName }}
+        onAuthenticated={(res) => setAuth(res)}
+        onSwitchUser={() => void switchUser()}
+      />
+    );
+  }
+
+  return (
+    <WorkspaceHome
+      info={info}
+      auth={auth}
+      onLocked={() => setAuth({ ...auth, session: { ...auth.session, locked: true } })}
+      onLoggedOut={() => {
+        setAuth(null);
+        setCompleted(null);
+        void load();
+      }}
+    />
+  );
+}
+
+export default function App() {
+  return (
+    <I18nProvider initialLocale="ar">
+      <ThemeProvider>
+        <div className="h-full scroll-smooth overflow-y-auto bg-[var(--gym-bg)] text-[var(--gym-text)]">
+          <AppInner />
+        </div>
+      </ThemeProvider>
+    </I18nProvider>
+  );
+}

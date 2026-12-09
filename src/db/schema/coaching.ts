@@ -1,0 +1,276 @@
+import { sql } from 'drizzle-orm';
+import {
+  type AnySQLiteColumn,
+  check,
+  index,
+  integer,
+  primaryKey,
+  sqliteTable,
+  text,
+  uniqueIndex,
+} from 'drizzle-orm/sqlite-core';
+import { bool, createdAt, currency, idColumn, jsonText, money, updatedAt } from './helpers';
+import { users } from './core';
+import { members, memberships } from './members';
+
+export const trainers = sqliteTable('trainers', {
+  id: idColumn(),
+  trainerNo: text('trainer_no').notNull(),
+  userId: text('user_id').references(() => users.id, { onDelete: 'set null' }),
+  fullName: text('full_name').notNull(),
+  fullNameEn: text('full_name_en'),
+  phone: text('phone').notNull(),
+  email: text('email'),
+  photoAttachmentId: text('photo_attachment_id'),
+  specialtiesJson: jsonText<string[]>('specialties_json').notNull().default([]),
+  certifications: text('certifications'),
+  hireDate: text('hire_date').notNull(),
+  employmentType: text('employment_type', { enum: ['full_time', 'part_time', 'freelance'] }).notNull().default('full_time'),
+  baseSalaryMinor: money('base_salary_minor'),
+  currencyCode: currency(),
+  commissionType: text('commission_type', { enum: ['none', 'percent', 'per_session', 'hybrid'] }).notNull().default('percent'),
+  ptCommissionBps: integer('pt_commission_bps').notNull().default(0),
+  classCommissionBps: integer('class_commission_bps').notNull().default(0),
+  perSessionMinor: money('per_session_minor'),
+  workingHoursJson: jsonText<Record<string, { start: string; end: string; off: boolean }>>('working_hours_json').notNull().default({}),
+  notes: text('notes'),
+  status: text('status', { enum: ['active', 'on_leave', 'inactive'] }).notNull().default('active'),
+  archivedAt: text('archived_at'),
+  createdBy: text('created_by').references((): AnySQLiteColumn => users.id),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+}, (t) => [
+  uniqueIndex('trainers_no_uq').on(t.trainerNo),
+  uniqueIndex('trainers_user_uq').on(t.userId).where(sql`${t.userId} is not null`),
+  index('trainers_status_idx').on(t.status, t.archivedAt),
+  check('trainers_money_ck', sql`${t.baseSalaryMinor} >= 0 and ${t.perSessionMinor} >= 0`),
+  check('trainers_commission_ck', sql`${t.ptCommissionBps} between 0 and 10000 and ${t.classCommissionBps} between 0 and 10000`),
+]);
+
+export const trainerMembers = sqliteTable('trainer_members', {
+  trainerId: text('trainer_id').notNull().references(() => trainers.id, { onDelete: 'cascade' }),
+  memberId: text('member_id').notNull().references(() => members.id, { onDelete: 'restrict' }),
+  assignmentType: text('assignment_type', { enum: ['primary', 'pt', 'class'] }).notNull().default('primary'),
+  assignedAt: text('assigned_at').notNull(),
+  endedAt: text('ended_at'),
+  notes: text('notes'),
+  assignedBy: text('assigned_by').references((): AnySQLiteColumn => users.id),
+}, (t) => [
+  primaryKey({ columns: [t.trainerId, t.memberId, t.assignmentType] }),
+  index('trainer_members_member_idx').on(t.memberId, t.endedAt),
+]);
+
+export const trainerSchedules = sqliteTable('trainer_schedules', {
+  id: idColumn(),
+  trainerId: text('trainer_id').notNull().references(() => trainers.id, { onDelete: 'cascade' }),
+  weekday: integer('weekday').notNull(),
+  startTime: text('start_time').notNull(),
+  endTime: text('end_time').notNull(),
+  isOff: bool('is_off', false),
+}, (t) => [
+  uniqueIndex('trainer_schedules_slot_uq').on(t.trainerId, t.weekday, t.startTime),
+  check('trainer_schedules_day_ck', sql`${t.weekday} between 0 and 6`),
+  check('trainer_schedules_time_ck', sql`${t.isOff} = 1 or ${t.endTime} > ${t.startTime}`),
+]);
+
+export const trainerLeaves = sqliteTable('trainer_leaves', {
+  id: idColumn(),
+  trainerId: text('trainer_id').notNull().references(() => trainers.id, { onDelete: 'cascade' }),
+  startDate: text('start_date').notNull(),
+  endDate: text('end_date').notNull(),
+  leaveType: text('leave_type', { enum: ['annual', 'sick', 'unpaid', 'emergency'] }).notNull().default('annual'),
+  status: text('status', { enum: ['pending', 'approved', 'rejected', 'cancelled'] }).notNull().default('pending'),
+  reason: text('reason'),
+  approvedBy: text('approved_by').references((): AnySQLiteColumn => users.id),
+  createdBy: text('created_by').references((): AnySQLiteColumn => users.id),
+  createdAt: createdAt(),
+}, (t) => [
+  index('trainer_leaves_dates_idx').on(t.trainerId, t.startDate, t.endDate, t.status),
+  check('trainer_leaves_dates_ck', sql`${t.endDate} >= ${t.startDate}`),
+]);
+
+export const trainerAttendance = sqliteTable('trainer_attendance', {
+  id: idColumn(),
+  trainerId: text('trainer_id').notNull().references(() => trainers.id, { onDelete: 'cascade' }),
+  checkInAt: text('check_in_at').notNull(),
+  checkOutAt: text('check_out_at'),
+  businessDate: text('business_date').notNull(),
+  notes: text('notes'),
+  recordedBy: text('recorded_by').references((): AnySQLiteColumn => users.id),
+  createdAt: createdAt(),
+}, (t) => [
+  uniqueIndex('trainer_attendance_open_uq').on(t.trainerId).where(sql`${t.checkOutAt} is null`),
+  index('trainer_attendance_date_idx').on(t.businessDate),
+  check('trainer_attendance_order_ck', sql`${t.checkOutAt} is null or ${t.checkOutAt} >= ${t.checkInAt}`),
+]);
+
+export const trainerRatings = sqliteTable('trainer_ratings', {
+  id: idColumn(),
+  trainerId: text('trainer_id').notNull().references(() => trainers.id, { onDelete: 'cascade' }),
+  memberId: text('member_id').references(() => members.id, { onDelete: 'set null' }),
+  rating: integer('rating').notNull(),
+  comment: text('comment'),
+  createdBy: text('created_by').references((): AnySQLiteColumn => users.id),
+  createdAt: createdAt(),
+}, (t) => [
+  index('trainer_ratings_trainer_idx').on(t.trainerId, t.createdAt),
+  check('trainer_ratings_value_ck', sql`${t.rating} between 1 and 5`),
+]);
+
+export const commissionEntries = sqliteTable('commission_entries', {
+  id: idColumn(),
+  beneficiaryType: text('beneficiary_type', { enum: ['trainer', 'sales'] }).notNull(),
+  trainerId: text('trainer_id').references(() => trainers.id, { onDelete: 'restrict' }),
+  userId: text('user_id').references(() => users.id, { onDelete: 'restrict' }),
+  sourceType: text('source_type', { enum: ['pt_session', 'class_booking', 'membership', 'sale', 'payment'] }).notNull(),
+  sourceId: text('source_id').notNull(),
+  baseMinor: money('base_minor'),
+  rateBps: integer('rate_bps').notNull().default(0),
+  amountMinor: money('amount_minor'),
+  currencyCode: currency(),
+  status: text('status', { enum: ['accrued', 'approved', 'paid', 'reversed'] }).notNull().default('accrued'),
+  earnedAt: text('earned_at').notNull(),
+  paidAt: text('paid_at'),
+  payrollRunId: text('payroll_run_id'),
+  reversesId: text('reverses_id').references((): AnySQLiteColumn => commissionEntries.id),
+  createdAt: createdAt(),
+}, (t) => [
+  uniqueIndex('commission_entries_source_uq').on(t.beneficiaryType, t.trainerId, t.userId, t.sourceType, t.sourceId).where(sql`${t.status} <> 'reversed'`),
+  index('commission_entries_trainer_idx').on(t.trainerId, t.status, t.earnedAt),
+  index('commission_entries_user_idx').on(t.userId, t.status, t.earnedAt),
+  check('commission_entries_money_ck', sql`${t.baseMinor} >= 0 and ${t.amountMinor} >= 0 and ${t.rateBps} between 0 and 10000`),
+  check('commission_entries_target_ck', sql`${t.trainerId} is not null or ${t.userId} is not null`),
+]);
+
+export const ptPackages = sqliteTable('pt_packages', {
+  id: idColumn(),
+  memberId: text('member_id').notNull().references(() => members.id, { onDelete: 'restrict' }),
+  trainerId: text('trainer_id').notNull().references(() => trainers.id, { onDelete: 'restrict' }),
+  name: text('name').notNull(),
+  totalSessions: integer('total_sessions').notNull(),
+  usedSessions: integer('used_sessions').notNull().default(0),
+  priceMinor: money('price_minor'),
+  paidMinor: money('paid_minor'),
+  currencyCode: currency(),
+  startDate: text('start_date').notNull(),
+  expiryDate: text('expiry_date'),
+  status: text('status', { enum: ['active', 'completed', 'expired', 'cancelled'] }).notNull().default('active'),
+  invoiceId: text('invoice_id'),
+  notes: text('notes'),
+  createdBy: text('created_by').references((): AnySQLiteColumn => users.id),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+}, (t) => [
+  index('pt_packages_member_idx').on(t.memberId, t.status),
+  index('pt_packages_trainer_idx').on(t.trainerId, t.status),
+  check('pt_packages_sessions_ck', sql`${t.totalSessions} > 0 and ${t.usedSessions} >= 0 and ${t.usedSessions} <= ${t.totalSessions}`),
+  check('pt_packages_money_ck', sql`${t.priceMinor} >= 0 and ${t.paidMinor} >= 0 and ${t.paidMinor} <= ${t.priceMinor}`),
+]);
+
+export const ptSessions = sqliteTable('pt_sessions', {
+  id: idColumn(),
+  packageId: text('package_id').references(() => ptPackages.id, { onDelete: 'restrict' }),
+  memberId: text('member_id').notNull().references(() => members.id, { onDelete: 'restrict' }),
+  trainerId: text('trainer_id').notNull().references(() => trainers.id, { onDelete: 'restrict' }),
+  scheduledStart: text('scheduled_start').notNull(),
+  scheduledEnd: text('scheduled_end').notNull(),
+  durationMinutes: integer('duration_minutes').notNull(),
+  priceMinor: money('price_minor'),
+  paidMinor: money('paid_minor'),
+  currencyCode: currency(),
+  status: text('status', { enum: ['scheduled', 'checked_in', 'completed', 'no_show', 'cancelled', 'rescheduled'] }).notNull().default('scheduled'),
+  attendanceMarkedAt: text('attendance_marked_at'),
+  completedAt: text('completed_at'),
+  cancelledAt: text('cancelled_at'),
+  cancelReason: text('cancel_reason'),
+  rescheduledFromId: text('rescheduled_from_id').references((): AnySQLiteColumn => ptSessions.id),
+  trainerNotes: text('trainer_notes'),
+  memberFeedback: text('member_feedback'),
+  rating: integer('rating'),
+  commissionEntryId: text('commission_entry_id'),
+  invoiceId: text('invoice_id'),
+  createdBy: text('created_by').references((): AnySQLiteColumn => users.id),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+}, (t) => [
+  uniqueIndex('pt_sessions_reschedule_uq').on(t.rescheduledFromId).where(sql`${t.rescheduledFromId} is not null`),
+  index('pt_sessions_trainer_time_idx').on(t.trainerId, t.scheduledStart, t.status),
+  index('pt_sessions_member_time_idx').on(t.memberId, t.scheduledStart),
+  index('pt_sessions_package_idx').on(t.packageId, t.status),
+  index('pt_sessions_start_idx').on(t.scheduledStart, t.status),
+  check('pt_sessions_time_ck', sql`${t.scheduledEnd} > ${t.scheduledStart} and ${t.durationMinutes} > 0`),
+  check('pt_sessions_money_ck', sql`${t.priceMinor} >= 0 and ${t.paidMinor} >= 0 and ${t.paidMinor} <= ${t.priceMinor}`),
+  check('pt_sessions_rating_ck', sql`${t.rating} is null or ${t.rating} between 1 and 5`),
+]);
+
+export const groupClasses = sqliteTable('group_classes', {
+  id: idColumn(),
+  code: text('code').notNull(),
+  name: text('name').notNull(),
+  nameEn: text('name_en'),
+  description: text('description'),
+  category: text('category'),
+  defaultTrainerId: text('default_trainer_id').references(() => trainers.id, { onDelete: 'set null' }),
+  defaultDurationMinutes: integer('default_duration_minutes').notNull().default(60),
+  defaultCapacity: integer('default_capacity').notNull().default(20),
+  dropInPriceMinor: money('drop_in_price_minor'),
+  includedInPlansJson: jsonText<string[]>('included_in_plans_json').notNull().default(['all']),
+  currencyCode: currency(),
+  isActive: bool('is_active', true),
+  createdBy: text('created_by').references((): AnySQLiteColumn => users.id),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+}, (t) => [
+  uniqueIndex('group_classes_code_uq').on(t.code),
+  check('group_classes_limits_ck', sql`${t.defaultDurationMinutes} > 0 and ${t.defaultCapacity} > 0 and ${t.dropInPriceMinor} >= 0`),
+]);
+
+export const classSchedules = sqliteTable('class_schedules', {
+  id: idColumn(),
+  classId: text('class_id').notNull().references(() => groupClasses.id, { onDelete: 'cascade' }),
+  trainerId: text('trainer_id').notNull().references(() => trainers.id, { onDelete: 'restrict' }),
+  recurrenceGroupId: text('recurrence_group_id'),
+  weekday: integer('weekday').notNull(),
+  startAt: text('start_at').notNull(),
+  endAt: text('end_at').notNull(),
+  durationMinutes: integer('duration_minutes').notNull(),
+  capacity: integer('capacity').notNull(),
+  bookedCount: integer('booked_count').notNull().default(0),
+  attendedCount: integer('attended_count').notNull().default(0),
+  room: text('room'),
+  status: text('status', { enum: ['scheduled', 'in_progress', 'completed', 'cancelled'] }).notNull().default('scheduled'),
+  cancelReason: text('cancel_reason'),
+  createdBy: text('created_by').references((): AnySQLiteColumn => users.id),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+}, (t) => [
+  index('class_schedules_start_idx').on(t.startAt, t.status),
+  index('class_schedules_class_idx').on(t.classId, t.startAt),
+  index('class_schedules_trainer_idx').on(t.trainerId, t.startAt),
+  index('class_schedules_series_idx').on(t.recurrenceGroupId),
+  check('class_schedules_time_ck', sql`${t.endAt} > ${t.startAt} and ${t.durationMinutes} > 0 and ${t.weekday} between 0 and 6`),
+  check('class_schedules_counts_ck', sql`${t.capacity} > 0 and ${t.bookedCount} >= 0 and ${t.bookedCount} <= ${t.capacity} and ${t.attendedCount} >= 0 and ${t.attendedCount} <= ${t.bookedCount}`),
+]);
+
+export const classBookings = sqliteTable('class_bookings', {
+  id: idColumn(),
+  scheduleId: text('schedule_id').notNull().references(() => classSchedules.id, { onDelete: 'cascade' }),
+  classId: text('class_id').notNull().references(() => groupClasses.id, { onDelete: 'restrict' }),
+  memberId: text('member_id').notNull().references(() => members.id, { onDelete: 'restrict' }),
+  membershipId: text('membership_id').references(() => memberships.id, { onDelete: 'restrict' }),
+  status: text('status', { enum: ['booked', 'waitlist', 'attended', 'no_show', 'cancelled'] }).notNull().default('booked'),
+  waitlistPosition: integer('waitlist_position'),
+  priceMinor: money('price_minor'),
+  paidMinor: money('paid_minor'),
+  bookedAt: text('booked_at').notNull(),
+  cancelledAt: text('cancelled_at'),
+  attendedAt: text('attended_at'),
+  markedBy: text('marked_by').references((): AnySQLiteColumn => users.id),
+  notes: text('notes'),
+}, (t) => [
+  uniqueIndex('class_bookings_active_uq').on(t.scheduleId, t.memberId).where(sql`${t.status} in ('booked','waitlist','attended')`),
+  index('class_bookings_schedule_status_idx').on(t.scheduleId, t.status, t.waitlistPosition),
+  index('class_bookings_member_idx').on(t.memberId, t.bookedAt),
+  check('class_bookings_money_ck', sql`${t.priceMinor} >= 0 and ${t.paidMinor} >= 0 and ${t.paidMinor} <= ${t.priceMinor}`),
+  check('class_bookings_waitlist_ck', sql`(${t.status} = 'waitlist' and ${t.waitlistPosition} > 0) or (${t.status} <> 'waitlist')`),
+]);
