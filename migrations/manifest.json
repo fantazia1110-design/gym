@@ -1,0 +1,29 @@
+{
+  "format": "gym-sqlite-migrations",
+  "manifestVersion": 1,
+  "generatedFrom": "drizzle-kit + manual FTS/trigger migrations",
+  "latestVersion": 3,
+  "entries": [
+    {
+      "version": 1,
+      "name": "0001_initial_schema",
+      "file": "0001_initial_schema.sql",
+      "bytes": 106376,
+      "sha256": "f05b7c2199acb595021de33c40f6aeb66cf8c7ce36549b7e4328075cc89d7087"
+    },
+    {
+      "version": 2,
+      "name": "0002_search_fts",
+      "file": "0002_search_fts.sql",
+      "bytes": 1007,
+      "sha256": "eebf57194f2c9a748268128cc5f9ff072239b9480124cc1d3ad74906f65eeee6"
+    },
+    {
+      "version": 3,
+      "name": "0003_immutability_triggers",
+      "file": "0003_immutability_triggers.sql",
+      "bytes": 9492,
+      "sha256": "2fe9804d303de0162fcfd334c6179366bd28e21b57c6d2d3e44a333c37e2231d"
+    }
+  ]
+}

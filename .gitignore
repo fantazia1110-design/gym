@@ -1,0 +1,29 @@
+node_modules/
+dist/
+out/
+release/
+coverage/
+.vite/
+.cache/
+*.log
+.DS_Store
+
+# Local runtime data (never commit user databases or backups)
+data/
+backups/
+*.sqlite
+*.sqlite-shm
+*.sqlite-wal
+*.db
+*.db-shm
+*.db-wal
+
+# Benchmark & diagnostic outputs (reports in docs/ are committed; raw DBs are not)
+.tmp/
+artifacts/benchmark/*.db*
+artifacts/diagnostics/
+
+# Secrets
+.env
+.env.*
+!.env.example
