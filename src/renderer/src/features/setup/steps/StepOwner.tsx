@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Eye, EyeOff, KeyRound, ShieldCheck, UserRound } from 'lucide-react';
+import { Eye, EyeOff } from 'lucide-react';
 import {
   Alert,
   Button,
@@ -25,11 +25,11 @@ export function StepOwner({ form, patch, errors, resuming }: Props) {
   const [visible, setVisible] = useState(false);
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-4">
       {resuming ? <Alert tone="warning" title={t('setup.resumeNotice')} /> : null}
 
-      <FormSection icon={UserRound} title={t('setup.ownerIdentitySection')} description={t('setup.ownerIdentityDesc')}>
-        <div className="grid gap-4 md:grid-cols-3">
+      <FormSection title={t('setup.ownerIdentitySection')} description={t('setup.ownerIdentityDesc')}>
+        <div className="grid gap-3.5 md:grid-cols-3">
           <Field label={t('setup.username')} htmlFor="owner-username" required error={errors['username']}>
             <TextInput
               id="owner-username"
@@ -67,9 +67,9 @@ export function StepOwner({ form, patch, errors, resuming }: Props) {
         </div>
       </FormSection>
 
-      <FormSection icon={KeyRound} title={t('setup.ownerPasswordSection')} description={t('setup.passwordHintMain')}>
-        <div className="space-y-4">
-          <div className="grid gap-4 md:grid-cols-2">
+      <FormSection title={t('setup.ownerPasswordSection')} description={t('setup.passwordHintMain')}>
+        <div className="space-y-3.5">
+          <div className="grid gap-3.5 md:grid-cols-2">
             <Field label={t('setup.password')} htmlFor="owner-password" required error={errors['password']}>
               <div className="flex gap-2">
                 <TextInput
@@ -117,7 +117,7 @@ export function StepOwner({ form, patch, errors, resuming }: Props) {
         </div>
       </FormSection>
 
-      <FormSection icon={ShieldCheck} title={t('setup.recoveryTitle')}>
+      <FormSection title={t('setup.recoveryTitle')}>
         <div className="space-y-3">
           <p className="text-sm leading-relaxed text-[var(--gym-text-muted)]">{t('setup.recoveryBody')}</p>
           <Checkbox

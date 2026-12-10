@@ -85,6 +85,15 @@ describe('Browser-trial isolation guards & production exclusion', () => {
     expect(isSameOriginMutation(reqLike({ 'x-gym-preview': '1', host: 'localhost:5173' }))).toBe(true);
   });
 
+  it('pre-bundles icon & React entry deps up front so hmr:false tabs never hit late re-optimization', () => {
+    const viteConfig = fs.readFileSync(path.join(repoRoot, 'vite.config.mts'), 'utf8');
+    const optimizeBlock = viteConfig.match(/optimizeDeps:\s*\{[\s\S]*?include:\s*\[([^\]]*)\]/);
+    expect(optimizeBlock).not.toBeNull();
+    for (const dep of ["'react'", "'react-dom/client'", "'lucide-react'"]) {
+      expect(optimizeBlock![1]).toContain(dep);
+    }
+  });
+
   it('keeps the browser-trial adapter strictly behind import.meta.env.DEV and out of production assets when built', () => {
     const entry = fs.readFileSync(path.join(repoRoot, 'src/renderer/src/main.tsx'), 'utf8');
     expect(entry).toContain("import.meta.env.DEV && import.meta.env.VITE_BROWSER_PREVIEW === 'true' && !window.gym");

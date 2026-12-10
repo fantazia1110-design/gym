@@ -11,8 +11,13 @@ async function mount(): Promise<void> {
   if (import.meta.env.DEV && import.meta.env.VITE_BROWSER_PREVIEW === 'true' && !window.gym) {
     const { installBrowserPreviewBridge } = await import('./dev/browser-preview');
     installBrowserPreviewBridge();
-    const { PreviewBar } = await import('./dev/PreviewBar');
-    trialBar = <PreviewBar />;
+    try {
+      const { PreviewBar } = await import('./dev/PreviewBar');
+      trialBar = <PreviewBar />;
+    } catch (error) {
+      // A dev-only toolbar chunk failure must never leave #root blank or block the real app.
+      console.error('Browser-trial toolbar failed to load', error);
+    }
   }
 
   createRoot(container).render(

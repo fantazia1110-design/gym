@@ -166,7 +166,7 @@ export default function App() {
   return (
     <I18nProvider initialLocale="ar">
       <ThemeProvider>
-        <div className="h-full scroll-smooth overflow-y-auto bg-[var(--gym-bg)] text-[var(--gym-text)]">
+        <div data-app-scroll className="h-full overflow-y-auto bg-[var(--gym-bg)] text-[var(--gym-text)]">
           <AppInner />
         </div>
       </ThemeProvider>

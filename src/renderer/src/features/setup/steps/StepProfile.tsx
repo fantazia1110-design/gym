@@ -1,4 +1,3 @@
-import { Building2, CalendarDays, Clock3, Globe2 } from 'lucide-react';
 import type { MessageKey } from '@shared/i18n/messages';
 import type { BootstrapInfoDto } from '@shared/ipc/contracts';
 import { Checkbox, Field, FormSection, SelectInput, TextareaInput, TextInput } from '@renderer/components/ui';
@@ -24,40 +23,42 @@ export function StepProfile({ form, patch, errors, info }: Props) {
   const optional = t('common.optional');
 
   return (
-    <div className="space-y-5">
-      <FormSection icon={Building2} title={t('setup.sectionIdentity')} description={t('setup.sectionIdentityDesc')}>
-        <div className="grid gap-4 md:grid-cols-2">
-          <Field label={t('setup.gymNameAr')} htmlFor="gym-name" required error={errors['name']}>
-            <TextInput
-              id="gym-name"
-              value={form.name}
-              onChange={(e) => patch({ name: e.target.value })}
-              aria-invalid={Boolean(errors['name'])}
-              autoComplete="organization"
-              placeholder={locale === 'ar' ? 'مثال: نادي القوة' : 'e.g. Strength Club'}
-            />
-          </Field>
-          <Field label={t('setup.gymNameEn')} htmlFor="gym-name-en" optionalBadge={optional} error={errors['nameEn']}>
-            <TextInput id="gym-name-en" dir="ltr" placeholder="Strength Club" value={form.nameEn} onChange={(e) => patch({ nameEn: e.target.value })} />
-          </Field>
-          <Field label={t('setup.phone')} htmlFor="gym-phone" required error={errors['phone']}>
-            <TextInput
-              id="gym-phone"
-              dir="ltr"
-              inputMode="tel"
-              placeholder="01001234567"
-              value={form.phone}
-              onChange={(e) => patch({ phone: e.target.value })}
-              aria-invalid={Boolean(errors['phone'])}
-            />
-          </Field>
-          <Field label={t('setup.email')} htmlFor="gym-email" optionalBadge={optional} error={errors['email']}>
-            <TextInput id="gym-email" dir="ltr" type="email" placeholder="info@club.example" value={form.email} onChange={(e) => patch({ email: e.target.value })} autoComplete="email" />
-          </Field>
-          <Field label={t('setup.address')} htmlFor="gym-address" optionalBadge={optional} error={errors['address']}>
-            <TextInput id="gym-address" value={form.address} onChange={(e) => patch({ address: e.target.value })} autoComplete="street-address" />
-          </Field>
-          <div className="grid gap-4 sm:grid-cols-2">
+    <div className="space-y-4">
+      <FormSection title={t('setup.sectionIdentity')} description={t('setup.sectionIdentityDesc')}>
+        <div className="space-y-3.5">
+          <div className="grid gap-3.5 md:grid-cols-2">
+            <Field label={t('setup.gymNameAr')} htmlFor="gym-name" required error={errors['name']}>
+              <TextInput
+                id="gym-name"
+                value={form.name}
+                onChange={(e) => patch({ name: e.target.value })}
+                aria-invalid={Boolean(errors['name'])}
+                autoComplete="organization"
+                placeholder={locale === 'ar' ? 'مثال: نادي القوة' : 'e.g. Strength Club'}
+              />
+            </Field>
+            <Field label={t('setup.gymNameEn')} htmlFor="gym-name-en" optionalBadge={optional} error={errors['nameEn']}>
+              <TextInput id="gym-name-en" dir="ltr" placeholder="Strength Club" value={form.nameEn} onChange={(e) => patch({ nameEn: e.target.value })} />
+            </Field>
+            <Field label={t('setup.phone')} htmlFor="gym-phone" required error={errors['phone']}>
+              <TextInput
+                id="gym-phone"
+                dir="ltr"
+                inputMode="tel"
+                placeholder="01001234567"
+                value={form.phone}
+                onChange={(e) => patch({ phone: e.target.value })}
+                aria-invalid={Boolean(errors['phone'])}
+              />
+            </Field>
+            <Field label={t('setup.email')} htmlFor="gym-email" optionalBadge={optional} error={errors['email']}>
+              <TextInput id="gym-email" dir="ltr" type="email" placeholder="info@club.example" value={form.email} onChange={(e) => patch({ email: e.target.value })} autoComplete="email" />
+            </Field>
+          </div>
+          <div className="grid gap-3.5 sm:grid-cols-2 lg:grid-cols-[1.4fr_0.8fr_1fr]">
+            <Field label={t('setup.address')} htmlFor="gym-address" optionalBadge={optional} error={errors['address']}>
+              <TextInput id="gym-address" value={form.address} onChange={(e) => patch({ address: e.target.value })} autoComplete="street-address" />
+            </Field>
             <Field label={t('setup.city')} htmlFor="gym-city" optionalBadge={optional} error={errors['city']}>
               <TextInput id="gym-city" value={form.city} onChange={(e) => patch({ city: e.target.value })} />
             </Field>
@@ -68,8 +69,8 @@ export function StepProfile({ form, patch, errors, info }: Props) {
         </div>
       </FormSection>
 
-      <FormSection icon={Globe2} title={t('setup.sectionRegional')} description={t('setup.sectionRegionalDesc')}>
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+      <FormSection title={t('setup.sectionRegional')} description={t('setup.sectionRegionalDesc')}>
+        <div className="grid gap-3.5 sm:grid-cols-2 xl:grid-cols-4">
           <Field label={t('setup.currency')} htmlFor="gym-currency" required error={errors['defaultCurrencyCode']}>
             <SelectInput id="gym-currency" value={form.defaultCurrencyCode} onChange={(e) => patch({ defaultCurrencyCode: e.target.value })}>
               {info.catalogs.currencies.map((c) => (
@@ -117,7 +118,7 @@ export function StepProfile({ form, patch, errors, info }: Props) {
         </div>
       </FormSection>
 
-      <FormSection icon={Clock3} title={t('setup.workingHours')} description={t('setup.workingHoursDesc')}>
+      <FormSection title={t('setup.scheduleAndHolidays')} description={t('setup.workingHoursDesc')}>
         <div className="overflow-hidden rounded-[var(--gym-radius-input)] border border-[var(--gym-border)]">
           {WEEKDAYS.map((d, idx) => {
             const day = form.workingHours[d];
@@ -127,31 +128,32 @@ export function StepProfile({ form, patch, errors, info }: Props) {
               <div
                 key={d}
                 className={cn(
-                  'grid grid-cols-[1fr_auto] items-center gap-3 px-3.5 py-2.5 sm:grid-cols-[minmax(7rem,1fr)_auto_minmax(15rem,auto)]',
+                  'grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2 px-3 py-2 sm:grid-cols-[minmax(7rem,1fr)_auto_auto]',
                   idx % 2 === 0 ? 'bg-[var(--gym-surface)]' : 'bg-[var(--gym-surface-alt)]',
                   idx > 0 && 'border-t border-[var(--gym-border)]',
-                  day.closed && 'opacity-80',
+                  day.closed && 'opacity-75',
                 )}
               >
                 <div className="flex min-w-0 items-center gap-2">
-                  <span className="text-sm font-semibold">{dayName}</span>
+                  <span className="text-[0.82rem] font-semibold">{dayName}</span>
                   {isStart ? (
-                    <span className="rounded-full bg-[var(--gym-primary-soft)] px-2 py-0.5 text-[10px] font-bold text-[var(--gym-primary-text)]">
+                    <span className="rounded-full bg-[var(--gym-primary-soft)] px-2 py-0.5 text-[10px] font-bold whitespace-nowrap text-[var(--gym-primary-text)]">
                       {t('setup.weekStart')}
                     </span>
                   ) : null}
                 </div>
                 <Checkbox
-                  label={t('setup.closed')}
+                  label={<span className="text-xs">{t('setup.closed')}</span>}
+                  className="gap-2"
                   checked={day.closed}
                   onChange={(e) => patch({ workingHours: { ...form.workingHours, [d]: { ...day, closed: e.target.checked } } })}
                 />
-                <div className="col-span-2 flex items-center gap-2 sm:col-span-1 sm:justify-end">
+                <div className="col-span-2 flex flex-wrap items-center gap-2 sm:col-span-1 sm:flex-nowrap sm:justify-end">
                   <span className="text-[11px] font-medium text-[var(--gym-text-muted)]">{t('setup.opensAt')}</span>
                   <TextInput
                     type="time"
                     dir="ltr"
-                    className="max-w-32"
+                    className="min-h-9 w-[7.1rem] px-2 text-xs sm:w-[7.6rem]"
                     aria-label={`${dayName} open`}
                     disabled={day.closed}
                     value={day.open}
@@ -161,7 +163,7 @@ export function StepProfile({ form, patch, errors, info }: Props) {
                   <TextInput
                     type="time"
                     dir="ltr"
-                    className="max-w-32"
+                    className="min-h-9 w-[7.1rem] px-2 text-xs sm:w-[7.6rem]"
                     aria-label={`${dayName} close`}
                     disabled={day.closed}
                     value={day.close}
@@ -172,20 +174,27 @@ export function StepProfile({ form, patch, errors, info }: Props) {
             );
           })}
         </div>
-      </FormSection>
 
-      <FormSection icon={CalendarDays} title={t('setup.holidays')}>
-        <Field label={t('setup.holidays')} htmlFor="gym-holidays" optionalBadge={optional} error={errors['holidays']}>
-          <TextareaInput
-            id="gym-holidays"
-            dir="ltr"
-            className="font-mono"
-            placeholder="2027-01-07, 2027-04-25"
-            value={form.holidaysText}
-            onChange={(e) => patch({ holidaysText: e.target.value })}
-            aria-invalid={Boolean(errors['holidays'])}
-          />
-        </Field>
+        <div className="mt-3.5 border-t border-[var(--gym-border)] pt-3.5">
+          <Field
+            label={t('setup.holidays')}
+            htmlFor="gym-holidays"
+            optionalBadge={optional}
+            error={errors['holidays']}
+            hint={t('setup.holidaysFormat')}
+          >
+            <TextareaInput
+              id="gym-holidays"
+              dir="ltr"
+              rows={2}
+              className="min-h-16 py-2 font-mono text-xs"
+              placeholder="2027-01-07, 2027-04-25"
+              value={form.holidaysText}
+              onChange={(e) => patch({ holidaysText: e.target.value })}
+              aria-invalid={Boolean(errors['holidays'])}
+            />
+          </Field>
+        </div>
       </FormSection>
     </div>
   );

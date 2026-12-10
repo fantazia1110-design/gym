@@ -138,7 +138,7 @@ export function SignInScreen({
 
   return (
     <div className="app-canvas min-h-full">
-      <div className="mx-auto flex min-h-full w-full max-w-6xl flex-col gap-6 px-4 py-5 sm:px-6 lg:py-8">
+      <div className="mx-auto flex min-h-full w-full max-w-5xl flex-col gap-5 px-4 py-4 sm:px-6 lg:py-6">
         <header className="no-print flex flex-wrap items-center justify-between gap-3">
           <BrandLockup title={gymTitle} subtitle={t('app.name')} size={42} />
           <div className="flex items-center gap-2">
@@ -147,8 +147,8 @@ export function SignInScreen({
           </div>
         </header>
 
-        <div className="grid flex-1 items-center gap-8 lg:grid-cols-[minmax(0,1fr)_minmax(0,27.5rem)] lg:gap-12">
-          <section className="no-print hidden space-y-6 lg:block animate-rise">
+        <div className="grid flex-1 items-center gap-8 lg:grid-cols-[minmax(0,1fr)_minmax(21rem,24.5rem)] lg:gap-8 xl:gap-12">
+          <section className="no-print hidden space-y-5 lg:block animate-rise">
             <div className="flex flex-wrap items-center gap-2">
               <Badge tone="info">Schema v{info.setup.database.currentVersion}</Badge>
               {info.setup.firstVerifiedBackupId ? <Badge tone="success" dot>{t('setup.completeTitle')}</Badge> : null}
@@ -159,7 +159,7 @@ export function SignInScreen({
                 <ShieldCheck aria-hidden="true" className="size-4" />
                 <span>{t('auth.secureAccess')}</span>
               </div>
-              <h1 className="max-w-xl text-3xl leading-[1.3] font-extrabold xl:text-4xl">{t('auth.trustTitle')}</h1>
+              <h1 className="max-w-xl text-2xl leading-[1.35] font-extrabold xl:text-[2rem]">{t('auth.trustTitle')}</h1>
               <p className="max-w-lg text-sm leading-relaxed text-[var(--gym-text-muted)]">{t('auth.trustBody')}</p>
             </div>
 
@@ -169,7 +169,7 @@ export function SignInScreen({
                 { icon: ShieldCheck, label: t('auth.trustBackup') },
                 { icon: Fingerprint, label: t('auth.trustAudit') },
               ].map(({ icon: Icon, label }) => (
-                <li key={label} className="soft-panel flex items-start gap-2.5 p-3 text-xs font-semibold leading-relaxed">
+                <li key={label} className="soft-panel flex min-w-0 items-start gap-2 p-2.5 text-xs font-semibold leading-relaxed">
                   <Icon aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-[var(--gym-primary-text)]" />
                   <span>{label}</span>
                 </li>
@@ -189,7 +189,7 @@ export function SignInScreen({
             </div>
           </section>
 
-          <Card glass className="w-full p-5 sm:p-7 animate-pop-in">
+          <Card glass className="w-full p-5 sm:p-6 animate-pop-in">
             {recovered ? (
               <div className="space-y-4">
                 <div className="flex size-11 items-center justify-center rounded-[var(--gym-radius-input)] border border-[rgb(var(--gym-success-rgb)/0.4)] bg-[var(--gym-success-soft)] text-[var(--gym-success)]">

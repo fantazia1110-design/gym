@@ -53,15 +53,31 @@ export function PreviewBar() {
           <FlaskConical aria-hidden="true" className="size-3" />
           تجربة متصفح · Browser trial
         </span>
-        <span className="flex min-w-0 items-center gap-1.5 truncate text-[var(--gym-text-muted)]">
+        <span className="flex min-w-0 items-center gap-1.5 text-[var(--gym-text-muted)]">
           <StatusDot tone={error ? 'warning' : 'success'} pulse={!error} />
-          <span className="truncate">
-            {error
-              ? 'خدمات المعاينة تُعيد التشغيل… / Preview services restarting…'
-              : info?.setupCompleted
-                ? `SQLite + Main فعليان · ${info.backupCount} backup(s) · بيانات معزولة (.tmp/browser-preview)`
-                : 'SQLite + Argon2id + Backup فعلية · بيانات معزولة قابلة لإعادة الضبط'}
-          </span>
+          {error ? (
+            <span className="truncate">إعادة تشغيل الخدمات… / Restarting…</span>
+          ) : (
+            <>
+              <span className="hidden truncate md:inline">
+                {info?.setupCompleted ? (
+                  <>
+                    <bdi dir="ltr" className="font-mono">SQLite + Main</bdi>
+                    {' فعليان · '}
+                    <bdi dir="ltr" className="font-mono">{info.backupCount} backup(s)</bdi>
+                    {' · معزولة في '}
+                    <bdi dir="ltr" className="font-mono">.tmp/browser-preview</bdi>
+                  </>
+                ) : (
+                  <>
+                    <bdi dir="ltr" className="font-mono">SQLite + Argon2id</bdi>
+                    {' فعليان · بيانات معزولة قابلة لإعادة الضبط'}
+                  </>
+                )}
+              </span>
+              <span className="text-[10px] font-semibold md:hidden">{info?.setupCompleted ? `${info.backupCount} نسخة` : 'بيانات معزولة'}</span>
+            </>
+          )}
         </span>
       </div>
       <div className="flex shrink-0 items-center gap-1.5">
@@ -84,7 +100,7 @@ export function PreviewBar() {
           className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-[rgb(var(--gym-danger-rgb)/0.45)] px-2.5 py-1 font-semibold text-[var(--gym-danger)] transition-colors hover:bg-[var(--gym-danger-soft)] disabled:cursor-not-allowed disabled:opacity-60"
         >
           <RotateCcw aria-hidden="true" className={resetting ? 'size-3 animate-spin' : 'size-3'} />
-          {resetting ? '…' : 'إعادة ضبط التجربة / Reset'}
+          {resetting ? '…' : <><span className="sm:hidden">ضبط</span><span className="hidden sm:inline">إعادة ضبط التجربة / Reset</span></>}
         </button>
       </div>
     </div>

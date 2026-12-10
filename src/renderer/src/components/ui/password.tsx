@@ -91,7 +91,7 @@ export function PasswordChecklist({
   const { locale } = useI18n();
   const rules = evaluatePasswordRules(password, confirm);
   return (
-    <ul className={cn('grid gap-2 sm:grid-cols-2', className)} aria-label="Password checklist">
+    <ul className={cn('grid gap-2 sm:grid-cols-2 lg:grid-cols-4', className)} aria-label="Password checklist">
       {rules.map((r) => (
         <li
           key={r.key}

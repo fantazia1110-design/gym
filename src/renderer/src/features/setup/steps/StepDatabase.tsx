@@ -1,4 +1,4 @@
-import { Database, FileCheck2, FolderLock, HardDrive, RefreshCw, ShieldCheck, Users } from 'lucide-react';
+import { Database, FileCheck2, HardDrive, RefreshCw, ShieldCheck, Users } from 'lucide-react';
 import { Alert, Badge, Button, Checkbox, Field, FormSection, Spinner, TextInput } from '@renderer/components/ui';
 import { useI18n } from '@renderer/i18n/I18nProvider';
 import type { SetupPreflightDto } from '@shared/ipc/contracts';
@@ -19,15 +19,15 @@ export function StepDatabase({ form, patch, errors, defaultBackupDir, preflight,
   const allOk = Boolean(preflight?.integrity.integrityOk && preflight.integrity.foreignKeysOk && preflight.upToDate);
 
   return (
-    <div className="space-y-5">
-      <FormSection icon={FolderLock} title={t('setup.backupDir')}>
-        <div className="space-y-4">
+    <div className="space-y-4">
+      <FormSection title={t('setup.backupDirSection')}>
+        <div className="space-y-3.5">
           <Field
             label={t('setup.backupDir')}
             htmlFor="backup-dir"
             optionalBadge={t('common.optional')}
             error={errors['backupDirectory']}
-            hint={<span dir="ltr" className="font-mono break-all">{defaultBackupDir}</span>}
+            hint={(<span className="block space-y-0.5"><span className="block">{t('setup.backupDirHint')}</span><span dir="ltr" className="block text-start font-mono break-all">{defaultBackupDir}</span></span>)}
           >
             <TextInput
               id="backup-dir"
@@ -66,12 +66,12 @@ export function StepDatabase({ form, patch, errors, defaultBackupDir, preflight,
         }
       >
         {preflight ? (
-          <div className="space-y-3.5">
+          <div className="space-y-3">
             <Alert tone={allOk ? 'success' : 'danger'}>{t('setup.preflightOk')}</Alert>
             <div className="grid gap-2.5 sm:grid-cols-2">
-              <div className="flex items-start gap-3 rounded-[var(--gym-radius-input)] border border-[var(--gym-border)] bg-[var(--gym-surface)] p-3.5">
+              <div className="flex items-start gap-3 rounded-[var(--gym-radius-input)] border border-[var(--gym-border)] bg-[var(--gym-surface)] p-3">
                 <Database aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-[var(--gym-info)]" />
-                <div className="min-w-0 space-y-1.5">
+                <div className="min-w-0 space-y-1">
                   <Badge tone="info">Schema v{preflight.currentVersion} / v{preflight.latestVersion}</Badge>
                   <div className="text-xs text-[var(--gym-text-muted)] tabular-nums">
                     {preflight.appliedCount} {t('setup.migrationsUnit')}
@@ -79,9 +79,9 @@ export function StepDatabase({ form, patch, errors, defaultBackupDir, preflight,
                 </div>
               </div>
 
-              <div className="flex items-start gap-3 rounded-[var(--gym-radius-input)] border border-[var(--gym-border)] bg-[var(--gym-surface)] p-3.5">
+              <div className="flex items-start gap-3 rounded-[var(--gym-radius-input)] border border-[var(--gym-border)] bg-[var(--gym-surface)] p-3">
                 <ShieldCheck aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-[var(--gym-success)]" />
-                <div className="min-w-0 space-y-1.5">
+                <div className="min-w-0 space-y-1">
                   <Badge tone={preflight.integrity.integrityOk ? 'success' : 'danger'} dot>
                     integrity_check: {preflight.integrity.integrityOk ? 'OK' : 'FAILED'}
                   </Badge>
@@ -93,9 +93,9 @@ export function StepDatabase({ form, patch, errors, defaultBackupDir, preflight,
                 </div>
               </div>
 
-              <div className="flex items-start gap-3 rounded-[var(--gym-radius-input)] border border-[var(--gym-border)] bg-[var(--gym-surface)] p-3.5">
+              <div className="flex items-start gap-3 rounded-[var(--gym-radius-input)] border border-[var(--gym-border)] bg-[var(--gym-surface)] p-3">
                 <FileCheck2 aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-[var(--gym-success)]" />
-                <div className="min-w-0 space-y-1.5">
+                <div className="min-w-0 space-y-1">
                   <Badge tone={preflight.integrity.foreignKeysOk ? 'success' : 'danger'} dot>
                     foreign_key_check: {preflight.integrity.foreignKeysOk ? 'OK' : 'FAILED'}
                   </Badge>
@@ -103,9 +103,9 @@ export function StepDatabase({ form, patch, errors, defaultBackupDir, preflight,
                 </div>
               </div>
 
-              <div className="flex items-start gap-3 rounded-[var(--gym-radius-input)] border border-[var(--gym-border)] bg-[var(--gym-surface)] p-3.5">
+              <div className="flex items-start gap-3 rounded-[var(--gym-radius-input)] border border-[var(--gym-border)] bg-[var(--gym-surface)] p-3">
                 <Users aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-[var(--gym-primary-text)]" />
-                <div className="min-w-0 space-y-1.5">
+                <div className="min-w-0 space-y-1">
                   <Badge tone="neutral" className="tabular-nums">
                     {preflight.seed.roles} {t('setup.rolesUnit')} · {preflight.seed.permissions} {t('setup.permissionsUnit')}
                   </Badge>

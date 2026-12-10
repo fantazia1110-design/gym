@@ -1,4 +1,4 @@
-import { Banknote, CreditCard, Landmark, Layers, Smartphone, Trash2, Wallet } from 'lucide-react';
+import { Banknote, CreditCard, Layers, Smartphone, Trash2, Wallet } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { Badge, Button, Checkbox, Field, FormSection, SelectInput, TextInput } from '@renderer/components/ui';
 import { useI18n } from '@renderer/i18n/I18nProvider';
@@ -35,9 +35,9 @@ export function StepFinance({ form, patch, errors, info }: Props) {
   };
 
   return (
-    <div className="space-y-5">
-      <FormSection icon={Landmark} title={t('setup.financeCashboxSection')} description={t('setup.financeCashboxDesc')}>
-        <div className="grid gap-4 md:grid-cols-2">
+    <div className="space-y-4">
+      <FormSection title={t('setup.financeCashboxSection')} description={t('setup.financeCashboxDesc')}>
+        <div className="grid gap-3.5 md:grid-cols-2">
           <Field label={t('setup.cashboxName')} htmlFor="cashbox-name" required error={errors['cashboxName']}>
             <TextInput id="cashbox-name" value={form.cashboxName} onChange={(e) => patch({ cashboxName: e.target.value })} />
           </Field>
@@ -82,8 +82,8 @@ export function StepFinance({ form, patch, errors, info }: Props) {
         </div>
       </FormSection>
 
-      <FormSection icon={CreditCard} title={t('setup.paymentMethods')} description={t('setup.paymentMethodsDesc')}>
-        <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+      <FormSection title={t('setup.paymentMethods')} description={t('setup.paymentMethodsDesc')}>
+        <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
           {info.catalogs.paymentMethods.map((m) => {
             const MethodIcon = methodIcon(m.kind);
             const selected = form.paymentMethodCodes.includes(m.code);
@@ -92,7 +92,7 @@ export function StepFinance({ form, patch, errors, info }: Props) {
                 <MethodIcon
                   aria-hidden="true"
                   className={cn(
-                    'pointer-events-none absolute end-3.5 top-3.5 z-10 size-4',
+                    'pointer-events-none absolute end-3 top-3 z-10 size-4',
                     selected ? 'text-[var(--gym-primary-text)]' : 'text-[var(--gym-text-muted)]',
                   )}
                 />
@@ -115,7 +115,7 @@ export function StepFinance({ form, patch, errors, info }: Props) {
 
       <FormSection
         icon={Layers}
-        title={t('setup.addPlan')}
+        title={t('setup.starterPlansSection')}
         description={t('setup.plansSectionDesc')}
         action={
           <Button type="button" variant="secondary" size="sm" onClick={() => patch({ plans: [...form.plans, newPlanRow('monthly')] })}>
@@ -135,7 +135,7 @@ export function StepFinance({ form, patch, errors, info }: Props) {
               const err = (k: string) => errors[`${prefix}${k}`];
               const customDuration = p.kind === 'custom' || p.kind === 'visits';
               return (
-                <div key={p.localId} className="space-y-3 rounded-[var(--gym-radius-input)] border border-[var(--gym-border)] bg-[var(--gym-surface)] p-4 animate-pop-in">
+                <div key={p.localId} className="space-y-3 rounded-[var(--gym-radius-input)] border border-[var(--gym-border)] bg-[var(--gym-surface)] p-3.5 animate-pop-in">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex items-center gap-2">
                       <Badge tone="info" className="tabular-nums">#{i + 1}</Badge>

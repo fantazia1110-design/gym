@@ -362,7 +362,7 @@ export function WorkspaceHome({
                 <span className="text-xs font-semibold text-[var(--gym-text-muted)]">{t('home.statSchema')}</span>
                 <IconTile icon={Database} size="sm" />
               </div>
-              <div className="flex items-end justify-between gap-2">
+              <div className="flex items-baseline justify-between gap-2">
                 <span dir="ltr" className="font-mono text-2xl font-bold leading-none">v{info.setup.database.currentVersion}</span>
                 <span dir="ltr" className="font-mono text-[11px] text-[var(--gym-text-muted)]">/ v{info.setup.database.latestVersion}</span>
               </div>
@@ -383,7 +383,7 @@ export function WorkspaceHome({
                 <span className="text-xs font-semibold text-[var(--gym-text-muted)]">{t('home.statVerified')}</span>
                 <IconTile icon={ShieldCheck} size="sm" />
               </div>
-              <div className="flex items-end gap-2">
+              <div className="flex items-baseline gap-2">
                 <span className="text-2xl font-bold leading-none tabular-nums">{loadingList && records.length === 0 ? '…' : stats.verifiedCount}</span>
                 <span className="text-[11px] text-[var(--gym-text-muted)] tabular-nums">/ {records.length}</span>
               </div>

@@ -1,14 +1,20 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Check, Copy, FileCheck2, KeyRound, Printer, ShieldCheck, UserRound } from 'lucide-react';
 import type { FirstRunResultDto } from '@shared/ipc/contracts';
 import { Alert, Badge, BrandLockup, Button, Card, LanguageToggle, NextArrow } from '@renderer/components/ui';
 import { useI18n } from '@renderer/i18n/I18nProvider';
+import { resetAppScroll } from '@renderer/lib/scroll-reset';
 
 export function SetupComplete({ result, onContinue }: { result: FirstRunResultDto; onContinue: () => void }) {
   const { t, locale } = useI18n();
   const [copied, setCopied] = useState(false);
   const [copyError, setCopyError] = useState(false);
   const [hashCopied, setHashCopied] = useState(false);
+  const rootRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    resetAppScroll(rootRef.current);
+  }, []);
 
   const copyKey = async () => {
     if (!result.recoveryKey) return;
@@ -33,32 +39,32 @@ export function SetupComplete({ result, onContinue }: { result: FirstRunResultDt
   };
 
   return (
-    <div className="app-canvas min-h-full">
-      <div className="mx-auto flex w-full max-w-5xl flex-col gap-5 px-4 py-6 sm:px-6 sm:py-8">
+    <div ref={rootRef} className="app-canvas min-h-full">
+      <div className="mx-auto flex w-full max-w-5xl flex-col gap-4 px-4 py-4 sm:px-6 sm:py-6">
         <div className="no-print flex items-center justify-between gap-3">
           <BrandLockup title={t('app.name')} subtitle={t('app.offlineReady')} size={40} />
           <LanguageToggle />
         </div>
 
-        <section className="glass-panel relative overflow-hidden p-6 text-center sm:p-8 animate-pop-in">
+        <section className="glass-panel relative overflow-hidden p-5 text-center sm:p-6 animate-pop-in">
           <div
             aria-hidden="true"
-            className="pointer-events-none absolute inset-x-0 top-0 h-40 bg-[radial-gradient(ellipse_at_top,rgb(var(--gym-success-rgb)/0.16),transparent_70%)]"
+            className="pointer-events-none absolute inset-x-0 top-0 h-32 bg-[radial-gradient(ellipse_at_top,rgb(var(--gym-success-rgb)/0.16),transparent_70%)]"
           />
-          <div className="relative mx-auto flex max-w-2xl flex-col items-center gap-3">
-            <span className="animate-halo flex size-16 items-center justify-center rounded-2xl border border-[rgb(var(--gym-success-rgb)/0.4)] bg-[var(--gym-success-soft)] text-[var(--gym-success)]">
-              <ShieldCheck aria-hidden="true" className="size-8" />
+          <div className="relative mx-auto flex max-w-2xl flex-col items-center gap-2.5">
+            <span className="animate-halo flex size-12 items-center justify-center rounded-2xl border border-[rgb(var(--gym-success-rgb)/0.4)] bg-[var(--gym-success-soft)] text-[var(--gym-success)]">
+              <ShieldCheck aria-hidden="true" className="size-6" />
             </span>
             <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
               <Badge tone="success" dot>SQLite · Argon2id · SHA-256</Badge>
               <Badge tone="info">Schema v{result.backup.dbSchemaVersion}</Badge>
             </div>
-            <h1 className="text-2xl font-bold sm:text-3xl">{t('setup.completeTitle')}</h1>
+            <h1 className="text-xl font-bold sm:text-2xl">{t('setup.completeTitle')}</h1>
             <p className="text-sm leading-relaxed text-[var(--gym-text-muted)]">{t('setup.completeBody')}</p>
           </div>
         </section>
 
-        <div className="grid items-start gap-5 lg:grid-cols-[1.05fr_1fr]">
+        <div className="grid items-start gap-4 lg:grid-cols-[1.05fr_1fr]">
           {result.recoveryKey ? (
             <Card className="space-y-4 border-[rgb(var(--gym-warning-rgb)/0.45)] animate-rise stagger-1">
               <div className="space-y-2">
@@ -79,7 +85,7 @@ export function SetupComplete({ result, onContinue }: { result: FirstRunResultDt
               </output>
 
               <div className="no-print flex flex-wrap gap-2">
-                <Button type="button" variant="secondary" onClick={() => void copyKey()}>
+                <Button type="button" variant="primary" onClick={() => void copyKey()}>
                   {copied ? <Check aria-hidden="true" className="size-4" /> : <Copy aria-hidden="true" className="size-4" />}
                   <span>{copied ? t('setup.copied') : t('setup.copyRecovery')}</span>
                 </Button>
@@ -102,8 +108,8 @@ export function SetupComplete({ result, onContinue }: { result: FirstRunResultDt
             </Alert>
           )}
 
-          <Card className="no-print space-y-4 animate-rise stagger-2">
-            <div className="space-y-1.5">
+          <Card className="no-print space-y-3 animate-rise stagger-2">
+            <div className="space-y-1">
               <div className="kicker">
                 <FileCheck2 aria-hidden="true" className="size-3.5" />
                 <span>{t('setup.completionStepBackup')}</span>
@@ -150,7 +156,7 @@ export function SetupComplete({ result, onContinue }: { result: FirstRunResultDt
           </Card>
         </div>
 
-        <div className="no-print flex flex-wrap items-center justify-between gap-3 rounded-[var(--gym-radius-card)] border border-[var(--gym-border)] bg-[rgb(var(--gym-surface-rgb)/0.85)] px-5 py-4 backdrop-blur">
+        <div className="no-print surface-card sticky bottom-3 z-20 flex flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-5">
           <div className="text-xs font-semibold text-[var(--gym-text-muted)]">{t('setup.completionStepEnter')}</div>
           <Button type="button" size="lg" onClick={onContinue}>
             <span>{t('setup.enterApp')}</span>

@@ -144,13 +144,13 @@ export function FormSection({
   className?: string;
 }) {
   return (
-    <section className={cn('soft-panel p-4 sm:p-5', className)}>
-      <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
-        <div className="flex min-w-0 items-start gap-3">
-          {icon ? <IconTile icon={icon} size="sm" className="mt-0.5" /> : null}
+    <section className={cn('soft-panel p-3.5 sm:p-4', className)}>
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-2.5">
+        <div className="flex min-w-0 items-start gap-2.5">
+          {icon ? <IconTile icon={icon} size="sm" /> : null}
           <div className="min-w-0">
-            <h3 className="text-sm font-bold text-[var(--gym-text)]">{title}</h3>
-            {description ? <p className="mt-0.5 text-xs leading-relaxed text-[var(--gym-text-muted)]">{description}</p> : null}
+            <h3 className="text-sm font-bold leading-snug text-[var(--gym-text)]">{title}</h3>
+            {description ? <p className="mt-0.5 text-[11.5px] leading-relaxed text-[var(--gym-text-muted)]">{description}</p> : null}
           </div>
         </div>
         {action}

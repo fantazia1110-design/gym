@@ -59,7 +59,7 @@ export function Checkbox({
       className={cn(
         'group flex cursor-pointer items-start gap-3 select-none',
         framed &&
-          'rounded-[var(--gym-radius-input)] border border-[var(--gym-border)] bg-[var(--gym-surface-alt)] px-3.5 py-3 transition-[border-color,background-color,box-shadow] duration-(--gym-duration-fast) hover:border-[var(--gym-border-strong)] has-checked:border-[var(--gym-primary)] has-checked:bg-[var(--gym-primary-soft)]',
+          'rounded-[var(--gym-radius-input)] border border-[var(--gym-border)] bg-[var(--gym-surface-alt)] px-3 py-2.5 transition-[border-color,background-color,box-shadow] duration-(--gym-duration-fast) hover:border-[var(--gym-border-strong)] has-checked:border-[var(--gym-primary)] has-checked:bg-[var(--gym-primary-soft)]',
         rest.disabled && 'cursor-not-allowed opacity-65',
         className,
       )}
@@ -102,8 +102,8 @@ export function Field({
     required && "after:ms-1 after:text-[var(--gym-danger)] after:content-['*']",
   );
   return (
-    <div className={cn('min-w-0 space-y-2', className)}>
-      <div className="flex min-h-5 items-center justify-between gap-2">
+    <div className={cn('min-w-0 space-y-1.5', className)}>
+      <div className="flex min-h-[1.15rem] items-center justify-between gap-2">
         {htmlFor ? (
           <label htmlFor={htmlFor} className={cn('cursor-pointer', labelClass)}>
             {label}

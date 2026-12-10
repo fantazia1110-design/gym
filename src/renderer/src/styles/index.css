@@ -24,7 +24,7 @@
     font-family: var(--gym-font-family);
     font-size: var(--gym-font-size);
     font-weight: var(--gym-font-weight);
-    line-height: 1.6;
+    line-height: 1.55;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
     text-rendering: optimizeLegibility;
@@ -74,6 +74,11 @@
     background: var(--gym-border-strong);
     border: 2px solid transparent;
     background-clip: padding-box;
+  }
+
+  [data-app-scroll] {
+    /* Leave room for the top preview bar and sticky action bars during focus/scrollIntoView. */
+    scroll-padding-block: 4.5rem 6rem;
   }
 
   .tabular-nums {
@@ -387,24 +392,24 @@
   }
 
   [data-density='compact'] .density-pad {
-    padding: 0.9rem;
+    padding: 0.85rem;
   }
   [data-density='comfortable'] .density-pad {
-    padding: 1.2rem;
+    padding: 1rem;
   }
   [data-density='spacious'] .density-pad {
-    padding: 1.55rem;
+    padding: 1.35rem;
   }
 
   @media (min-width: 640px) {
     [data-density='compact'] .density-pad {
-      padding: 1.1rem;
+      padding: 1rem;
     }
     [data-density='comfortable'] .density-pad {
-      padding: 1.5rem;
+      padding: 1.25rem;
     }
     [data-density='spacious'] .density-pad {
-      padding: 1.9rem;
+      padding: 1.65rem;
     }
   }
 

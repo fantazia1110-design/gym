@@ -17,7 +17,7 @@
 ```bash
 npm ci
 npm run typecheck        # فحص Node (Main/Preload/Domain/Application/Scripts) + فحص Web (Renderer)
-npm run test:all         # جميع اختبارات Node + واجهة jsdom (106/106 ناجحة حاليًا)
+npm run test:all         # جميع اختبارات Node + واجهة jsdom (109/109 ناجحة حاليًا)
 npm run verify:migrations
 npm run db:check
 npm run build            # icons -> tokens -> Main + preload.cjs المُحزَّم -> Renderer بـ CSP محلي
