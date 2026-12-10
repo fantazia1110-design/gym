@@ -8,6 +8,7 @@ import { WorkspaceHome } from '@renderer/features/home/WorkspaceHome';
 import { FirstRunWizard } from '@renderer/features/setup/FirstRunWizard';
 import { I18nProvider, useI18n } from '@renderer/i18n/I18nProvider';
 import { callIpc, errorPayloadOf, hasBridge } from '@renderer/lib/bridge';
+import { resetAppScroll } from '@renderer/lib/scroll-reset';
 import { ThemeProvider, useTheme } from '@renderer/theme/ThemeProvider';
 
 type LoadState =
@@ -54,6 +55,22 @@ function AppInner() {
     void load();
   }, [load]);
 
+  const viewKey =
+    state.phase !== 'ready'
+      ? state.phase
+      : !state.info.setup.setupCompleted
+        ? 'setup'
+        : !auth
+          ? 'sign-in'
+          : auth.session.locked
+            ? 'locked'
+            : 'workspace';
+
+  // Top-level screen switches (sign-in <-> workspace <-> locked) also start from the top of [data-app-scroll].
+  useEffect(() => {
+    resetAppScroll();
+  }, [viewKey]);
+
   if (state.phase === 'loading') {
     return (
       <div className="app-canvas flex min-h-full items-center justify-center p-6">
@@ -72,7 +89,7 @@ function AppInner() {
     const noBridge = state.error.message === 'DESKTOP_BRIDGE_UNAVAILABLE';
     return (
       <div className="app-canvas flex min-h-full items-center justify-center p-5">
-        <Card glass className="w-full max-w-lg space-y-5 p-6 animate-pop-in">
+        <Card className="w-full max-w-lg space-y-5 p-6">
           <div className="flex items-center justify-between gap-3">
             <BrandLockup title={t('app.name')} size={40} />
             <span className="icon-tile size-10 border-[rgb(var(--gym-danger-rgb)/0.35)] text-[var(--gym-danger)]">

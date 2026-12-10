@@ -121,6 +121,11 @@ describe('PHASE 02 — centralized design tokens & 9 curated presets', () => {
       for (const bg of [c.surface, c.surfaceAlt, c.primarySoft, c.bg]) {
         expect(contrastRatio(brandText, bg), `${theme.key}: primaryText on ${bg}`).toBeGreaterThanOrEqual(min);
       }
+      // Semantic badges/alerts: tone text on soft background and foreground on solid fill.
+      for (const [name, tone] of Object.entries({ success: c.success, warning: c.warning, danger: c.danger, info: c.info })) {
+        expect(contrastRatio(tone.text, tone.softBg), `${theme.key}: ${name} text on softBg`).toBeGreaterThanOrEqual(min);
+        expect(contrastRatio(tone.onSolid, tone.solid), `${theme.key}: ${name} onSolid on solid`).toBeGreaterThanOrEqual(4.5);
+      }
       if (theme.key !== 'high-contrast') {
         const dark = theme.mode === 'dark';
         for (const glow of [mixHex(c.bg, c.primary, dark ? 0.11 : 0.07), mixHex(c.bg, c.accent, dark ? 0.08 : 0.05)]) {

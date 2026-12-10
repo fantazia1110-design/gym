@@ -25,11 +25,11 @@ export function StepOwner({ form, patch, errors, resuming }: Props) {
   const [visible, setVisible] = useState(false);
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-5">
       {resuming ? <Alert tone="warning" title={t('setup.resumeNotice')} /> : null}
 
       <FormSection title={t('setup.ownerIdentitySection')} description={t('setup.ownerIdentityDesc')}>
-        <div className="grid gap-3.5 md:grid-cols-3">
+        <div className="grid gap-3.5 sm:grid-cols-2">
           <Field label={t('setup.username')} htmlFor="owner-username" required error={errors['username']}>
             <TextInput
               id="owner-username"
@@ -54,7 +54,7 @@ export function StepOwner({ form, patch, errors, resuming }: Props) {
               aria-invalid={Boolean(errors['displayName'])}
             />
           </Field>
-          <Field label={t('setup.phone')} htmlFor="owner-phone" optionalBadge={t('common.optional')} error={errors['phone']}>
+          <Field label={t('setup.ownerPhone')} htmlFor="owner-phone" optionalBadge={t('common.optional')} error={errors['phone']}>
             <TextInput
               id="owner-phone"
               dir="ltr"
@@ -62,14 +62,19 @@ export function StepOwner({ form, patch, errors, resuming }: Props) {
               value={form.ownerPhone}
               disabled={resuming}
               onChange={(e) => patch({ ownerPhone: e.target.value })}
+              aria-invalid={Boolean(errors['phone'])}
             />
           </Field>
         </div>
       </FormSection>
 
-      <FormSection title={t('setup.ownerPasswordSection')} description={t('setup.passwordHintMain')}>
-        <div className="space-y-3.5">
-          <div className="grid gap-3.5 md:grid-cols-2">
+      <FormSection
+        title={t('setup.ownerPasswordSection')}
+        description={t('setup.passwordHintMain')}
+        className="border-t border-[var(--gym-border)] pt-4"
+      >
+        <div className="space-y-3">
+          <div className="grid gap-3.5 sm:grid-cols-2">
             <Field label={t('setup.password')} htmlFor="owner-password" required error={errors['password']}>
               <div className="flex gap-2">
                 <TextInput
@@ -117,21 +122,21 @@ export function StepOwner({ form, patch, errors, resuming }: Props) {
         </div>
       </FormSection>
 
-      <FormSection title={t('setup.recoveryTitle')}>
-        <div className="space-y-3">
-          <p className="text-sm leading-relaxed text-[var(--gym-text-muted)]">{t('setup.recoveryBody')}</p>
-          <Checkbox
-            id="recovery-ack"
-            framed
-            label={t('setup.recoveryAck')}
-            checked={form.recoveryKeySaved}
-            onChange={(e) => patch({ recoveryKeySaved: e.target.checked })}
-          />
-          {errors['recoveryKeySaved'] ? (
-            <p role="alert" className="text-xs font-semibold text-[var(--gym-danger)]">{t('setup.recoveryAck')}</p>
-          ) : null}
-        </div>
-      </FormSection>
+      <div className="space-y-2.5 border-t border-[var(--gym-border)] pt-4">
+        <h3 className="text-[0.85rem] font-bold">{t('setup.recoveryTitle')}</h3>
+        <p className="text-xs leading-relaxed text-[var(--gym-text-muted)]">{t('setup.recoveryBody')}</p>
+        <Checkbox
+          id="recovery-ack"
+          framed
+          label={<span className="text-[0.82rem]">{t('setup.recoveryAck')}</span>}
+          checked={form.recoveryKeySaved}
+          onChange={(e) => patch({ recoveryKeySaved: e.target.checked })}
+          aria-invalid={Boolean(errors['recoveryKeySaved'])}
+        />
+        {errors['recoveryKeySaved'] ? (
+          <p role="alert" className="text-xs font-semibold text-[var(--gym-danger)]">{t('setup.recoveryAck')}</p>
+        ) : null}
+      </div>
     </div>
   );
 }

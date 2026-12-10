@@ -5,12 +5,11 @@ import { cn } from '@renderer/lib/cn';
 export function Card({
   className,
   interactive = false,
-  glass = false,
   ...rest
-}: HTMLAttributes<HTMLDivElement> & { interactive?: boolean; glass?: boolean }) {
+}: HTMLAttributes<HTMLDivElement> & { interactive?: boolean }) {
   return (
     <div
-      className={cn(glass ? 'glass-panel' : 'surface-card', 'density-pad min-w-0', interactive && 'card-interactive', className)}
+      className={cn('surface-card density-pad min-w-0', interactive && 'card-interactive', className)}
       {...rest}
     />
   );
@@ -54,16 +53,16 @@ export function Alert({
     <div
       role={tone === 'danger' ? 'alert' : 'status'}
       className={cn(
-        'flex items-start gap-3 rounded-[var(--gym-radius-input)] border px-3.5 py-3 text-sm animate-fade-in',
-        spec ? spec.box : 'border-[var(--gym-border-strong)] bg-[var(--gym-surface-alt)] text-[var(--gym-text)]',
+        'flex items-start gap-2.5 rounded-[calc(var(--gym-radius-input)-2px)] border px-3 py-2.5 text-sm',
+        spec ? spec.box : 'border-[var(--gym-border)] bg-[var(--gym-surface-alt)] text-[var(--gym-text)]',
         className,
       )}
     >
-      <Icon aria-hidden="true" className="mt-0.5 size-[18px] shrink-0" />
+      <Icon aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
       <div className="min-w-0 flex-1">
-        {title ? <div className="font-bold leading-snug">{title}</div> : null}
+        {title ? <div className="font-semibold leading-snug">{title}</div> : null}
         {children ? (
-          <div className={cn('leading-relaxed [&_code]:text-[var(--gym-text)]', title && 'mt-1 text-[0.82rem]')}>{children}</div>
+          <div className={cn('leading-relaxed [&_code]:text-[var(--gym-text)]', title && 'mt-0.5 text-[0.82rem]')}>{children}</div>
         ) : null}
       </div>
     </div>
@@ -92,7 +91,7 @@ export function Badge({
   return (
     <span
       className={cn(
-        'inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold leading-5 whitespace-nowrap',
+        'inline-flex items-center gap-1.5 rounded-md border px-2 py-px text-[11px] font-semibold leading-[1.35rem] whitespace-nowrap',
         BADGE_TONES[tone],
         className,
       )}
@@ -117,13 +116,13 @@ export function IconTile({
       aria-hidden="true"
       className={cn(
         'icon-tile',
-        size === 'sm' && 'size-8',
-        size === 'md' && 'size-10',
-        size === 'lg' && 'size-12',
+        size === 'sm' && 'size-7',
+        size === 'md' && 'size-9',
+        size === 'lg' && 'size-11',
         className,
       )}
     >
-      <Icon className={cn(size === 'sm' ? 'size-4' : size === 'lg' ? 'size-[22px]' : 'icon-token')} />
+      <Icon className={cn(size === 'sm' ? 'size-3.5' : size === 'lg' ? 'size-5' : 'size-4')} />
     </span>
   );
 }
@@ -135,6 +134,7 @@ export function FormSection({
   action,
   children,
   className,
+  framed = false,
 }: {
   icon?: LucideIcon;
   title: ReactNode;
@@ -142,15 +142,17 @@ export function FormSection({
   action?: ReactNode;
   children: ReactNode;
   className?: string;
+  /** Opt-in bordered panel; default is a quiet section without box-in-box chrome. */
+  framed?: boolean;
 }) {
   return (
-    <section className={cn('soft-panel p-3.5 sm:p-4', className)}>
+    <section className={cn(framed ? 'soft-panel p-3.5 sm:p-4' : 'py-1', className)}>
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2.5">
-        <div className="flex min-w-0 items-start gap-2.5">
+        <div className="flex min-w-0 items-start gap-2">
           {icon ? <IconTile icon={icon} size="sm" /> : null}
           <div className="min-w-0">
-            <h3 className="text-sm font-bold leading-snug text-[var(--gym-text)]">{title}</h3>
-            {description ? <p className="mt-0.5 text-[11.5px] leading-relaxed text-[var(--gym-text-muted)]">{description}</p> : null}
+            <h3 className="text-[0.85rem] font-bold leading-snug text-[var(--gym-text)]">{title}</h3>
+            {description ? <p className="mt-0.5 text-xs leading-relaxed text-[var(--gym-text-muted)]">{description}</p> : null}
           </div>
         </div>
         {action}

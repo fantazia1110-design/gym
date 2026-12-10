@@ -44,12 +44,12 @@ export function PreviewBar() {
   };
 
   const linkClass =
-    'inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-[var(--gym-border-strong)] bg-[var(--gym-surface)] px-2.5 py-1 font-semibold transition-colors hover:border-[var(--gym-primary)] hover:bg-[var(--gym-primary-soft)]';
+    'inline-flex cursor-pointer items-center gap-1.5 rounded-md border border-[var(--gym-border)] bg-[var(--gym-surface)] px-2.5 py-1 font-semibold transition-colors hover:border-[var(--gym-border-strong)] hover:bg-[var(--gym-surface-alt)]';
 
   return (
-    <div className="no-print flex min-h-11 shrink-0 flex-wrap items-center justify-between gap-2 border-b border-[var(--gym-border)] bg-[rgb(var(--gym-surface-rgb)/0.92)] px-3 py-1.5 text-[11px] text-[var(--gym-text)] backdrop-blur">
+    <div dir="rtl" className="no-print flex min-h-10 shrink-0 flex-wrap items-center justify-between gap-2 border-b border-[var(--gym-border)] bg-[var(--gym-surface-alt)] px-3 py-1.5 text-[11px] text-[var(--gym-text)]">
       <div className="flex min-w-0 items-center gap-2.5">
-        <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-[rgb(var(--gym-info-rgb)/0.4)] bg-[var(--gym-info-soft)] px-2.5 py-0.5 font-bold text-[var(--gym-info)]">
+        <span className="inline-flex shrink-0 items-center gap-1.5 rounded-md border border-[rgb(var(--gym-info-rgb)/0.35)] bg-[var(--gym-info-soft)] px-2 py-0.5 font-bold text-[var(--gym-info)]">
           <FlaskConical aria-hidden="true" className="size-3" />
           تجربة متصفح · Browser trial
         </span>
@@ -97,7 +97,7 @@ export function PreviewBar() {
           type="button"
           disabled={resetting}
           onClick={() => void reset()}
-          className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-[rgb(var(--gym-danger-rgb)/0.45)] px-2.5 py-1 font-semibold text-[var(--gym-danger)] transition-colors hover:bg-[var(--gym-danger-soft)] disabled:cursor-not-allowed disabled:opacity-60"
+          className="inline-flex cursor-pointer items-center gap-1.5 rounded-md border border-[rgb(var(--gym-danger-rgb)/0.4)] px-2.5 py-1 font-semibold text-[var(--gym-danger)] transition-colors hover:bg-[var(--gym-danger-soft)] disabled:cursor-not-allowed disabled:opacity-60"
         >
           <RotateCcw aria-hidden="true" className={resetting ? 'size-3 animate-spin' : 'size-3'} />
           {resetting ? '…' : <><span className="sm:hidden">ضبط</span><span className="hidden sm:inline">إعادة ضبط التجربة / Reset</span></>}

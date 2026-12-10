@@ -25,10 +25,7 @@ export function BrandMark({ className, size = 40 }: { className?: string; size?:
       aria-hidden="true"
       style={{ width: size, height: size }}
       className={cn(
-        'relative inline-flex shrink-0 items-center justify-center overflow-hidden rounded-[28%] text-[var(--gym-primary-foreground)]',
-        'bg-[linear-gradient(140deg,var(--gym-primary),var(--gym-primary-active))]',
-        'shadow-[0_8px_20px_-8px_rgb(var(--gym-primary-rgb)/0.65),inset_0_1px_0_rgb(255_255_255/0.25)]',
-        'ring-1 ring-[rgb(var(--gym-primary-rgb)/0.35)]',
+        'relative inline-flex shrink-0 items-center justify-center overflow-hidden rounded-[26%] bg-[var(--gym-primary)] text-[var(--gym-primary-foreground)]',
         className,
       )}
     >

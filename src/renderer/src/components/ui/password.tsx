@@ -96,10 +96,10 @@ export function PasswordChecklist({
         <li
           key={r.key}
           className={cn(
-            'flex items-center gap-2 rounded-[var(--gym-radius-input)] border px-2.5 py-1.5 text-xs transition-colors',
+            'flex items-center gap-1.5 rounded-md px-2 py-1 text-[11px] transition-colors',
             r.ok
-              ? 'border-[rgb(var(--gym-success-rgb)/0.3)] bg-[var(--gym-success-soft)] font-semibold text-[var(--gym-success)]'
-              : 'border-[var(--gym-border)] bg-[var(--gym-surface)] text-[var(--gym-text-muted)]',
+              ? 'bg-[var(--gym-success-soft)] font-semibold text-[var(--gym-success)]'
+              : 'text-[var(--gym-text-muted)]',
           )}
         >
           {r.ok ? <CheckCircle2 aria-hidden="true" className="size-3.5 shrink-0" /> : <Circle aria-hidden="true" className="size-3.5 shrink-0" />}

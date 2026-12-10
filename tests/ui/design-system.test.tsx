@@ -171,6 +171,13 @@ describe('Modern design system primitives & shell integrity', () => {
       </I18nProvider>,
     );
     expect(await screen.findByText('gym-backup-manual.sqlite')).toBeInTheDocument();
+    // Backup rows use localized labels rather than raw enum tokens.
+    expect(screen.getAllByText('موثّقة').length).toBeGreaterThanOrEqual(2);
+    expect(screen.getByText('يدوية')).toBeInTheDocument();
+    expect(screen.getByText('الإعداد الأول')).toBeInTheDocument();
+    expect(screen.getByText('مثبّتة')).toBeInTheDocument();
+    expect(screen.queryByText('not on disk')).not.toBeInTheDocument();
+    expect(screen.queryByText('pinned')).not.toBeInTheDocument();
 
     const nav = screen.getByRole('navigation', { name: 'انتقال مباشر إلى الأقسام الفعّالة' });
     for (const link of within(nav).getAllByRole('link')) {

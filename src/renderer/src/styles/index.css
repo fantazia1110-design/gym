@@ -93,7 +93,7 @@
 }
 
 @layer components {
-  /* Ambient product canvas: two soft token-derived light fields + a hairline grid. */
+  /* Calm product canvas: solid token background + a barely-there top tint, no grid or glass noise. */
   .app-canvas {
     position: relative;
     isolation: isolate;
@@ -107,33 +107,15 @@
     inset: 0;
     z-index: -2;
     pointer-events: none;
-    background:
-      radial-gradient(52rem 32rem at 88% -8%, rgb(var(--gym-primary-rgb) / 0.11), transparent 62%),
-      radial-gradient(42rem 30rem at 6% 104%, rgb(var(--gym-accent-rgb) / 0.08), transparent 60%);
+    background: radial-gradient(44rem 20rem at 50% -10%, rgb(var(--gym-primary-rgb) / 0.06), transparent 72%);
   }
 
   .app-canvas::after {
-    content: '';
-    position: fixed;
-    inset: 0;
-    z-index: -1;
-    pointer-events: none;
-    opacity: 0.35;
-    background-image:
-      linear-gradient(rgb(var(--gym-border-rgb) / 0.35) 1px, transparent 1px),
-      linear-gradient(90deg, rgb(var(--gym-border-rgb) / 0.35) 1px, transparent 1px);
-    background-size: 44px 44px;
-    mask-image: radial-gradient(ellipse 80% 60% at 50% 0%, black, transparent 78%);
+    content: none;
   }
 
   :root[data-mode='light'] .app-canvas::before {
-    background:
-      radial-gradient(52rem 32rem at 88% -8%, rgb(var(--gym-primary-rgb) / 0.07), transparent 62%),
-      radial-gradient(42rem 30rem at 6% 104%, rgb(var(--gym-accent-rgb) / 0.05), transparent 60%);
-  }
-
-  :root[data-mode='light'] .app-canvas::after {
-    opacity: 0.5;
+    background: radial-gradient(44rem 20rem at 50% -10%, rgb(var(--gym-primary-rgb) / 0.04), transparent 72%);
   }
 
   .surface-card {
@@ -144,46 +126,15 @@
     box-shadow: var(--gym-shadow);
   }
 
-  :root[data-mode='dark']:not([data-theme='high-contrast']) .surface-card {
-    box-shadow:
-      inset 0 1px 0 rgb(var(--gym-text-rgb) / 0.035),
-      var(--gym-shadow);
-  }
-
-  .glass-panel {
-    background: rgb(var(--gym-surface-rgb) / 0.84);
-    border: var(--gym-card-border-width) solid var(--gym-border);
-    border-radius: var(--gym-radius-card);
-    box-shadow: var(--gym-shadow);
-    backdrop-filter: blur(18px) saturate(1.2);
-    -webkit-backdrop-filter: blur(18px) saturate(1.2);
-  }
-
-  :root[data-mode='dark']:not([data-theme='high-contrast']) .glass-panel {
-    box-shadow:
-      inset 0 1px 0 rgb(var(--gym-text-rgb) / 0.05),
-      0 24px 56px -24px rgb(0 0 0 / 0.45);
-  }
-
   .card-interactive {
     transition:
       border-color var(--gym-duration-fast) ease,
-      box-shadow var(--gym-duration-fast) ease,
-      transform var(--gym-duration-fast) ease,
       background-color var(--gym-duration-fast) ease;
-  }
-
-  .card-interactive:hover:not(:disabled) {
-    transform: translateY(-2px);
-  }
-
-  .card-interactive:active:not(:disabled) {
-    transform: translateY(0);
   }
 
   .soft-panel {
     border: 1px solid var(--gym-border);
-    border-radius: calc(var(--gym-radius-card) - 4px);
+    border-radius: calc(var(--gym-radius-card) - 6px);
     background: var(--gym-surface-alt);
   }
 
@@ -192,10 +143,8 @@
     align-items: center;
     justify-content: center;
     flex-shrink: 0;
-    border-radius: calc(var(--gym-radius-input) + 2px);
-    border: 1px solid rgb(var(--gym-primary-rgb) / 0.25);
-    background:
-      linear-gradient(145deg, rgb(var(--gym-primary-rgb) / 0.18), rgb(var(--gym-accent-rgb) / 0.08));
+    border-radius: calc(var(--gym-radius-input) - 2px);
+    background: var(--gym-primary-soft);
     color: var(--gym-primary-text);
   }
 
@@ -215,10 +164,9 @@
     background: var(--gym-input-bg);
     color: var(--gym-input-text);
     border: 1px solid var(--gym-input-border);
-    padding-inline: 0.85rem;
+    padding-inline: 0.8rem;
     font-size: 0.875rem;
     line-height: 1.4;
-    box-shadow: 0 1px 2px rgb(0 0 0 / 0.04);
     transition:
       border-color var(--gym-duration-fast) ease,
       box-shadow var(--gym-duration-fast) ease,
@@ -226,8 +174,7 @@
   }
 
   :root[data-mode='dark']:not([data-theme='high-contrast']) .control-base {
-    background: rgb(var(--gym-bg-rgb) / 0.42);
-    box-shadow: inset 0 1px 2px rgb(0 0 0 / 0.18);
+    background: rgb(var(--gym-bg-rgb) / 0.35);
   }
 
   .control-base::placeholder {
@@ -242,15 +189,16 @@
   .control-base:focus {
     border-color: var(--gym-focus-ring);
     background: var(--gym-input-bg);
-    box-shadow:
-      0 0 0 3px rgb(var(--gym-focus-ring-rgb) / 0.18),
-      0 1px 2px rgb(0 0 0 / 0.05);
+    box-shadow: 0 0 0 3px rgb(var(--gym-focus-ring-rgb) / 0.16);
     outline: none;
   }
 
   .control-base[aria-invalid='true'] {
     border-color: var(--gym-danger-solid);
-    box-shadow: 0 0 0 3px rgb(var(--gym-danger-rgb) / 0.14);
+  }
+
+  .control-base[aria-invalid='true']:focus {
+    box-shadow: 0 0 0 3px rgb(var(--gym-danger-rgb) / 0.16);
   }
 
   .control-base:disabled {
@@ -329,7 +277,6 @@
   .gym-checkbox:checked {
     background: var(--gym-primary);
     border-color: var(--gym-primary);
-    box-shadow: 0 3px 10px -3px rgb(var(--gym-primary-rgb) / 0.55);
   }
 
   .gym-checkbox:checked::before {
@@ -350,26 +297,73 @@
 
   .key-vault {
     position: relative;
-    border: 1px dashed rgb(var(--gym-warning-rgb) / 0.65);
+    border: 1px solid rgb(var(--gym-warning-rgb) / 0.5);
     border-radius: var(--gym-radius-input);
-    background:
-      linear-gradient(135deg, rgb(var(--gym-warning-rgb) / 0.10), transparent 70%),
-      var(--gym-surface-alt);
+    background: var(--gym-surface-alt);
   }
 
   .progress-track {
-    height: 0.375rem;
+    height: 0.3rem;
     overflow: hidden;
     border-radius: 999px;
     background: var(--gym-surface-alt);
-    border: 1px solid rgb(var(--gym-border-rgb) / 0.7);
   }
 
   .progress-fill {
     height: 100%;
     border-radius: inherit;
-    background: linear-gradient(90deg, var(--gym-primary), var(--gym-accent));
-    transition: width var(--gym-duration-normal) cubic-bezier(0.22, 1, 0.36, 1);
+    background: var(--gym-primary);
+    transition: width var(--gym-duration-normal) ease-out;
+  }
+
+  /* Lightweight native <details> grouping for optional secondary settings. */
+  .disclosure {
+    border: 1px solid var(--gym-border);
+    border-radius: calc(var(--gym-radius-card) - 6px);
+    background: var(--gym-surface);
+  }
+
+  .disclosure > summary {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    padding: 0.7rem 0.9rem;
+    cursor: pointer;
+    list-style: none;
+    border-radius: inherit;
+    font-size: 0.82rem;
+    font-weight: 600;
+    color: var(--gym-text);
+    transition: background-color var(--gym-duration-fast) ease;
+  }
+
+  .disclosure > summary::-webkit-details-marker {
+    display: none;
+  }
+
+  .disclosure > summary:hover {
+    background: var(--gym-surface-alt);
+  }
+
+  .disclosure[open] > summary {
+    border-bottom: 1px solid var(--gym-border);
+    border-end-start-radius: 0;
+    border-end-end-radius: 0;
+  }
+
+  .disclosure-chevron {
+    flex-shrink: 0;
+    color: var(--gym-text-muted);
+    transition: transform var(--gym-duration-fast) ease;
+  }
+
+  .disclosure[open] > summary .disclosure-chevron {
+    transform: rotate(180deg);
+  }
+
+  .disclosure-body {
+    padding: 0.9rem;
   }
 
   .data-row {
@@ -419,18 +413,19 @@
     display: none;
   }
 
-  :root[data-theme='high-contrast'] .glass-panel {
-    background: var(--gym-surface);
-    backdrop-filter: none;
-    -webkit-backdrop-filter: none;
-  }
-
   :root[data-theme='high-contrast'] .icon-tile,
-  :root[data-theme='high-contrast'] .progress-fill,
   :root[data-theme='high-contrast'] .key-vault {
     background: var(--gym-surface);
-    color: var(--gym-primary);
-    border-color: var(--gym-primary);
+    color: var(--gym-primary-text);
+    border: 1px solid var(--gym-primary);
+  }
+
+  :root[data-theme='high-contrast'] .progress-track {
+    border: 1px solid var(--gym-primary);
+  }
+
+  :root[data-theme='high-contrast'] .progress-fill {
+    background: var(--gym-primary);
   }
 }
 
@@ -449,27 +444,9 @@
     animation: gym-fade-in var(--gym-duration-normal) ease-out both;
   }
 
-  .animate-pop-in {
-    animation: gym-pop-in var(--gym-duration-normal) cubic-bezier(0.22, 1, 0.36, 1) both;
-  }
-
-  .animate-rise {
-    animation: gym-rise var(--gym-duration-normal) cubic-bezier(0.22, 1, 0.36, 1) both;
-    animation-delay: var(--gym-stagger, 0ms);
-  }
-
-  .animate-halo {
-    animation: gym-halo 2.4s ease-out infinite;
-  }
-
   .animate-pulse-dot {
     animation: gym-pulse-dot 2s ease-in-out infinite;
   }
-
-  .stagger-1 { --gym-stagger: 35ms; }
-  .stagger-2 { --gym-stagger: 70ms; }
-  .stagger-3 { --gym-stagger: 105ms; }
-  .stagger-4 { --gym-stagger: 140ms; }
 
   .scrollbar-none {
     scrollbar-width: none;
@@ -482,21 +459,6 @@
 @keyframes gym-fade-in {
   from { opacity: 0; }
   to { opacity: 1; }
-}
-
-@keyframes gym-pop-in {
-  from { opacity: 0; transform: translateY(8px) scale(0.985); }
-  to { opacity: 1; transform: translateY(0) scale(1); }
-}
-
-@keyframes gym-rise {
-  from { opacity: 0; transform: translateY(10px); }
-  to { opacity: 1; transform: translateY(0); }
-}
-
-@keyframes gym-halo {
-  0% { box-shadow: 0 0 0 0 rgb(var(--gym-success-rgb) / 0.35); }
-  70%, 100% { box-shadow: 0 0 0 16px rgb(var(--gym-success-rgb) / 0); }
 }
 
 @keyframes gym-pulse-dot {
@@ -534,9 +496,9 @@
 }
 
 @media print {
-  html, body, #root {
-    height: auto;
-    overflow: visible;
+  html, body, #root, [data-app-scroll] {
+    height: auto !important;
+    overflow: visible !important;
     background: #fff;
     color: #000;
   }
@@ -545,13 +507,11 @@
     display: none !important;
   }
   .surface-card,
-  .glass-panel,
   .key-vault {
     box-shadow: none !important;
     background: #fff !important;
     color: #000 !important;
     border-color: #444 !important;
-    backdrop-filter: none !important;
   }
   .no-print {
     display: none !important;

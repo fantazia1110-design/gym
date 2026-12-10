@@ -20,22 +20,37 @@ export function resetAppScroll(origin?: HTMLElement | null): void {
   if (document.scrollingElement) document.scrollingElement.scrollTop = 0;
 }
 
+/** Opens any collapsed <details> ancestors so a hidden invalid control can be measured and focused. */
+export function openAncestorDisclosures(element: Element | null): void {
+  let node = element?.parentElement ?? null;
+  while (node) {
+    if (node instanceof HTMLDetailsElement && !node.open) node.open = true;
+    node = node.parentElement;
+  }
+}
+
 /** After React commits field/global errors, bring the first invalid control or alert into view. */
 export function revealValidationIssue(rootRef: RefObject<HTMLElement | null>): void {
   const run = () => {
     const root = rootRef.current;
     if (!root) return;
-    const target = root.querySelector<HTMLElement>('[aria-invalid="true"], main [role="alert"]');
+    const scope = root.querySelector('main') ?? root;
+    const target =
+      scope.querySelector<HTMLElement>('[aria-invalid="true"]') ??
+      scope.querySelector<HTMLElement>('[role="alert"]');
     if (!target) return;
+    openAncestorDisclosures(target);
     const scroller = findScroller(root);
     if (scroller) {
       const scrollerRect = scroller.getBoundingClientRect();
       const targetRect = target.getBoundingClientRect();
-      if (targetRect.height > 0 || targetRect.top !== 0 || targetRect.top < scrollerRect.top || targetRect.bottom > scrollerRect.bottom) {
+      const outside =
+        targetRect.top < scrollerRect.top + 56 ||
+        targetRect.bottom > scrollerRect.bottom - 72 ||
+        targetRect.height === 0;
+      if (outside) {
         const top = scroller.scrollTop + targetRect.top - scrollerRect.top - 88;
-        if (targetRect.top < scrollerRect.top + 56 || targetRect.bottom > scrollerRect.bottom - 72) {
-          scroller.scrollTop = Math.max(0, top);
-        }
+        scroller.scrollTop = Math.max(0, top);
       }
     }
     if (target.matches('input, select, textarea')) {

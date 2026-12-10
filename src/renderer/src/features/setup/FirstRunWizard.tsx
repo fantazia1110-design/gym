@@ -9,11 +9,8 @@ import {
   BackArrow,
   BrandLockup,
   Button,
-  IconTile,
   LanguageToggle,
   NextArrow,
-  STEP_ICONS,
-  StatusDot,
 } from '@renderer/components/ui';
 import { useI18n } from '@renderer/i18n/I18nProvider';
 import { BridgeCallError, callIpc, errorPayloadOf } from '@renderer/lib/bridge';
@@ -48,6 +45,13 @@ const STEP_DESC_KEYS: Record<WizardStepNumber, MessageKey> = {
   4: 'setup.step4.desc',
   5: 'setup.step5.desc',
 };
+const STEP_SHORT_KEYS: Record<WizardStepNumber, MessageKey> = {
+  1: 'setup.step1.short',
+  2: 'setup.step2.short',
+  3: 'setup.step3.short',
+  4: 'setup.step4.short',
+  5: 'setup.step5.short',
+};
 
 interface Props {
   info: BootstrapInfoDto;
@@ -58,6 +62,7 @@ export function FirstRunWizard({ info, onCompleted }: Props) {
   const { t, locale } = useI18n();
   const { themeKey, density } = useTheme();
   const rootRef = useRef<HTMLDivElement>(null);
+  const revealAfterStepRef = useRef(false);
   const [step, setStep] = useState<WizardStepNumber>(1);
   const [form, setForm] = useState<WizardFormState>(() => createInitialWizardForm(info));
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -70,19 +75,35 @@ export function FirstRunWizard({ info, onCompleted }: Props) {
   const resuming = info.setup.pendingFirstBackup;
   const patch = (p: Partial<WizardFormState>) => setForm((prev) => ({ ...prev, ...p }));
   const appearance = useMemo(() => ({ themeKey, locale, density }), [themeKey, locale, density]);
-  const ActiveStepIcon = STEP_ICONS[step];
   const progressPct = Math.round((step / WIZARD_STEPS.length) * 100);
   const clubPreview = locale === 'ar' ? form.name.trim() || form.nameEn.trim() : form.nameEn.trim() || form.name.trim();
 
-  // The scroll container is App's [data-app-scroll], not window: always open each step at its header.
+  // The scroll container is App's [data-app-scroll], not window: always open each step at its header,
+  // unless we just jumped back to an earlier step to reveal a validation issue.
   useEffect(() => {
-    resetAppScroll(rootRef.current);
+    if (revealAfterStepRef.current) {
+      revealAfterStepRef.current = false;
+      revealValidationIssue(rootRef);
+    } else {
+      resetAppScroll(rootRef.current);
+    }
   }, [step]);
 
   const goToStep = (target: WizardStepNumber) => {
     setErrors({});
     setGlobalError(null);
     setStep(target);
+  };
+
+  const jumpToIssue = (target: WizardStepNumber, fieldErrors: Record<string, string>, payload: ErrorPayload) => {
+    setErrors(fieldErrors);
+    setGlobalError(payload);
+    if (target !== step) {
+      revealAfterStepRef.current = true;
+      setStep(target);
+    } else {
+      revealValidationIssue(rootRef);
+    }
   };
 
   const runPreflight = async (): Promise<SetupPreflightDto | null> => {
@@ -150,22 +171,32 @@ export function FirstRunWizard({ info, onCompleted }: Props) {
     setGlobalError(null);
     try {
       for (const s of [1, 2, 3, 4, 5] as const) {
-        if (!(await validateCurrentStep(s))) {
-          setStep(s);
-          revealValidationIssue(rootRef);
+        const built = buildStepData(s, form, info, appearance);
+        if (Object.keys(built.errors).length > 0) {
+          jumpToIssue(s, built.errors, { code: 'VALIDATION_ERROR', message: t('setup.validationFailed') });
+          return;
+        }
+        const res = await callIpc('setup.validateStep', { step: s, data: built.data });
+        if (!res.valid) {
+          jumpToIssue(
+            s,
+            mapServerStepFields(s, res.fields),
+            { code: 'VALIDATION_ERROR', message: t('setup.validationFailed'), fields: res.fields },
+          );
           return;
         }
       }
+      setErrors({});
       if (!form.recoveryKeySaved) {
-        setStep(2);
-        setErrors({ recoveryKeySaved: 'Required' });
-        revealValidationIssue(rootRef);
+        jumpToIssue(2, { recoveryKeySaved: 'Required' }, { code: 'VALIDATION_ERROR', message: t('setup.validationFailed') });
         return;
       }
       if (!form.confirmedLocalOnlyDatabase) {
-        setStep(4);
-        setErrors({ confirmedLocalOnlyDatabase: 'Required' });
-        revealValidationIssue(rootRef);
+        jumpToIssue(
+          4,
+          { confirmedLocalOnlyDatabase: 'Required' },
+          { code: 'VALIDATION_ERROR', message: t('setup.validationFailed') },
+        );
         return;
       }
       const s1 = buildStepData(1, form, info, appearance).data;
@@ -184,23 +215,25 @@ export function FirstRunWizard({ info, onCompleted }: Props) {
       setCompleted(result);
     } catch (error) {
       const payload = errorPayloadOf(error);
+      let targetStep: WizardStepNumber | null = null;
+      let fieldErrors: Record<string, string> = {};
       if (error instanceof BridgeCallError && payload.fields && payload.fields.length > 0) {
-        const ownerStep = payload.fields.map((f) => stepForServerPath(f.path)).find((s): s is WizardStepNumber => s !== null);
-        if (ownerStep) {
-          setStep(ownerStep);
-          setErrors(mapServerStepFields(ownerStep, payload.fields));
-        }
+        targetStep = payload.fields.map((f) => stepForServerPath(f.path)).find((s): s is WizardStepNumber => s !== null) ?? null;
+        if (targetStep) fieldErrors = mapServerStepFields(targetStep, payload.fields);
       } else if (payload.code === 'WEAK_PASSWORD') {
-        setStep(2);
-        setErrors(mapServerStepFields(2, payload.fields));
+        targetStep = 2;
+        fieldErrors = mapServerStepFields(2, payload.fields);
       } else if (payload.code === 'INVALID_CREDENTIALS') {
-        setStep(2);
-        setErrors({ password: payload.message });
+        targetStep = 2;
+        fieldErrors = { password: payload.message };
       } else if (payload.code === 'BACKUP_FAILED' || payload.code === 'BACKUP_VERIFICATION_FAILED') {
-        setStep(4);
+        targetStep = 4;
       }
-      setGlobalError(payload);
-      revealValidationIssue(rootRef);
+      if (targetStep) jumpToIssue(targetStep, fieldErrors, payload);
+      else {
+        setGlobalError(payload);
+        revealValidationIssue(rootRef);
+      }
     } finally {
       setBusy(false);
     }
@@ -208,17 +241,37 @@ export function FirstRunWizard({ info, onCompleted }: Props) {
 
   return (
     <div ref={rootRef} className="app-canvas min-h-full">
-      <div className="mx-auto grid w-full max-w-[1360px] gap-4 px-4 py-4 sm:px-6 lg:grid-cols-[16.5rem_minmax(0,1fr)] lg:gap-6 lg:py-6">
-        <aside className="flex min-w-0 flex-col gap-3.5 lg:sticky lg:top-6 lg:self-start">
-          <BrandLockup title={t('app.name')} size={38} />
+      <div className="mx-auto flex w-full max-w-3xl flex-col gap-3.5 px-4 py-4 sm:px-6 sm:py-6">
+        <header className="no-print flex flex-wrap items-center justify-between gap-3">
+          <div className="flex min-w-0 items-center gap-3">
+            <BrandLockup title={t('app.name')} size={34} />
+            {clubPreview ? (
+              <span className="hidden max-w-44 truncate border-s border-[var(--gym-border)] ps-3 text-xs font-semibold text-[var(--gym-text-muted)] sm:block">
+                {clubPreview}
+              </span>
+            ) : null}
+          </div>
+          <div className="flex items-center gap-2.5">
+            <span className="hidden items-center gap-1.5 text-[11px] font-medium text-[var(--gym-text-muted)] md:inline-flex">
+              <HardDrive aria-hidden="true" className="size-3.5 text-[var(--gym-success)]" />
+              <span>{t('setup.localOnlyShort')}</span>
+            </span>
+            <LanguageToggle />
+          </div>
+        </header>
 
-          <ol aria-label={t('setup.title')} className="grid grid-cols-5 gap-1.5 lg:flex lg:flex-col lg:gap-0">
-            {WIZARD_STEPS.map((s, idx) => {
+        {/* Single horizontal stepper (one accessible list across mobile & desktop). */}
+        <div className="surface-card px-3 py-3 sm:px-4">
+          <div className="flex items-center justify-between gap-2 text-[11px] font-semibold text-[var(--gym-text-muted)]">
+            <span className="tabular-nums">{t('common.stepOf', { current: step, total: WIZARD_STEPS.length })}</span>
+            <span dir="ltr" className="font-mono tabular-nums">{progressPct}%</span>
+          </div>
+          <ol aria-label={t('setup.title')} className="mt-2.5 grid grid-cols-5 gap-1 sm:gap-1.5">
+            {WIZARD_STEPS.map((s) => {
               const active = s.step === step;
               const done = s.step < step;
-              const StepIcon = STEP_ICONS[s.step];
               return (
-                <li key={s.key} className="flex min-w-0 flex-col">
+                <li key={s.key} className="min-w-0">
                   <button
                     type="button"
                     disabled={s.step > step || busy}
@@ -226,95 +279,50 @@ export function FirstRunWizard({ info, onCompleted }: Props) {
                       if (s.step <= step) goToStep(s.step);
                     }}
                     aria-current={active ? 'step' : undefined}
+                    aria-label={t(STEP_TITLE_KEYS[s.step])}
                     title={t(STEP_TITLE_KEYS[s.step])}
                     className={cn(
-                      'group flex w-full flex-col items-center gap-1 rounded-[var(--gym-radius-input)] border px-1.5 py-1.5 text-center',
-                      'transition-[border-color,background-color,color,box-shadow] duration-(--gym-duration-fast)',
-                      'lg:flex-row lg:gap-2.5 lg:px-2.5 lg:py-2 lg:text-start',
+                      'flex w-full min-w-0 flex-col items-center gap-1.5 rounded-lg px-1 py-1.5 text-center transition-colors',
                       active
-                        ? 'border-[rgb(var(--gym-primary-rgb)/0.5)] bg-[var(--gym-primary-soft)] text-[var(--gym-text)]'
+                        ? 'text-[var(--gym-text)]'
                         : done
-                          ? 'cursor-pointer border-transparent text-[var(--gym-text)] hover:border-[var(--gym-border)] hover:bg-[var(--gym-surface-alt)]'
-                          : 'cursor-default border-transparent text-[var(--gym-text-muted)]',
+                          ? 'cursor-pointer text-[var(--gym-text-muted)] hover:bg-[var(--gym-surface-alt)] hover:text-[var(--gym-text)]'
+                          : 'cursor-default text-[var(--gym-text-muted)] opacity-70',
                     )}
                   >
                     <span
                       className={cn(
                         'flex size-7 shrink-0 items-center justify-center rounded-full border text-xs font-bold tabular-nums transition-colors',
                         active
-                          ? 'border-[var(--gym-primary)] bg-[var(--gym-primary)] text-[var(--gym-primary-foreground)] shadow-[0_4px_12px_-4px_rgb(var(--gym-primary-rgb)/0.7)]'
+                          ? 'border-[var(--gym-primary)] bg-[var(--gym-primary)] text-[var(--gym-primary-foreground)]'
                           : done
                             ? 'border-[rgb(var(--gym-success-rgb)/0.45)] bg-[var(--gym-success-soft)] text-[var(--gym-success)]'
-                            : 'border-[var(--gym-border)] bg-[var(--gym-surface-alt)] text-[var(--gym-text-muted)]',
+                            : 'border-[var(--gym-border)] bg-[var(--gym-surface-alt)]',
                       )}
                     >
-                      {done ? <Check aria-hidden="true" className="size-3.5" /> : <StepIcon aria-hidden="true" className="size-3.5" />}
+                      {done ? <Check aria-hidden="true" className="size-3.5" /> : s.step}
                     </span>
-                    <span className={cn('hidden min-w-0 flex-1 truncate text-[0.82rem] lg:block', active ? 'font-bold' : 'font-semibold')}>
-                      {t(STEP_TITLE_KEYS[s.step])}
-                    </span>
-                    <span className={cn('text-[10px] font-bold tabular-nums lg:hidden', active && 'text-[var(--gym-primary-text)]')}>
-                      {s.step}
+                    <span className={cn('w-full truncate text-[11px]', active ? 'font-bold' : 'font-medium')}>
+                      {t(STEP_SHORT_KEYS[s.step])}
                     </span>
                   </button>
-                  {idx < WIZARD_STEPS.length - 1 ? (
-                    <span
-                      aria-hidden="true"
-                      className={cn(
-                        'my-0.5 ms-[1.3rem] hidden h-2.5 w-px lg:block',
-                        s.step < step ? 'bg-[var(--gym-success-solid)]' : 'bg-[var(--gym-border)]',
-                      )}
-                    />
-                  ) : null}
                 </li>
               );
             })}
           </ol>
-
-          <div className="hidden space-y-3 rounded-[var(--gym-radius-card)] border border-[var(--gym-border)] bg-[rgb(var(--gym-surface-rgb)/0.72)] p-3.5 lg:block">
-            <div className="min-w-0">
-              <div className="truncate text-xs font-bold">{clubPreview || t('setup.clubFallback')}</div>
-              <div className="mt-1 flex items-center gap-1.5 text-[11px] text-[var(--gym-text-muted)]">
-                <span dir="ltr" className="font-mono font-semibold">{form.defaultCurrencyCode}</span>
-                <span aria-hidden="true">·</span>
-                <span dir="ltr" className="truncate font-mono">{form.timezone}</span>
-              </div>
-            </div>
-            <div className="space-y-1.5 border-t border-[var(--gym-border)] pt-3">
-              <div className="flex items-center justify-between gap-2 text-[11px]">
-                <span className="font-semibold text-[var(--gym-text-muted)]">{t('setup.progressLabel')}</span>
-                <span className="font-mono font-bold tabular-nums text-[var(--gym-text)]">
-                  {step}/5 · {progressPct}%
-                </span>
-              </div>
-              <div
-                className="progress-track"
-                role="progressbar"
-                aria-label={t('setup.progressLabel')}
-                aria-valuemin={0}
-                aria-valuemax={100}
-                aria-valuenow={progressPct}
-              >
-                <div className="progress-fill" style={{ width: `${progressPct}%` }} />
-              </div>
-            </div>
-            <div className="flex items-center gap-2 border-t border-[var(--gym-border)] pt-2.5 text-[11px] font-semibold text-[var(--gym-text-muted)]">
-              <HardDrive aria-hidden="true" className="size-3.5 shrink-0 text-[var(--gym-success)]" />
-              <span>{t('setup.localOnlyShort')}</span>
-            </div>
+          <div
+            className="progress-track mt-2"
+            role="progressbar"
+            aria-label={t('setup.progressLabel')}
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-valuenow={progressPct}
+          >
+            <div className="progress-fill" style={{ width: `${progressPct}%` }} />
           </div>
-        </aside>
+        </div>
 
-        <main className="flex min-w-0 flex-col gap-3.5">
-          <div className="flex items-center justify-between gap-3">
-            <div className="flex min-w-0 items-center gap-2 text-xs font-semibold text-[var(--gym-text-muted)]">
-              <StatusDot tone="success" pulse />
-              <span className="truncate">{t('setup.title')}</span>
-              <span className="shrink-0 tabular-nums lg:hidden">· {t('common.stepOf', { current: step, total: 5 })}</span>
-            </div>
-            <LanguageToggle />
-          </div>
-
+        <main className="flex min-w-0 flex-col gap-3">
           {resuming && step !== 2 ? <Alert tone="warning" title={t('setup.resumeNotice')} /> : null}
           {globalError ? (
             <Alert tone="danger" title={globalError.code}>
@@ -322,27 +330,14 @@ export function FirstRunWizard({ info, onCompleted }: Props) {
             </Alert>
           ) : null}
 
-          <div className="glass-panel flex min-w-0 flex-1 flex-col overflow-hidden animate-pop-in">
-            <div className="border-b border-[var(--gym-border)] bg-[linear-gradient(120deg,rgb(var(--gym-primary-rgb)/0.08),transparent_65%)] px-4 py-3.5 sm:px-6 sm:py-4">
-              <div className="flex items-center gap-3">
-                <IconTile icon={ActiveStepIcon} size="md" />
-                <div className="min-w-0 flex-1 space-y-0.5">
-                  <div className="flex items-center gap-2 text-[11px] font-bold tabular-nums text-[var(--gym-text-muted)]">
-                    <span>{t('common.stepOf', { current: step, total: 5 })}</span>
-                    <span aria-hidden="true" className="lg:hidden">·</span>
-                    <span className="font-mono lg:hidden">{progressPct}%</span>
-                  </div>
-                  <h2 className="text-lg font-bold sm:text-xl">{t(STEP_TITLE_KEYS[step])}</h2>
-                  <p className="text-[0.82rem] leading-relaxed text-[var(--gym-text-muted)]">{t(STEP_DESC_KEYS[step])}</p>
-                </div>
-              </div>
-              <div className="progress-track mt-3 lg:hidden" aria-hidden="true">
-                <div className="progress-fill" style={{ width: `${progressPct}%` }} />
-              </div>
+          <div className="surface-card overflow-hidden">
+            <div className="border-b border-[var(--gym-border)] px-4 py-3.5 sm:px-6">
+              <h2 className="text-lg font-bold">{t(STEP_TITLE_KEYS[step])}</h2>
+              <p className="mt-1 text-[0.82rem] leading-relaxed text-[var(--gym-text-muted)]">{t(STEP_DESC_KEYS[step])}</p>
             </div>
 
-            <div className="density-pad flex-1">
-              <div key={step} className="animate-rise">
+            <div className="density-pad">
+              <div key={step} data-wizard-step={step}>
                 {step === 1 ? <StepProfile form={form} patch={patch} errors={errors} info={info} /> : null}
                 {step === 2 ? <StepOwner form={form} patch={patch} errors={errors} resuming={resuming} /> : null}
                 {step === 3 ? <StepFinance form={form} patch={patch} errors={errors} info={info} /> : null}
@@ -362,11 +357,11 @@ export function FirstRunWizard({ info, onCompleted }: Props) {
             </div>
           </div>
 
-          {/* Sibling of the overflow-hidden panel so sticky positioning tracks [data-app-scroll]. */}
-          <footer className="no-print surface-card sticky bottom-2 z-20 flex flex-wrap items-center justify-between gap-3 border-[var(--gym-border-strong)] bg-[var(--gym-surface)] px-4 py-2.5 sm:bottom-3 sm:px-5">
+          {/* Sibling of the overflow-hidden card so sticky positioning tracks [data-app-scroll]. */}
+          <footer className="no-print surface-card sticky bottom-2 z-20 flex flex-wrap items-center justify-between gap-3 px-3 py-2.5 sm:bottom-3 sm:px-4">
             <Button
               type="button"
-              variant="outline"
+              variant="ghost"
               size="sm"
               disabled={step === 1 || busy}
               onClick={() => {

@@ -20,6 +20,7 @@ import {
   weekdayOfYmd,
   zonedParts,
 } from '../../src/domain/dates/gym-date';
+import { formatLocalDateTime } from '../../src/renderer/src/lib/error-text';
 
 describe('Domain money — integer minor units, no floating point drift', () => {
   it('parses and formats EGP (2 digits), KWD (3 digits), and 0-digit currencies exactly', () => {
@@ -104,5 +105,23 @@ describe('Domain gym calendar & timezone', () => {
     expect(todayInTimezone('UTC', iso)).toBe('2026-12-09');
     expect(minutesBetweenIso('2026-12-09T10:00:00Z', '2026-12-09T11:15:00Z')).toBe(75);
     expect(() => zonedParts(iso, 'Not/AZone')).toThrow(/timezone/);
+  });
+});
+
+describe('Renderer technical timestamp formatting', () => {
+  it('uses Latin digits and 24-hour time without hidden bidi controls in Arabic and English', () => {
+    const iso = '2026-12-09T20:30:05.000Z';
+    const ar = formatLocalDateTime(iso, 'ar', 'Africa/Cairo');
+    const en = formatLocalDateTime(iso, 'en', 'Africa/Cairo');
+    expect(ar).toContain('2026');
+    expect(ar).toContain('22:30:05');
+    expect(en).toContain('2026');
+    expect(en).toContain('22:30:05');
+    for (const s of [ar, en]) {
+      expect(s).not.toMatch(/[\u0660-\u0669]/);
+      expect(s).not.toMatch(/[\u200E\u200F\u202A-\u202E\u2066-\u2069]/);
+    }
+    expect(formatLocalDateTime(null, 'ar', 'Africa/Cairo')).toBe('—');
+    expect(formatLocalDateTime('not-a-date', 'ar', 'Africa/Cairo')).toBe('not-a-date');
   });
 });
