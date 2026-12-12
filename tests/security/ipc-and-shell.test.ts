@@ -70,6 +70,26 @@ describe('IPC allowlist, Zod validation, size guard & secret-safe errors', () =>
     expect(isAllowedCommand('members.codeSettings.update')).toBe(true);
   });
 
+  it('dispatches global member code updates through the allowlist and accepts only one selected code', async () => {
+    const sessionToken = 'tok-member-code-settings-abcdefghijklmnopqrstuvwxyz';
+    const handlers = stubHandlers({
+      'members.codeSettings.get': () => ({ mode: 'qr' }),
+      'members.codeSettings.update': ({ mode }) => ({ mode }),
+    });
+    const get = await dispatchIpcCommand(handlers, {
+      command: 'members.codeSettings.get', payload: { sessionToken },
+    });
+    expect(get).toMatchObject({ ok: true, data: { mode: 'qr' } });
+    const update = await dispatchIpcCommand(handlers, {
+      command: 'members.codeSettings.update', payload: { sessionToken, mode: 'barcode' },
+    });
+    expect(update).toMatchObject({ ok: true, data: { mode: 'barcode' } });
+    const rejectBoth = await dispatchIpcCommand(handlers, {
+      command: 'members.codeSettings.update', payload: { sessionToken, mode: 'both' },
+    });
+    expect(rejectBoth).toMatchObject({ ok: false, error: { code: 'VALIDATION_ERROR' } });
+  });
+
   it('includes backup policy read and update commands in the shared application allowlist', async () => {
     const h = stubHandlers();
     const sessionToken = 'tok-ipc-backup-policy-abcdefghijklmnopqrstuvwxyz';
