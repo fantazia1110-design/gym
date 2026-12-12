@@ -38,7 +38,7 @@
     "db:check": "tsx scripts/prepare-migrations.ts --check",
     "verify:migrations": "tsx scripts/verify-migrations.ts",
     "audit:dead-code": "knip --config knip.json",
-    "dist:win": "npm run build && electron-builder --win nsis --x64",
+    "dist:win": "npm run build && electron-builder --win nsis --x64 --publish never",
     "release:win": "npm run build && electron-builder --win nsis --x64 --publish always",
     "dist:dir": "npm run build && electron-builder --dir"
   },
