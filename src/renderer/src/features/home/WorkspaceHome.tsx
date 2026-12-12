@@ -118,7 +118,7 @@ type SettingsTab = 'profile' | 'design' | 'backups' | 'language' | 'codes';
 const DEFAULT_CLUB_HOURS: ClubProfileSettingsDto['workingHours'] = Object.fromEntries(
   Array.from({ length: 7 }, (_, day) => [String(day), { closed: false, open: '08:00', close: '23:00' }]),
 ) as ClubProfileSettingsDto['workingHours'];
-type MemberForm = Omit<MemberDto, 'id' | 'memberNo' | 'archivedAt' | 'createdAt' | 'updatedAt'>;
+type MemberForm = Omit<MemberDto, 'id' | 'memberNo' | 'codeMode' | 'archivedAt' | 'createdAt' | 'updatedAt'>;
 type WorkspaceNavItem = { route?: HomeSection; number?: string; labelKey: MessageKey; icon: LucideIcon; available: boolean };
 
 function isQrLookup(value: string): boolean {
@@ -389,8 +389,8 @@ export function WorkspaceHome({
   const numberLocale = `${locale === 'ar' ? 'ar-EG' : 'en-US'}-u-nu-${numberingSystem}`;
   const gymTitle = t('app.name');
   const gymDisplayName = clubProfileSettings.name.trim() || info.gymName?.trim() || gymTitle;
-  const membershipCardAccent = '#111827';
-  const membershipBarcodeInk = '#000000';
+  const membershipCardAccent = 'black';
+  const membershipBarcodeInk = 'black';
   const roleLabel = locale === 'ar' ? auth.user.roleNameAr : auth.user.roleNameEn;
   const activeLabelKey = WORKSPACE_NAV_GROUPS.flatMap((group) => group.items).find((item) => item.route === activeSection)?.labelKey ?? 'home.overview';
   const fmt = (iso: string | null | undefined) => formatLocalDateTime(iso, locale, tz, digitStyle, clubProfileSettings.timeFormat);
@@ -489,7 +489,7 @@ export function WorkspaceHome({
   }, [auth.token, handleAuthFailure, t]);
 
   useEffect(() => {
-    if (activeSection !== 'settings' || settingsTab !== 'codes') return;
+    if (!auth.user.permissions.includes('members:view')) return;
     let cancelled = false;
     void callIpc('members.codeSettings.get', { sessionToken: auth.token }).then((settings) => {
       if (!cancelled) setMemberCodeMode(settings.mode);
@@ -498,7 +498,7 @@ export function WorkspaceHome({
       if (!cancelled && !handleAuthFailure(payload)) setNotice({ tone: 'danger', title: payload.code, body: describeError(payload, t) });
     });
     return () => { cancelled = true; };
-  }, [activeSection, settingsTab, auth.token, handleAuthFailure, t]);
+  }, [auth.token, auth.user.permissions, handleAuthFailure, t]);
 
   const saveMemberCodeMode = async () => {
     setMemberCodeModeSaving(true);
@@ -1087,10 +1087,10 @@ export function WorkspaceHome({
     try {
       const saved = editingMember
         ? await callIpc('members.update', { sessionToken: auth.token, id: editingMember.id, fields: memberForm })
-        : await callIpc('members.create', { sessionToken: auth.token, fields: memberForm });
+        : await callIpc('members.create', { sessionToken: auth.token, codeMode: memberCreateCodeMode, fields: memberForm });
       setNotice({ tone: 'success', title: t('members.saved'), body: `${saved.memberNo} · ${saved.fullName}` });
       setMemberDialogOpen(false);
-      if (!editingMember) setMemberQrCard({ memberId: saved.id, memberName: saved.fullName, memberNo: saved.memberNo, codeMode: memberCreateCodeMode });
+      if (!editingMember) setMemberQrCard({ memberId: saved.id, memberName: saved.fullName, memberNo: saved.memberNo, codeMode: saved.codeMode });
       await loadMembers();
     } catch (err) {
       const payload = errorPayloadOf(err);
@@ -1457,7 +1457,7 @@ export function WorkspaceHome({
                               <td dir="ltr" className="px-3 py-3 text-start font-mono">{formatDigits(member.joinDate, digitStyle)}</td>
                               <td className="px-3 py-3"><Badge tone={member.archivedAt ? 'warning' : member.status === 'active' || member.status === 'vip' ? 'success' : 'neutral'}>{member.archivedAt ? t('members.archivedLabel') : t(MEMBER_STATUS_KEYS[member.status])}</Badge></td>
                               <td className="px-3 py-3 text-center"><div className="flex flex-wrap justify-center gap-1.5">
-                                <Button type="button" variant="outline" size="sm" onClick={() => setMemberQrCard({ memberId: member.id, memberName: member.fullName, memberNo: member.memberNo, codeMode: memberCodeMode })}>{t('members.card')}</Button>
+                                <Button type="button" variant="outline" size="sm" onClick={() => setMemberQrCard({ memberId: member.id, memberName: member.fullName, memberNo: member.memberNo, codeMode: member.codeMode })}>{t('members.card')}</Button>
                                 <Button type="button" variant="primary" size="sm" onClick={() => openEditMember(member)}>{t('members.edit')}</Button>
                                 <Button type="button" variant="danger" size="sm" aria-label={`${t('members.delete')} ${member.fullName}`} onClick={() => { setMemberDeleteError(null); setMemberDeleteTarget(member); }}><Trash2 aria-hidden="true" className="size-3.5" />{t('members.delete')}</Button>
                               </div></td>
@@ -1599,7 +1599,7 @@ export function WorkspaceHome({
                 ) : null}
                 {memberQrCard ? (
                   <div className="fixed inset-0 z-[1000] flex items-center justify-center overflow-y-auto bg-black/55 p-3 backdrop-blur-sm print:static print:block print:overflow-visible print:bg-transparent print:p-0">
-                    <style>{`@page { size: A4; margin: 0; } @media print { html, body, #root { position: fixed !important; inset: 0 !important; width: 100% !important; height: 100% !important; max-height: 100% !important; margin: 0 !important; overflow: hidden !important; background: #fff !important; } body * { visibility: hidden !important; } #member-id-card-print, #member-id-card-print * { visibility: visible !important; } #member-id-card-print { position: fixed !important; inset: 0 !important; display: flex !important; width: 100vw !important; height: 100vh !important; max-width: none !important; align-items: center !important; justify-content: center !important; margin: 0 !important; padding: 0 !important; border: 0 !important; background: #fff !important; box-shadow: none !important; break-inside: avoid; } .member-id-card-content { display: flex !important; width: 100mm !important; height: 65mm !important; max-width: none !important; flex-direction: column !important; justify-content: space-between !important; gap: 2mm !important; margin: 0 !important; padding: 3mm !important; overflow: hidden !important; box-sizing: border-box !important; border: 1px solid #111 !important; border-radius: 2mm !important; background: #fff !important; color: #111 !important; box-shadow: none !important; break-inside: avoid; } .member-id-card-content > * { margin: 0 !important; } .member-id-card-controls { display: none !important; } }`}</style>
+                    <style>{`@page { size: A4; margin: 0; } @media print { html, body, #root { position: fixed !important; inset: 0 !important; width: 100% !important; height: 100% !important; max-height: 100% !important; margin: 0 !important; overflow: hidden !important; background: white !important; } body * { visibility: hidden !important; } #member-id-card-print, #member-id-card-print * { visibility: visible !important; } #member-id-card-print { position: fixed !important; inset: 0 !important; display: flex !important; width: 100vw !important; height: 100vh !important; max-width: none !important; align-items: center !important; justify-content: center !important; margin: 0 !important; padding: 0 !important; border: 0 !important; background: white !important; box-shadow: none !important; break-inside: avoid; } .member-id-card-content { display: flex !important; width: 100mm !important; height: 65mm !important; max-width: none !important; flex-direction: column !important; justify-content: space-between !important; gap: 2mm !important; margin: 0 !important; padding: 3mm !important; overflow: hidden !important; box-sizing: border-box !important; border: 1px solid black !important; border-radius: 2mm !important; background: white !important; color: black !important; box-shadow: none !important; break-inside: avoid; } .member-id-card-content > * { margin: 0 !important; } .member-id-card-controls { display: none !important; } }`}</style>
                     <Card id="member-id-card-print" role="dialog" aria-modal="true" aria-labelledby="member-id-card-title" dir={locale === 'ar' ? 'rtl' : 'ltr'} className="w-full max-w-lg space-y-4 p-5 print:border-0 print:bg-white print:p-3">
                       <div className="member-id-card-content mx-auto flex w-full max-w-lg flex-col justify-between gap-3 rounded-xl border border-slate-300 bg-white p-4 text-slate-950 shadow-sm">
                       <div className="text-center">
@@ -1709,7 +1709,7 @@ export function WorkspaceHome({
                   </Card>
                 </div> : null}
                 {membershipBarcodeCard ? <div className="fixed inset-0 z-[1000] flex items-center justify-center overflow-y-auto bg-black/55 p-3 backdrop-blur-sm print:static print:block print:overflow-visible print:bg-transparent print:p-0">
-                  <style>{`@page { size: A4; margin: 0; } @media print { html, body, #root { width: 100% !important; height: 100% !important; margin: 0 !important; background: #fff !important; } body * { visibility: hidden !important; } #membership-card-print, #membership-card-print * { visibility: visible !important; } #membership-card-print { position: fixed !important; inset: 0 !important; display: flex !important; width: 100vw !important; height: 100vh !important; max-width: none !important; align-items: center !important; justify-content: center !important; transform: none !important; margin: 0 !important; padding: 0 !important; border: 0 !important; background: #fff !important; box-shadow: none !important; break-inside: avoid; } #membership-card-print > * { margin: 0 !important; } .membership-card-controls { display: none !important; } .membership-print-card { filter: grayscale(1) !important; border-color: #111827 !important; } }`}</style>
+                  <style>{`@page { size: A4; margin: 0; } @media print { html, body, #root { width: 100% !important; height: 100% !important; margin: 0 !important; background: white !important; } body * { visibility: hidden !important; } #membership-card-print, #membership-card-print * { visibility: visible !important; } #membership-card-print { position: fixed !important; inset: 0 !important; display: flex !important; width: 100vw !important; height: 100vh !important; max-width: none !important; align-items: center !important; justify-content: center !important; transform: none !important; margin: 0 !important; padding: 0 !important; border: 0 !important; background: white !important; box-shadow: none !important; break-inside: avoid; } #membership-card-print > * { margin: 0 !important; } .membership-card-controls { display: none !important; } .membership-print-card { filter: grayscale(1) !important; border-color: black !important; } }`}</style>
                   <Card id="membership-card-print" role="dialog" aria-modal="true" aria-labelledby="membership-card-title" dir={locale === 'ar' ? 'rtl' : 'ltr'} className="w-full max-w-2xl space-y-4 bg-[var(--gym-surface)] p-5 print:border-0 print:bg-white print:p-0">
                     <div className="membership-card-controls space-y-3">
                       <div className="flex flex-wrap items-start justify-between gap-3">

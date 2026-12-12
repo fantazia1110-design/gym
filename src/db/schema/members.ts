@@ -32,6 +32,7 @@ export const members = sqliteTable('members', {
   assignedTrainerId: text('assigned_trainer_id'),
   notes: text('notes'),
   status: text('status', { enum: ['active', 'inactive', 'vip', 'blacklisted'] }).notNull().default('active'),
+  codeMode: text('code_mode', { enum: ['barcode', 'qr', 'both'] }).notNull().default('both'),
   emergencyContactName: text('emergency_contact_name'),
   emergencyContactPhone: text('emergency_contact_phone'),
   emergencyContactRelation: text('emergency_contact_relation'),

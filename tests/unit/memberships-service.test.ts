@@ -5,7 +5,7 @@ import { MembersService } from '../../src/application/members/members-service';
 import { ServiceRuntime } from '../../src/application/context';
 import { createTestDatabase, type TestDatabaseHandle } from '../helpers/test-db';
 import { SYSTEM_ACTOR } from '../../src/security/rbac';
-import { appSettings, auditLogs, membershipBarcodes, membershipFreezes } from '../../src/db/schema';
+import { auditLogs, membershipBarcodes, membershipFreezes } from '../../src/db/schema';
 import { asc, eq } from 'drizzle-orm';
 import { verifyAuditChain } from '../../src/security/audit';
 
@@ -95,32 +95,31 @@ describe('MembershipsService', () => {
     expect(verifyAuditChain(audit).valid).toBe(true);
   });
 
-  it('issues only the code types selected in member code settings for new memberships', () => {
+  it('issues only the code types saved on each member for new memberships', () => {
     handle = createTestDatabase();
     const runtime = new ServiceRuntime(handle.db, { now: () => new Date('2026-12-10T12:00:00.000Z') });
     const membersService = new MembersService(runtime);
     const service = new MembershipsService(runtime);
-    const member = membersService.create(SYSTEM_ACTOR, {
-      fullName: 'رموز العضو', fullNameEn: null, phone: '01001234567', phoneAlt: null, email: null,
-      birthDate: null, gender: null, address: null, joinDate: '2026-12-10', status: 'active',
-      emergencyContactName: null, emergencyContactPhone: null, emergencyContactRelation: null, notes: null,
+    const fields = (fullName: string, phone: string) => ({
+      fullName, fullNameEn: null, phone, phoneAlt: null, email: null, birthDate: null, gender: null,
+      address: null, joinDate: '2026-12-10', status: 'active' as const, emergencyContactName: null,
+      emergencyContactPhone: null, emergencyContactRelation: null, notes: null,
     });
+    const qrMember = membersService.create(SYSTEM_ACTOR, fields('عضو QR', '01001234567'), 'qr');
+    const barcodeMember = membersService.create(SYSTEM_ACTOR, fields('عضو باركود', '01001234568'), 'barcode');
     const plan = service.createPlan(SYSTEM_ACTOR, {
       code: 'CODES', name: 'رموز', nameEn: 'Codes', kind: 'monthly', durationDays: null, durationMonths: 1,
       visitCount: null, priceMinor: 1000, taxRateBps: 0, maxFreezeDays: 0, maxFreezesPerTerm: 0, minFreezeDays: 1,
     });
-    const setMode = (mode: 'barcode' | 'qr' | 'both') => handle!.db.orm.insert(appSettings)
-      .values({ key: 'members.code_mode', valueJson: JSON.stringify(mode), valueType: 'string', scope: 'printing' })
-      .onConflictDoUpdate({ target: appSettings.key, set: { valueJson: JSON.stringify(mode) } }).run();
 
-    setMode('qr');
-    const qrOnly = service.create(SYSTEM_ACTOR, { memberId: member.id, planId: plan.id });
+    const qrOnly = service.create(SYSTEM_ACTOR, { memberId: qrMember.id, planId: plan.id });
+    expect(qrMember.codeMode).toBe('qr');
     expect(qrOnly.qrPayload).toMatch(/^gym-membership:v1:/);
     expect(qrOnly.barcodeValue).toBeNull();
     expect(qrOnly.activeBarcodeId).toBeNull();
 
-    setMode('barcode');
-    const barcodeOnly = service.create(SYSTEM_ACTOR, { memberId: member.id, planId: plan.id });
+    const barcodeOnly = service.create(SYSTEM_ACTOR, { memberId: barcodeMember.id, planId: plan.id });
+    expect(barcodeMember.codeMode).toBe('barcode');
     expect(barcodeOnly.qrPayload).toBeNull();
     expect(barcodeOnly.barcodeValue).toMatch(/^GMB-[A-F0-9]{48}$/);
     expect(barcodeOnly.activeBarcodeId).toEqual(expect.any(String));

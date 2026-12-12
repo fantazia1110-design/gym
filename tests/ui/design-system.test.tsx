@@ -41,7 +41,7 @@ function makeInfo(completed: boolean): BootstrapInfoDto {
       hasOwner: completed,
       pendingFirstBackup: false,
       nextStep: completed ? 5 : 1,
-      database: { currentVersion: 5, latestVersion: 5, upToDate: true, integrityOk: true, foreignKeysOk: true },
+      database: { currentVersion: 6, latestVersion: 6, upToDate: true, integrityOk: true, foreignKeysOk: true },
       firstVerifiedBackupId: completed ? 'b-1' : null,
     },
     defaultBackupDir: '/backups',
@@ -333,7 +333,7 @@ describe('Modern design system primitives & shell integrity', () => {
         if (cmd === 'members.create') {
           const fields = payload?.['fields'] as Omit<MemberDto, 'id' | 'memberNo' | 'archivedAt' | 'createdAt' | 'updatedAt'>;
           const member: MemberDto = {
-            ...fields, id: 'member-created-ui', memberNo: 'MEM-000001', archivedAt: null,
+            ...fields, id: 'member-created-ui', memberNo: 'MEM-000001', codeMode: payload?.['codeMode'] as MemberCodeMode ?? 'both', archivedAt: null,
             createdAt: '2026-12-10T10:00:00.000Z', updatedAt: '2026-12-10T10:00:00.000Z',
           };
           memberRecords.push(member);
@@ -445,8 +445,8 @@ describe('Modern design system primitives & shell integrity', () => {
     await user.click(screen.getByRole('button', { name: 'بطاقة العضو' }));
     const memberCard = screen.getByRole('dialog', { name: 'بطاقة العضو' });
     expect(await within(memberCard).findByRole('img', { name: 'رمز QR للعضو MEM-000001' })).toBeInTheDocument();
-    expect(within(memberCard).getByRole('img', { name: 'باركود العضو MEM-000001' })).toBeInTheDocument();
-    expect(within(memberCard).getByText('امسح رمز QR للعثور على العضو واشتراكه الساري؛ الباركود هو رقم العضو.')).toBeInTheDocument();
+    expect(within(memberCard).queryByRole('img', { name: 'باركود العضو MEM-000001' })).not.toBeInTheDocument();
+    expect(within(memberCard).getByText('امسح رمز QR للعثور على العضو واشتراكه الساري.')).toBeInTheDocument();
     await user.click(within(memberCard).getByRole('button', { name: 'إلغاء' }));
     const membersTable = screen.getByText('مريم صلاح').closest('table');
     expect(membersTable?.querySelector('thead th')).toHaveTextContent('العضو / الكود');

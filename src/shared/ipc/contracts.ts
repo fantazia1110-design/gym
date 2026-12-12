@@ -114,7 +114,7 @@ export const IPC_COMMANDS = {
   }).strict(),
   'members.get': z.object({ sessionToken: sessionTokenInput, id: z.string().uuid() }).strict(),
   'members.profile': z.object({ sessionToken: sessionTokenInput, id: z.string().uuid(), attendanceOffset: z.number().int().min(0).max(10_000_000).optional(), attendanceLimit: z.number().int().min(1).max(100).optional() }).strict(),
-  'members.create': z.object({ sessionToken: sessionTokenInput, fields: z.object({
+  'members.create': z.object({ sessionToken: sessionTokenInput, codeMode: z.enum(['barcode', 'qr', 'both']).optional(), fields: z.object({
     fullName: z.string().trim().min(2).max(160),
     fullNameEn: z.string().trim().max(160).nullable(),
     phone: z.string().trim().min(5).max(30),
@@ -431,6 +431,7 @@ export interface DashboardSummaryDto {
 export interface MemberDto {
   id: string;
   memberNo: string;
+  codeMode: MemberCodeMode;
   fullName: string;
   fullNameEn: string | null;
   phone: string;

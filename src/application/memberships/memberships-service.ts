@@ -3,7 +3,7 @@ import { and, asc, desc, eq, inArray, sql } from 'drizzle-orm';
 import type { ServiceRuntime } from '../context';
 import type { Actor } from '../../security/rbac';
 import { requirePermission } from '../../security/rbac';
-import { appSettings, gymProfile, invoiceItems, invoices, membershipBarcodeEvents, membershipBarcodes, membershipEvents, membershipPlans, memberships, members } from '../../db/schema';
+import { gymProfile, invoiceItems, invoices, membershipBarcodeEvents, membershipBarcodes, membershipEvents, membershipPlans, memberships, members } from '../../db/schema';
 import type { MembershipDto, MembershipPlanDto } from '../../shared/ipc/contracts';
 import { AppError } from '../../shared/errors';
 import { newId } from '../../shared/ids';
@@ -165,14 +165,7 @@ export class MembershipsService {
         }
       }
       const prices = calculateMembershipPricing({ listPriceMinor: plan.priceMinor, discountMinor, taxRateBps: plan.taxRateBps });
-      const codeModeRow = tx.select({ valueJson: appSettings.valueJson }).from(appSettings).where(eq(appSettings.key, 'members.code_mode')).get();
-      let codeMode: 'barcode' | 'qr' | 'both' = 'both';
-      if (codeModeRow) {
-        try {
-          const configured = JSON.parse(codeModeRow.valueJson) as unknown;
-          if (configured === 'barcode' || configured === 'qr' || configured === 'both') codeMode = configured;
-        } catch { /* Use the secure-compatible default for malformed legacy settings. */ }
-      }
+      const codeMode = member.codeMode;
       const id = newId();
       const qrCode = codeMode === 'barcode' ? null : randomBytes(32).toString('base64url');
       const barcodeId = codeMode === 'qr' ? null : newId();

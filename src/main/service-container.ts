@@ -443,7 +443,7 @@ export async function createMainServices(paths: RuntimePaths, options: MainServi
       return getBackupPolicySettings();
     },
     'members.codeSettings.get': ({ sessionToken }) => {
-      requireSessionActor(sessionToken, 'settings:view');
+      requireSessionActor(sessionToken, 'members:view');
       const mode = readJsonSetting(db, 'members.code_mode');
       return { mode: mode === 'barcode' || mode === 'qr' || mode === 'both' ? mode : 'both' };
     },
@@ -552,7 +552,7 @@ export async function createMainServices(paths: RuntimePaths, options: MainServi
     'members.list': ({ sessionToken, ...options }) => memberService.list(requireSessionActor(sessionToken, 'members:view'), options),
     'members.get': ({ sessionToken, id }) => memberService.get(requireSessionActor(sessionToken, 'members:view'), id),
     'members.profile': ({ sessionToken, id, attendanceOffset, attendanceLimit }) => memberService.profile(requireSessionActor(sessionToken, 'members:view'), id, { attendanceOffset, attendanceLimit }),
-    'members.create': ({ sessionToken, fields }) => memberService.create(requireSessionActor(sessionToken, 'members:create'), fields),
+    'members.create': ({ sessionToken, fields, codeMode }) => memberService.create(requireSessionActor(sessionToken, 'members:create'), fields, codeMode),
     'members.update': ({ sessionToken, id, fields }) => memberService.update(requireSessionActor(sessionToken, 'members:update'), id, fields),
     'members.archive': ({ sessionToken, id, reason }) => memberService.archive(requireSessionActor(sessionToken, 'members:archive'), id, reason),
     'members.restore': ({ sessionToken, id }) => memberService.restore(requireSessionActor(sessionToken, 'members:archive'), id),

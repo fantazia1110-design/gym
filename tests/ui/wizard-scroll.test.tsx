@@ -21,7 +21,7 @@ const INFO: BootstrapInfoDto = {
     hasOwner: false,
     pendingFirstBackup: false,
     nextStep: 1,
-    database: { currentVersion: 5, latestVersion: 5, upToDate: true, integrityOk: true, foreignKeysOk: true },
+    database: { currentVersion: 6, latestVersion: 6, upToDate: true, integrityOk: true, foreignKeysOk: true },
     firstVerifiedBackupId: null,
   },
   defaultBackupDir: '/backups',
@@ -44,7 +44,7 @@ const COMPLETE: FirstRunResultDto = {
   recoveryKeyAlreadyIssued: false,
   setupCompletedAt: '2026-12-09T20:00:00.000Z',
   preflight: {
-    currentVersion: 5, latestVersion: 5, appliedCount: 5, upToDate: true,
+    currentVersion: 6, latestVersion: 6, appliedCount: 6, upToDate: true,
     seed: { roles: 8, permissions: 140, businessRules: 12, themes: 9, modules: 22 },
     integrity: { integrityOk: true, foreignKeysOk: true },
   },

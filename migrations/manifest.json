@@ -2,7 +2,7 @@
   "format": "gym-sqlite-migrations",
   "manifestVersion": 1,
   "generatedFrom": "drizzle-kit + manual FTS/trigger migrations",
-  "latestVersion": 5,
+  "latestVersion": 6,
   "entries": [
     {
       "version": 1,
@@ -38,6 +38,13 @@
       "file": "0005_membership_barcodes.sql",
       "bytes": 3225,
       "sha256": "694b6bd60614101210fa4b64c789f2e18e8d27a58252b34fb677e36334e98e5d"
+    },
+    {
+      "version": 6,
+      "name": "0006_member_code_mode",
+      "file": "0006_member_code_mode.sql",
+      "bytes": 522,
+      "sha256": "6513330ffbc0f9498a5bbd685b3bb7675eb3a75c9a9357e590ff8249ac80708f"
     }
   ]
 }
