@@ -60,7 +60,7 @@ export const IPC_COMMANDS = {
     dailyTime: z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/),
   }).strict(),
   'members.codeSettings.get': z.object({ sessionToken: sessionTokenInput }).strict(),
-  'members.codeSettings.update': z.object({ sessionToken: sessionTokenInput, mode: z.enum(['barcode', 'qr', 'both']) }).strict(),
+  'members.codeSettings.update': z.object({ sessionToken: sessionTokenInput, mode: z.enum(['barcode', 'qr']) }).strict(),
   'club.profile.update': z.object({
     sessionToken: sessionTokenInput,
     name: z.string().trim().min(2).max(120),
@@ -114,7 +114,7 @@ export const IPC_COMMANDS = {
   }).strict(),
   'members.get': z.object({ sessionToken: sessionTokenInput, id: z.string().uuid() }).strict(),
   'members.profile': z.object({ sessionToken: sessionTokenInput, id: z.string().uuid(), attendanceOffset: z.number().int().min(0).max(10_000_000).optional(), attendanceLimit: z.number().int().min(1).max(100).optional() }).strict(),
-  'members.create': z.object({ sessionToken: sessionTokenInput, codeMode: z.enum(['barcode', 'qr', 'both']).optional(), fields: z.object({
+  'members.create': z.object({ sessionToken: sessionTokenInput, fields: z.object({
     fullName: z.string().trim().min(2).max(160),
     fullNameEn: z.string().trim().max(160).nullable(),
     phone: z.string().trim().min(5).max(30),
@@ -342,7 +342,7 @@ export interface BackupRecordDto {
   existsOnDisk: boolean;
 }
 
-export type MemberCodeMode = 'barcode' | 'qr' | 'both';
+export type MemberCodeMode = 'barcode' | 'qr';
 
 export interface BackupPolicySettingsDto {
   dailyEnabled: boolean;
@@ -431,7 +431,6 @@ export interface DashboardSummaryDto {
 export interface MemberDto {
   id: string;
   memberNo: string;
-  codeMode: MemberCodeMode;
   fullName: string;
   fullNameEn: string | null;
   phone: string;

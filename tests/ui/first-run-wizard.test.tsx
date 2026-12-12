@@ -16,7 +16,7 @@ import { I18nProvider } from '@renderer/i18n/I18nProvider';
 import { ThemeProvider } from '@renderer/theme/ThemeProvider';
 
 const PREFLIGHT: SetupPreflightDto = {
-  currentVersion: 6, latestVersion: 6, appliedCount: 6, upToDate: true,
+  currentVersion: 7, latestVersion: 7, appliedCount: 7, upToDate: true,
   seed: { roles: 8, permissions: 140, businessRules: 12, themes: 9, modules: 22 },
   integrity: { integrityOk: true, foreignKeysOk: true, quickCheckMs: 1.2, fullCheckMs: 1.9 },
 };
@@ -50,7 +50,7 @@ function makeInfo(overrides: Partial<BootstrapInfoDto['setup']> = {}): Bootstrap
     gymNameEn: 'Strength Club',
     setup: {
       setupCompleted: false, setupCompletedAt: null, hasOwner: false, pendingFirstBackup: false, nextStep: 1,
-      database: { currentVersion: 6, latestVersion: 6, upToDate: true, integrityOk: true, foreignKeysOk: true },
+      database: { currentVersion: 7, latestVersion: 7, upToDate: true, integrityOk: true, foreignKeysOk: true },
       firstVerifiedBackupId: null,
       ...overrides,
     },

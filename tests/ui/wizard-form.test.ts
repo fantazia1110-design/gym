@@ -6,7 +6,7 @@ const info: BootstrapInfoDto = {
   appVersion: '1.0.0-test', platform: 'linux', gymName: null, gymNameEn: null,
   setup: {
     setupCompleted: false, setupCompletedAt: null, hasOwner: false, pendingFirstBackup: false, nextStep: 1,
-    database: { currentVersion: 6, latestVersion: 6, upToDate: true, integrityOk: true, foreignKeysOk: true },
+    database: { currentVersion: 7, latestVersion: 7, upToDate: true, integrityOk: true, foreignKeysOk: true },
     firstVerifiedBackupId: null,
   },
   defaultBackupDir: '/backups',

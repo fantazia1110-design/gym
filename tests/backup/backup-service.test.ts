@@ -40,7 +40,7 @@ describe('BackupService — verified Online Backups without risking prior good b
     });
     expect(result.integrityOk && result.foreignKeysOk && result.quickCheckOk).toBe(true);
     expect(result.sizeBytes).toBeGreaterThan(1000);
-    expect(result.dbSchemaVersion).toBe(6);
+    expect(result.dbSchemaVersion).toBe(7);
     expect(fs.existsSync(result.filePath)).toBe(true);
     expect(fs.existsSync(result.manifestPath)).toBe(true);
     expect(fs.readdirSync(backupDir!).some((f) => f.endsWith('.partial'))).toBe(false);

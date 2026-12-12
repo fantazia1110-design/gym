@@ -41,7 +41,7 @@ function makeInfo(completed: boolean): BootstrapInfoDto {
       hasOwner: completed,
       pendingFirstBackup: false,
       nextStep: completed ? 5 : 1,
-      database: { currentVersion: 6, latestVersion: 6, upToDate: true, integrityOk: true, foreignKeysOk: true },
+      database: { currentVersion: 7, latestVersion: 7, upToDate: true, integrityOk: true, foreignKeysOk: true },
       firstVerifiedBackupId: completed ? 'b-1' : null,
     },
     defaultBackupDir: '/backups',
@@ -193,7 +193,7 @@ describe('Modern design system primitives & shell integrity', () => {
     const classScheduleRecords: ClassScheduleDto[] = [];
     const classBookingRecords: ClassBookingDto[] = [];
     let backupPolicyMock = { dailyEnabled: true, dailyTime: '23:30', lastScheduledBackup: null };
-    let memberCodeModeMock: MemberCodeMode = 'both';
+    let memberCodeModeMock: MemberCodeMode = 'qr';
     let clubProfileMock: Record<string, unknown> = {
       name: 'نادي القوة', nameEn: 'Strength Club', legalName: null, logoRelativePath: null, address: '', city: null,
       country: 'EG', phone: '+201000000000', phoneAlt: null, email: null, website: null, taxRegistrationNo: null,
@@ -320,7 +320,7 @@ describe('Modern design system primitives & shell integrity', () => {
             id: 'membership-ui', membershipNo: 'SUB-000001', memberId: member.id, memberName: member.fullName,
             planId: plan.id, planName: plan.name, startDate: '2026-12-10', endDate: '2027-01-09',
             totalVisits: null, usedVisits: 0, lifecycle: 'active', status: 'active', totalAmountMinor: plan.priceMinor,
-            paidAmountMinor: 0, invoiceId: 'invoice-ui', createdAt: '2026-12-10T10:00:00Z', qrPayload: 'gym-membership:v1:opaque-random-token-ui', barcodeValue: 'GMB-1234567890ABCDEF1234567890ABCDEF1234567890ABCDEF', activeBarcodeId: 'barcode-ui',
+            paidAmountMinor: 0, invoiceId: 'invoice-ui', createdAt: '2026-12-10T10:00:00Z', qrPayload: 'gym-membership:v1:opaque-random-token-ui', barcodeValue: null, activeBarcodeId: null,
           };
           subscriptions.push(subscription);
           return ok(subscription);
@@ -333,7 +333,7 @@ describe('Modern design system primitives & shell integrity', () => {
         if (cmd === 'members.create') {
           const fields = payload?.['fields'] as Omit<MemberDto, 'id' | 'memberNo' | 'archivedAt' | 'createdAt' | 'updatedAt'>;
           const member: MemberDto = {
-            ...fields, id: 'member-created-ui', memberNo: 'MEM-000001', codeMode: payload?.['codeMode'] as MemberCodeMode ?? 'both', archivedAt: null,
+            ...fields, id: 'member-created-ui', memberNo: 'MEM-000001', archivedAt: null,
             createdAt: '2026-12-10T10:00:00.000Z', updatedAt: '2026-12-10T10:00:00.000Z',
           };
           memberRecords.push(member);
@@ -434,8 +434,7 @@ describe('Modern design system primitives & shell integrity', () => {
     await user.click(screen.getByRole('option', { name: 'نشط' }));
     await user.type(screen.getByLabelText('الاسم الكامل'), 'مريم صلاح');
     await user.type(screen.getByLabelText('الهاتف'), '01001234567');
-    await user.click(screen.getByLabelText('اختر الرمز لبطاقة هذا العضو'));
-    await user.click(screen.getByRole('option', { name: 'QR فقط' }));
+    expect(within(addMemberDialog).queryByLabelText('اختر الرمز لبطاقة هذا العضو')).not.toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'حفظ' }));
     const generatedMemberCard = await screen.findByRole('dialog', { name: 'بطاقة العضو' });
     expect(await within(generatedMemberCard).findByRole('img', { name: 'رمز QR للعضو MEM-000001' })).toBeInTheDocument();
@@ -475,19 +474,17 @@ describe('Modern design system primitives & shell integrity', () => {
     expect(within(membershipRow).getByText('نشط').closest('span')).toHaveAttribute('data-tone', 'success');
     expect(within(membershipRow).getByRole('button', { name: 'إدارة البطاقة' })).toHaveAttribute('data-variant', 'primary');
     expect(within(membershipRow).getAllByRole('button')).toHaveLength(1);
-    const initialBarcodeCard = screen.getByRole('dialog', { name: 'معاينة بطاقة العضوية' });
-    expect(await within(initialBarcodeCard).findByRole('img', { name: /باركود الاشتراك SUB-000001/ })).toBeInTheDocument();
-    expect(within(initialBarcodeCard).queryByRole('img', { name: /QR الاشتراك SUB-000001/ })).not.toBeInTheDocument();
+    const initialQrCard = screen.getByRole('dialog', { name: 'بطاقة QR للاشتراك' });
+    expect(await within(initialQrCard).findByRole('img', { name: /رمز QR لاشتراك SUB-000001/ })).toBeInTheDocument();
     const printMock = vi.spyOn(window, 'print').mockImplementation(() => undefined);
-    await user.click(within(initialBarcodeCard).getByRole('button', { name: 'طباعة / إعادة طباعة' }));
-    expect(invokeMock).toHaveBeenCalledWith('memberships.barcode.printed', expect.objectContaining({ barcodeId: 'barcode-ui' }));
+    await user.click(within(initialQrCard).getByRole('button', { name: 'طباعة البطاقة' }));
     expect(printMock).toHaveBeenCalledOnce();
     printMock.mockRestore();
-    await user.click(within(initialBarcodeCard).getByRole('button', { name: 'إلغاء' }));
+    await user.click(within(initialQrCard).getByRole('button', { name: 'إلغاء' }));
 
     await user.click(within(membershipRow).getByRole('button', { name: 'إدارة البطاقة' }));
     const codeManager = screen.getByRole('dialog', { name: 'بطاقة الاشتراك' });
-    expect(within(codeManager).getByRole('region', { name: 'الباركود' })).toBeInTheDocument();
+    expect(within(codeManager).queryByRole('region', { name: 'الباركود' })).not.toBeInTheDocument();
     expect(within(codeManager).getByRole('region', { name: 'QR' })).toBeInTheDocument();
     await user.click(within(codeManager).getByRole('region', { name: 'QR' }).querySelector('button')!);
     const qrCard = await screen.findByRole('dialog', { name: 'بطاقة QR للاشتراك' });
@@ -502,8 +499,8 @@ describe('Modern design system primitives & shell integrity', () => {
 
     await user.click(within(nav).getByRole('button', { name: 'الحضور والانصراف' }));
     expect(await screen.findByRole('heading', { name: 'الحضور والانصراف' })).toBeInTheDocument();
-    await user.type(screen.getByLabelText('بحث العضو أو مسح الرمز'), 'GMB-1234567890ABCDEF1234567890ABCDEF1234567890ABCDEF{Enter}');
-    expect(invokeMock).toHaveBeenCalledWith('attendance.checkIn', expect.objectContaining({ method: 'barcode', lookup: 'GMB-1234567890ABCDEF1234567890ABCDEF1234567890ABCDEF' }));
+    await user.type(screen.getByLabelText('بحث العضو أو مسح الرمز'), 'gym-membership:v1:opaque-random-token-ui{Enter}');
+    expect(invokeMock).toHaveBeenCalledWith('attendance.checkIn', expect.objectContaining({ method: 'qr', lookup: 'gym-membership:v1:opaque-random-token-ui' }));
     expect(await screen.findByText('تم تسجيل الحضور')).toBeInTheDocument();
     expect(screen.getByText('داخل الجيم')).toBeInTheDocument();
     await user.type(screen.getByLabelText('بحث العضو أو مسح الرمز'), 'GMB-INVALID1234567890{Tab}');
@@ -621,12 +618,12 @@ describe('Modern design system primitives & shell integrity', () => {
 
     await user.click(within(settingsNav).getByRole('button', { name: 'رموز الأعضاء' }));
     const memberCodeModeSelect = await screen.findByLabelText('الرمز الذي يُنشأ ويُطبع');
-    expect(memberCodeModeSelect).toHaveTextContent('باركود وQR معًا');
+    expect(memberCodeModeSelect).toHaveTextContent('QR فقط');
     await user.click(memberCodeModeSelect);
-    expect(screen.getAllByRole('option').map((option) => option.textContent)).toEqual(['باركود فقط', 'QR فقط', 'باركود وQR معًا']);
-    await user.click(screen.getByRole('option', { name: 'QR فقط' }));
+    expect(screen.getAllByRole('option').map((option) => option.textContent)).toEqual(['باركود فقط', 'QR فقط']);
+    await user.click(screen.getByRole('option', { name: 'باركود فقط' }));
     await user.click(screen.getByRole('button', { name: 'حفظ' }));
-    expect(invokeMock).toHaveBeenCalledWith('members.codeSettings.update', { sessionToken: 'tok-design-system', mode: 'qr' });
+    expect(invokeMock).toHaveBeenCalledWith('members.codeSettings.update', { sessionToken: 'tok-design-system', mode: 'barcode' });
     expect(await screen.findByText('تم حفظ إعدادات الرموز')).toBeInTheDocument();
 
     await user.click(within(settingsNav).getByRole('button', { name: 'اللغة' }));

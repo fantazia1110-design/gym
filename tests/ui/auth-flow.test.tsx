@@ -46,7 +46,7 @@ function readyInfo(): BootstrapInfoDto {
     gymName: 'نادي القوة', gymNameEn: 'Strength Club',
     setup: {
       setupCompleted: true, setupCompletedAt: '2026-12-09T20:00:00.000Z', hasOwner: true, pendingFirstBackup: false, nextStep: 5,
-      database: { currentVersion: 6, latestVersion: 6, upToDate: true, integrityOk: true, foreignKeysOk: true },
+      database: { currentVersion: 7, latestVersion: 7, upToDate: true, integrityOk: true, foreignKeysOk: true },
       firstVerifiedBackupId: 'b-first',
     },
     defaultBackupDir: '/backups',

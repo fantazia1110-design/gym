@@ -445,12 +445,12 @@ export async function createMainServices(paths: RuntimePaths, options: MainServi
     'members.codeSettings.get': ({ sessionToken }) => {
       requireSessionActor(sessionToken, 'members:view');
       const mode = readJsonSetting(db, 'members.code_mode');
-      return { mode: mode === 'barcode' || mode === 'qr' || mode === 'both' ? mode : 'both' };
+      return { mode: mode === 'barcode' ? 'barcode' : 'qr' };
     },
     'members.codeSettings.update': ({ sessionToken, mode }) => {
       const actor = requireSessionActor(sessionToken, 'settings:update');
       db.tx((tx) => {
-        const previous = readJsonSetting(db, 'members.code_mode') ?? 'both';
+        const previous = readJsonSetting(db, 'members.code_mode') ?? 'qr';
         tx.insert(appSettings).values({ key: 'members.code_mode', valueJson: JSON.stringify(mode), valueType: 'string', scope: 'printing', updatedBy: actor.userId, updatedAt: runtime.nowIso() })
           .onConflictDoUpdate({ target: appSettings.key, set: { valueJson: JSON.stringify(mode), valueType: 'string', scope: 'printing', updatedBy: actor.userId, updatedAt: runtime.nowIso() } }).run();
         runtime.audit(tx, actor, { action: 'members.code_settings_updated', entityType: 'setting', entityId: 'members.code_mode', summaryAr: 'تعديل إعداد رموز الأعضاء', summaryEn: 'Update member code settings', before: { mode: previous }, after: { mode } });
@@ -552,7 +552,7 @@ export async function createMainServices(paths: RuntimePaths, options: MainServi
     'members.list': ({ sessionToken, ...options }) => memberService.list(requireSessionActor(sessionToken, 'members:view'), options),
     'members.get': ({ sessionToken, id }) => memberService.get(requireSessionActor(sessionToken, 'members:view'), id),
     'members.profile': ({ sessionToken, id, attendanceOffset, attendanceLimit }) => memberService.profile(requireSessionActor(sessionToken, 'members:view'), id, { attendanceOffset, attendanceLimit }),
-    'members.create': ({ sessionToken, fields, codeMode }) => memberService.create(requireSessionActor(sessionToken, 'members:create'), fields, codeMode),
+    'members.create': ({ sessionToken, fields }) => memberService.create(requireSessionActor(sessionToken, 'members:create'), fields),
     'members.update': ({ sessionToken, id, fields }) => memberService.update(requireSessionActor(sessionToken, 'members:update'), id, fields),
     'members.archive': ({ sessionToken, id, reason }) => memberService.archive(requireSessionActor(sessionToken, 'members:archive'), id, reason),
     'members.restore': ({ sessionToken, id }) => memberService.restore(requireSessionActor(sessionToken, 'members:archive'), id),

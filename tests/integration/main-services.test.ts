@@ -79,7 +79,7 @@ describe('Main service container startup gates', () => {
     openServices.push(svc);
 
     expect(svc.preMigrationBackupId).toBeNull();
-    expect(svc.db.migrationStatus()).toMatchObject({ currentVersion: 6, latestVersion: 6, upToDate: true });
+    expect(svc.db.migrationStatus()).toMatchObject({ currentVersion: 7, latestVersion: 7, upToDate: true });
     const info = svc.handlers['app.getBootstrap']();
     expect(info.platform).toBe('win32');
     expect(info.setup).toMatchObject({ setupCompleted: false, hasOwner: false, pendingFirstBackup: false, nextStep: 1 });
@@ -107,7 +107,7 @@ describe('Main service container startup gates', () => {
     const svc = await createMainServices(paths, { appVersion: '1.0.0-test', migrationsDir: fullMigrations });
     openServices.push(svc);
     expect(svc.preMigrationBackupId).toBeTruthy();
-    expect(svc.db.migrationStatus()).toMatchObject({ currentVersion: 6, latestVersion: 6, upToDate: true });
+    expect(svc.db.migrationStatus()).toMatchObject({ currentVersion: 7, latestVersion: 7, upToDate: true });
 
     // IPC backups.list is session-gated even for pre-migration records; internal service inspects them.
     expect(() => svc.handlers['backups.list']({})).toThrowError(expect.objectContaining({ code: 'UNAUTHENTICATED' }));
@@ -190,7 +190,7 @@ describe('Main service container startup gates', () => {
     // User fixes the backup destination and presses Retry — no process restart required.
     activePaths = pathsFor(root);
     const info = await handlers['app.retryStartup']({});
-    expect(info.setup.database).toMatchObject({ currentVersion: 6, latestVersion: 6, upToDate: true });
+    expect(info.setup.database).toMatchObject({ currentVersion: 7, latestVersion: 7, upToDate: true });
     expect(services!.preMigrationBackupId).toBeTruthy();
     expect(() => handlers['backups.list']({})).toThrowError(expect.objectContaining({ code: 'UNAUTHENTICATED' }));
     expect(services!.backups.list().some((b) => b.id === services!.preMigrationBackupId && b.status === 'verified')).toBe(true);

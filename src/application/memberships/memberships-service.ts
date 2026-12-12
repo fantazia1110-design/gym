@@ -3,11 +3,17 @@ import { and, asc, desc, eq, inArray, sql } from 'drizzle-orm';
 import type { ServiceRuntime } from '../context';
 import type { Actor } from '../../security/rbac';
 import { requirePermission } from '../../security/rbac';
-import { gymProfile, invoiceItems, invoices, membershipBarcodeEvents, membershipBarcodes, membershipEvents, membershipPlans, memberships, members } from '../../db/schema';
+import { appSettings, gymProfile, invoiceItems, invoices, membershipBarcodeEvents, membershipBarcodes, membershipEvents, membershipPlans, memberships, members } from '../../db/schema';
 import type { MembershipDto, MembershipPlanDto } from '../../shared/ipc/contracts';
 import { AppError } from '../../shared/errors';
 import { newId } from '../../shared/ids';
 import { calculateMembershipPricing, computeTermEnd, decideStartDate, deriveMembershipStatus, type PlanTermInput } from '../../domain/memberships/engine';
+
+type MemberCodeMode = 'barcode' | 'qr';
+
+function memberCodeModeFromSetting(valueJson: string | undefined): MemberCodeMode {
+  return valueJson === '"barcode"' ? 'barcode' : 'qr';
+}
 
 export interface CreatePlanInput {
   code: string;
@@ -165,7 +171,8 @@ export class MembershipsService {
         }
       }
       const prices = calculateMembershipPricing({ listPriceMinor: plan.priceMinor, discountMinor, taxRateBps: plan.taxRateBps });
-      const codeMode = member.codeMode;
+      const configuredCodeMode = tx.select({ valueJson: appSettings.valueJson }).from(appSettings).where(eq(appSettings.key, 'members.code_mode')).get()?.valueJson;
+      const codeMode = memberCodeModeFromSetting(configuredCodeMode);
       const id = newId();
       const qrCode = codeMode === 'barcode' ? null : randomBytes(32).toString('base64url');
       const barcodeId = codeMode === 'qr' ? null : newId();
@@ -218,6 +225,8 @@ export class MembershipsService {
     return this.runtime.db.tx((tx) => {
       const row = tx.select().from(memberships).where(eq(memberships.id, id)).get();
       if (!row) throw new AppError('NOT_FOUND', 'Membership was not found.');
+      const codeMode = memberCodeModeFromSetting(tx.select({ valueJson: appSettings.valueJson }).from(appSettings).where(eq(appSettings.key, 'members.code_mode')).get()?.valueJson);
+      if (codeMode !== 'qr') throw new AppError('BUSINESS_RULE_VIOLATION', 'QR issuance is disabled by main member code settings.');
       const qrCode = randomBytes(32).toString('base64url'); const now = this.runtime.nowIso();
       tx.update(memberships).set({ qrCode, updatedBy: actor.userId, updatedAt: now }).where(eq(memberships.id, row.id)).run();
       this.runtime.audit(tx, actor, { action: 'membership.qr_reissued', entityType: 'membership', entityId: row.id, after: { membershipNo: row.membershipNo } });
@@ -230,6 +239,8 @@ export class MembershipsService {
     return this.runtime.db.tx((tx) => {
       const membership = tx.select().from(memberships).where(eq(memberships.id, id)).get();
       if (!membership) throw new AppError('NOT_FOUND', 'Membership was not found.');
+      const codeMode = memberCodeModeFromSetting(tx.select({ valueJson: appSettings.valueJson }).from(appSettings).where(eq(appSettings.key, 'members.code_mode')).get()?.valueJson);
+      if (codeMode !== 'barcode') throw new AppError('BUSINESS_RULE_VIOLATION', 'Barcode issuance is disabled by main member code settings.');
       const now = this.runtime.nowIso();
       const barcodeId = newId();
       const barcodeValue = `GMB-${randomBytes(24).toString('hex').toUpperCase()}`;

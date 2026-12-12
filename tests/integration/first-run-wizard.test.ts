@@ -99,7 +99,7 @@ describe('Phase 04 — First-Run Wizard, Owner bootstrap & first verified backup
     const initial = bootstrap.getStatus();
     expect(initial).toMatchObject({
       setupCompleted: false, hasOwner: false, pendingFirstBackup: false, nextStep: 1,
-      database: { currentVersion: 6, latestVersion: 6, upToDate: true, integrityOk: true, foreignKeysOk: true },
+      database: { currentVersion: 7, latestVersion: 7, upToDate: true, integrityOk: true, foreignKeysOk: true },
     });
 
     await expect(
@@ -122,7 +122,7 @@ describe('Phase 04 — First-Run Wizard, Owner bootstrap & first verified backup
     const { bootstrap, backups, runtime } = makeServices(handle);
     const result = await bootstrap.completeFirstRun(validPayload());
 
-    expect(result.preflight).toMatchObject({ currentVersion: 6, latestVersion: 6, appliedCount: 6, upToDate: true });
+    expect(result.preflight).toMatchObject({ currentVersion: 7, latestVersion: 7, appliedCount: 7, upToDate: true });
     expect(result.recoveryKeyAlreadyIssued).toBe(false);
     expect(result.recoveryKey).toMatch(/^[0-9A-HJKMNP-TV-Z]{5}(?:-[0-9A-HJKMNP-TV-Z]{5}){3}-[0-9A-HJKMNP-TV-Z]{6}$/);
 

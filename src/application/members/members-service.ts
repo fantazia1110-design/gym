@@ -3,7 +3,7 @@ import type { ServiceRuntime } from '../context';
 import type { Actor } from '../../security/rbac';
 import { requirePermission } from '../../security/rbac';
 import { members } from '../../db/schema';
-import type { AttendanceEntryDto, MemberCodeMode, MemberDto, MemberListDto, MemberProfileDto, MembershipDto } from '../../shared/ipc/contracts';
+import type { AttendanceEntryDto, MemberDto, MemberListDto, MemberProfileDto, MembershipDto } from '../../shared/ipc/contracts';
 import { deriveMembershipStatus } from '../../domain/memberships/engine';
 import { AppError } from '../../shared/errors';
 import { newId } from '../../shared/ids';
@@ -31,7 +31,6 @@ function toDto(row: typeof members.$inferSelect): MemberDto {
   return {
     id: row.id,
     memberNo: row.memberNo,
-    codeMode: row.codeMode,
     fullName: row.fullName,
     fullNameEn: row.fullNameEn,
     phone: row.phone,
@@ -244,7 +243,7 @@ export class MembersService {
     };
   }
 
-  create(actor: Actor, fields: MemberFields, codeMode: MemberCodeMode = 'both'): MemberDto {
+  create(actor: Actor, fields: MemberFields): MemberDto {
     requirePermission(actor, 'members:create');
     const phone = normalizePhoneForEgypt(fields.phone);
     if (!phone) throw new AppError('VALIDATION_ERROR', 'Enter a valid phone number.', { fields: [{ path: 'phone', message: 'Invalid phone number.' }] });
@@ -257,7 +256,7 @@ export class MembersService {
         id, memberNo, fullName: fields.fullName.trim(), fullNameEn: fields.fullNameEn?.trim() || null,
         phone: phone.national, phoneAlt, phoneNorm: `${digitsOnly(phone.national)} ${phone.e164.replace(/\D/g, '')}`,
         email: fields.email?.trim().toLowerCase() || null, birthDate: fields.birthDate, gender: fields.gender,
-        address: fields.address?.trim() || null, joinDate: fields.joinDate, status: fields.status, codeMode,
+        address: fields.address?.trim() || null, joinDate: fields.joinDate, status: fields.status,
         emergencyContactName: fields.emergencyContactName?.trim() || null,
         emergencyContactPhone: fields.emergencyContactPhone?.trim() || null,
         emergencyContactRelation: fields.emergencyContactRelation?.trim() || null,

@@ -118,7 +118,7 @@ type SettingsTab = 'profile' | 'design' | 'backups' | 'language' | 'codes';
 const DEFAULT_CLUB_HOURS: ClubProfileSettingsDto['workingHours'] = Object.fromEntries(
   Array.from({ length: 7 }, (_, day) => [String(day), { closed: false, open: '08:00', close: '23:00' }]),
 ) as ClubProfileSettingsDto['workingHours'];
-type MemberForm = Omit<MemberDto, 'id' | 'memberNo' | 'codeMode' | 'archivedAt' | 'createdAt' | 'updatedAt'>;
+type MemberForm = Omit<MemberDto, 'id' | 'memberNo' | 'archivedAt' | 'createdAt' | 'updatedAt'>;
 type WorkspaceNavItem = { route?: HomeSection; number?: string; labelKey: MessageKey; icon: LucideIcon; available: boolean };
 
 function isQrLookup(value: string): boolean {
@@ -240,8 +240,7 @@ export function WorkspaceHome({
   const [memberProfileLoadingMore, setMemberProfileLoadingMore] = useState(false);
   const [memberProfileError, setMemberProfileError] = useState<string | null>(null);
   const [memberQrCard, setMemberQrCard] = useState<{ memberId: string; memberName: string; memberNo: string; codeMode: MemberCodeMode } | null>(null);
-  const [memberCodeMode, setMemberCodeMode] = useState<MemberCodeMode>('both');
-  const [memberCreateCodeMode, setMemberCreateCodeMode] = useState<MemberCodeMode>('both');
+  const [memberCodeMode, setMemberCodeMode] = useState<MemberCodeMode>('qr');
   const [memberCodeModeSaving, setMemberCodeModeSaving] = useState(false);
   const [membershipPlans, setMembershipPlans] = useState<MembershipPlanDto[]>([]);
   const [membershipRows, setMembershipRows] = useState<MembershipDto[]>([]);
@@ -495,7 +494,7 @@ export function WorkspaceHome({
       if (!cancelled) setMemberCodeMode(settings.mode);
     }).catch((err) => {
       const payload = errorPayloadOf(err);
-      // Older main-process builds may not expose this optional global default yet. Keep the safe "both" default.
+      // Older main-process builds may not expose this global setting yet. Keep the QR default until restart/update.
       if (!cancelled && payload.code !== 'UNKNOWN_COMMAND' && !handleAuthFailure(payload)) {
         setNotice({ tone: 'danger', title: payload.code, body: describeError(payload, t) });
       }
@@ -1073,7 +1072,6 @@ export function WorkspaceHome({
   const openCreateMember = () => {
     setEditingMember(null);
     setMemberForm(emptyMemberForm());
-    setMemberCreateCodeMode(memberCodeMode);
     setMemberDialogOpen(true);
   };
 
@@ -1090,10 +1088,10 @@ export function WorkspaceHome({
     try {
       const saved = editingMember
         ? await callIpc('members.update', { sessionToken: auth.token, id: editingMember.id, fields: memberForm })
-        : await callIpc('members.create', { sessionToken: auth.token, codeMode: memberCreateCodeMode, fields: memberForm });
+        : await callIpc('members.create', { sessionToken: auth.token, fields: memberForm });
       setNotice({ tone: 'success', title: t('members.saved'), body: `${saved.memberNo} · ${saved.fullName}` });
       setMemberDialogOpen(false);
-      if (!editingMember) setMemberQrCard({ memberId: saved.id, memberName: saved.fullName, memberNo: saved.memberNo, codeMode: saved.codeMode });
+      if (!editingMember) setMemberQrCard({ memberId: saved.id, memberName: saved.fullName, memberNo: saved.memberNo, codeMode: memberCodeMode });
       await loadMembers();
     } catch (err) {
       const payload = errorPayloadOf(err);
@@ -1460,7 +1458,7 @@ export function WorkspaceHome({
                               <td dir="ltr" className="px-3 py-3 text-start font-mono">{formatDigits(member.joinDate, digitStyle)}</td>
                               <td className="px-3 py-3"><Badge tone={member.archivedAt ? 'warning' : member.status === 'active' || member.status === 'vip' ? 'success' : 'neutral'}>{member.archivedAt ? t('members.archivedLabel') : t(MEMBER_STATUS_KEYS[member.status])}</Badge></td>
                               <td className="px-3 py-3 text-center"><div className="flex flex-wrap justify-center gap-1.5">
-                                <Button type="button" variant="outline" size="sm" onClick={() => setMemberQrCard({ memberId: member.id, memberName: member.fullName, memberNo: member.memberNo, codeMode: member.codeMode })}>{t('members.card')}</Button>
+                                <Button type="button" variant="outline" size="sm" onClick={() => setMemberQrCard({ memberId: member.id, memberName: member.fullName, memberNo: member.memberNo, codeMode: memberCodeMode })}>{t('members.card')}</Button>
                                 <Button type="button" variant="primary" size="sm" onClick={() => openEditMember(member)}>{t('members.edit')}</Button>
                                 <Button type="button" variant="danger" size="sm" aria-label={`${t('members.delete')} ${member.fullName}`} onClick={() => { setMemberDeleteError(null); setMemberDeleteTarget(member); }}><Trash2 aria-hidden="true" className="size-3.5" />{t('members.delete')}</Button>
                               </div></td>
@@ -1488,7 +1486,6 @@ export function WorkspaceHome({
                             <Field label={t('members.gender')} htmlFor="member-gender"><SelectInput id="member-gender" value={memberForm.gender ?? ''} onChange={(event) => setMemberForm({ ...memberForm, gender: (event.currentTarget.value || null) as MemberForm['gender'] })}><option value="">{t('common.notSet')}</option><option value="female">{t('members.gender.female')}</option><option value="male">{t('members.gender.male')}</option><option value="other">{t('members.gender.other')}</option></SelectInput></Field>
                             <Field label={t('members.joinDate')} htmlFor="member-join-date" required><TextInput id="member-join-date" type="date" required value={memberForm.joinDate} onChange={(event) => setMemberForm({ ...memberForm, joinDate: event.currentTarget.value })} /></Field>
                             <Field label={t('members.statusFilter')} htmlFor="member-status"><SelectInput id="member-status" value={memberForm.status} onChange={(event) => setMemberForm({ ...memberForm, status: event.currentTarget.value as MemberForm['status'] })}>{(['active', 'inactive', 'vip', 'blacklisted'] as const).map((status) => <option key={status} value={status}>{t(MEMBER_STATUS_KEYS[status])}</option>)}</SelectInput></Field>
-                            {!editingMember ? <Field label={t('members.codeChoice')} htmlFor="member-create-code-mode" hint={t('members.codeChoiceHint')}><SelectInput id="member-create-code-mode" value={memberCreateCodeMode} onChange={(event) => setMemberCreateCodeMode(event.currentTarget.value as MemberCodeMode)}><option value="barcode">{t('home.memberCodeBarcode')}</option><option value="qr">{t('home.memberCodeQr')}</option><option value="both">{t('home.memberCodeBoth')}</option></SelectInput></Field> : null}
                             <Field label={t('members.address')} htmlFor="member-address"><TextInput id="member-address" value={memberForm.address ?? ''} onChange={(event) => setMemberForm({ ...memberForm, address: event.currentTarget.value || null })} /></Field>
                             <Field label={t('members.notes')} htmlFor="member-notes" hint={t('members.notesHint')} className="sm:col-span-2 xl:col-span-3"><textarea id="member-notes" rows={4} className="control-base min-h-28 w-full resize-y py-2.5" value={memberForm.notes ?? ''} onChange={(event) => setMemberForm({ ...memberForm, notes: event.currentTarget.value || null })} /></Field>
                           </div>
@@ -1610,11 +1607,12 @@ export function WorkspaceHome({
                         <p className="mt-1 text-base font-semibold">{memberQrCard.memberName}</p>
                         <bdi dir="ltr" className="font-mono text-sm text-[var(--gym-text-muted)]">{memberQrCard.memberNo}</bdi>
                       </div>
-                      <div className={`mx-auto grid w-full gap-4 rounded-xl border border-[var(--gym-border)] p-4 ${memberQrCard.codeMode === 'both' ? 'sm:grid-cols-2' : 'max-w-xs'}`}>
-                        {memberQrCard.codeMode !== 'barcode' ? <div className="space-y-2 text-center"><h4 className="text-sm font-bold">QR</h4><QRCodeDisplay value={`gym-member:${memberQrCard.memberId}`} alt={`${t('members.memberQrAlt')} ${memberQrCard.memberNo}`} size={128} /></div> : null}
-                        {memberQrCard.codeMode !== 'qr' ? <div className="space-y-2 text-center"><h4 className="text-sm font-bold">{t('members.memberBarcode')}</h4><BarcodeDisplay value={memberQrCard.memberNo} alt={`${t('members.memberBarcodeAlt')} ${memberQrCard.memberNo}`} height={48} /></div> : null}
+                      <div className="mx-auto w-full max-w-xs space-y-3 rounded-xl border border-[var(--gym-border)] p-4 text-center">
+                        {memberQrCard.codeMode === 'qr'
+                          ? <><h4 className="text-sm font-bold">QR</h4><QRCodeDisplay value={`gym-member:${memberQrCard.memberId}`} alt={`${t('members.memberQrAlt')} ${memberQrCard.memberNo}`} size={128} /></>
+                          : <><h4 className="text-sm font-bold">{t('members.memberBarcode')}</h4><BarcodeDisplay value={memberQrCard.memberNo} alt={`${t('members.memberBarcodeAlt')} ${memberQrCard.memberNo}`} height={48} /></>}
                       </div>
-                      <p className="text-sm text-[var(--gym-text-muted)]">{memberQrCard.codeMode === 'qr' ? (locale === 'ar' ? 'امسح رمز QR للعثور على العضو واشتراكه الساري.' : 'Scan the QR code to find the member and their active membership.') : memberQrCard.codeMode === 'barcode' ? (locale === 'ar' ? 'امسح باركود رقم العضو للعثور عليه والتحقق من اشتراكه الساري.' : 'Scan the member-number barcode to find them and check their active membership.') : t('members.cardHint')}</p>
+                      <p className="text-sm text-[var(--gym-text-muted)]">{memberQrCard.codeMode === 'qr' ? (locale === 'ar' ? 'امسح رمز QR للعثور على العضو واشتراكه الساري.' : 'Scan the QR code to find the member and their active membership.') : (locale === 'ar' ? 'امسح باركود رقم العضو للعثور عليه والتحقق من اشتراكه الساري.' : 'Scan the member-number barcode to find them and check their active membership.')}</p>
                       </div>
                       <div dir={locale === 'ar' ? 'rtl' : 'ltr'} className={`member-id-card-controls flex flex-col-reverse gap-2 border-t border-[var(--gym-border)] pt-4 sm:flex-row ${locale === 'ar' ? 'sm:justify-start' : 'sm:justify-end'} print:hidden`}>
                         {locale === 'ar' ? <>
@@ -1658,7 +1656,7 @@ export function WorkspaceHome({
                         <p className="mt-1 text-sm font-semibold">{membershipCodesTarget.memberName}</p>
                         <bdi dir="ltr" className="font-mono text-xs text-[var(--gym-text-muted)]">{membershipCodesTarget.membershipNo}</bdi>
                       </div>
-                      <section className="space-y-2" aria-labelledby="membership-barcode-actions-title">
+                      {memberCodeMode === 'barcode' ? <section className="space-y-2" aria-labelledby="membership-barcode-actions-title">
                         <h4 id="membership-barcode-actions-title" className="text-sm font-bold">{locale === 'ar' ? 'الباركود' : 'Barcode'}</h4>
                         <div className="grid grid-cols-2 gap-2">
                           <Button type="button" variant="primary" size="sm" disabled={!membershipCodesTarget.barcodeValue || !membershipCodesTarget.activeBarcodeId} onClick={() => openBarcodeCard(membershipCodesTarget)}>{locale === 'ar' ? 'عرض / طباعة' : 'View / print'}</Button>
@@ -1666,14 +1664,14 @@ export function WorkspaceHome({
                           <Button type="button" variant="secondary" size="sm" onClick={() => { const target = membershipCodesTarget; setMembershipCodesTarget(null); void loadMembershipBarcodeHistory(target); }}>{locale === 'ar' ? 'السجل' : 'History'}</Button>
                           {membershipCodesTarget.activeBarcodeId ? <Button type="button" variant="danger" size="sm" onClick={() => { setBarcodeCancelTarget({ barcodeId: membershipCodesTarget.activeBarcodeId!, membershipNo: membershipCodesTarget.membershipNo }); setBarcodeCancelReason(''); setMembershipCodesTarget(null); }}>{locale === 'ar' ? 'إلغاء' : 'Cancel'}</Button> : null}
                         </div>
-                      </section>
-                      <section className="space-y-2 border-t border-[var(--gym-border)] pt-4" aria-labelledby="membership-qr-actions-title">
+                      </section> : null}
+                      {memberCodeMode === 'qr' ? <section className="space-y-2 border-t border-[var(--gym-border)] pt-4" aria-labelledby="membership-qr-actions-title">
                         <h4 id="membership-qr-actions-title" className="text-sm font-bold">QR</h4>
                         <div className="grid grid-cols-2 gap-2">
                           <Button type="button" variant="secondary" size="sm" disabled={!membershipCodesTarget.qrPayload} onClick={() => { const target = membershipCodesTarget; setMembershipCodesTarget(null); if (target.qrPayload) setMembershipQr({ memberName: target.memberName, membershipNo: target.membershipNo, qrPayload: target.qrPayload }); }}>{locale === 'ar' ? 'عرض / طباعة' : 'View / print'}</Button>
                           <Button type="button" variant="secondary" size="sm" onClick={() => void reissueMembershipQr(membershipCodesTarget)}>{locale === 'ar' ? 'إعادة الإصدار' : 'Reissue'}</Button>
                         </div>
-                      </section>
+                      </section> : null}
                       <div className="flex justify-start border-t border-[var(--gym-border)] pt-3">
                         <Button type="button" variant="outline" onClick={() => setMembershipCodesTarget(null)}>{t('common.cancel')}</Button>
                       </div>
@@ -1959,7 +1957,6 @@ export function WorkspaceHome({
                       <SelectInput id="member-code-mode" value={memberCodeMode} disabled={!canManageProfile || memberCodeModeSaving} onChange={(event) => setMemberCodeMode(event.currentTarget.value as MemberCodeMode)}>
                         <option value="barcode">{t('home.memberCodeBarcode')}</option>
                         <option value="qr">{t('home.memberCodeQr')}</option>
-                        <option value="both">{t('home.memberCodeBoth')}</option>
                       </SelectInput>
                     </Field>
                     <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[var(--gym-border)] pt-3">
