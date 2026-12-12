@@ -1000,6 +1000,26 @@
     box-shadow: none;
   }
 
+  :where(button:not(:disabled), input:is([type='button'], [type='submit'], [type='reset']):not(:disabled), [role='button']:not([aria-disabled='true'])) {
+    transition-property: filter, box-shadow, outline-color;
+    transition-duration: var(--gym-duration-fast);
+    transition-timing-function: ease-out;
+  }
+
+  :where(button:not(:disabled), input:is([type='button'], [type='submit'], [type='reset']):not(:disabled), [role='button']:not([aria-disabled='true'])):hover {
+    filter: brightness(1.045);
+  }
+
+  :where(button:not(:disabled), input:is([type='button'], [type='submit'], [type='reset']):not(:disabled), [role='button']:not([aria-disabled='true'])):active {
+    filter: brightness(0.96);
+  }
+
+  :where(button:focus-visible, input:is([type='button'], [type='submit'], [type='reset']):focus-visible, [role='button']:focus-visible) {
+    outline: 2px solid var(--gym-focus-ring);
+    outline-offset: 3px;
+    box-shadow: 0 0 0 4px rgb(var(--gym-focus-ring-rgb) / 0.2);
+  }
+
   .card-interactive {
     transition:
       transform var(--gym-duration-fast) cubic-bezier(0.2, 0.7, 0.2, 1),
