@@ -41,24 +41,34 @@ function AppInner() {
     let activeTarget: HTMLElement | null = null;
     let pendingEvent: PointerEvent | null = null;
     let frame = 0;
-    const clearTarget = () => {
-      if (frame) window.cancelAnimationFrame(frame);
-      frame = 0;
-      pendingEvent = null;
+    const root = document.documentElement;
+    const clearActiveTarget = () => {
       activeTarget?.removeAttribute('data-pointer-active');
       activeTarget?.style.removeProperty('--pointer-x');
       activeTarget?.style.removeProperty('--pointer-y');
       activeTarget = null;
+    };
+    const clearPointer = () => {
+      if (frame) window.cancelAnimationFrame(frame);
+      frame = 0;
+      pendingEvent = null;
+      clearActiveTarget();
+      root.removeAttribute('data-pointer-follow-active');
+      root.style.removeProperty('--app-pointer-x');
+      root.style.removeProperty('--app-pointer-y');
     };
     const updatePointerTarget = () => {
       frame = 0;
       const event = pendingEvent;
       pendingEvent = null;
       if (!event || event.pointerType !== 'mouse') return;
+      root.setAttribute('data-pointer-follow-active', 'true');
+      root.style.setProperty('--app-pointer-x', `${event.clientX}px`);
+      root.style.setProperty('--app-pointer-y', `${event.clientY}px`);
       const element = event.target instanceof Element ? event.target : null;
       const target = element?.closest<HTMLElement>(POINTER_FOLLOW_SELECTOR) ?? null;
       if (target !== activeTarget) {
-        clearTarget();
+        clearActiveTarget();
         activeTarget = target;
         activeTarget?.setAttribute('data-pointer-active', 'true');
       }
@@ -75,9 +85,9 @@ function AppInner() {
       if (!frame) frame = window.requestAnimationFrame(updatePointerTarget);
     };
     const handlePointerOut = (event: PointerEvent) => {
-      if (!event.relatedTarget) clearTarget();
+      if (!event.relatedTarget) clearPointer();
     };
-    const handleBlur = () => clearTarget();
+    const handleBlur = () => clearPointer();
 
     document.addEventListener('pointermove', handlePointerMove, { passive: true });
     document.addEventListener('pointerout', handlePointerOut);
@@ -86,8 +96,7 @@ function AppInner() {
       document.removeEventListener('pointermove', handlePointerMove);
       document.removeEventListener('pointerout', handlePointerOut);
       window.removeEventListener('blur', handleBlur);
-      if (frame) window.cancelAnimationFrame(frame);
-      clearTarget();
+      clearPointer();
     };
   }, []);
 

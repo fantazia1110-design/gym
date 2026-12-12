@@ -42,6 +42,27 @@
     overflow: hidden;
   }
 
+  @media (hover: hover) and (pointer: fine) {
+    :root[data-pointer-follow-active='true'] body::after {
+      content: '';
+      position: fixed;
+      z-index: 9999;
+      inset: 0;
+      background: radial-gradient(290px circle at var(--app-pointer-x, -1000px) var(--app-pointer-y, -1000px), rgb(var(--gym-primary-rgb) / 0.1), transparent 78%);
+      pointer-events: none;
+    }
+  }
+
+  :root[data-motion='none'] body::after {
+    display: none !important;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    :root:not([data-motion='full']) body::after {
+      display: none !important;
+    }
+  }
+
   html :lang(ar) {
     font-family: var(--gym-font-arabic, var(--gym-font-family)) !important;
   }
