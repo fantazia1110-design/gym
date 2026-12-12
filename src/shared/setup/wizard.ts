@@ -59,7 +59,7 @@ export const wizardStep2Schema = z.object({
   displayName: z.string().trim().min(2).max(100),
   phone: z.string().trim().max(25).optional().or(z.literal('')),
   email: z.string().trim().email().max(160).optional().or(z.literal('')),
-  password: z.string().min(10).max(128),
+  password: z.string().min(8).max(128),
   recoveryKeySaved: z.literal(true),
 });
 

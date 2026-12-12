@@ -185,6 +185,7 @@ export const memberships = sqliteTable('memberships', {
   salesRepUserId: text('sales_rep_user_id').references((): AnySQLiteColumn => users.id),
   trainerId: text('trainer_id'),
   invoiceId: text('invoice_id'),
+  qrCode: text('qr_code'),
   notes: text('notes'),
   createdBy: text('created_by').references((): AnySQLiteColumn => users.id),
   updatedBy: text('updated_by').references((): AnySQLiteColumn => users.id),
@@ -192,6 +193,7 @@ export const memberships = sqliteTable('memberships', {
   updatedAt: updatedAt(),
 }, (t) => [
   uniqueIndex('memberships_no_uq').on(t.membershipNo),
+  uniqueIndex('memberships_qr_code_uq').on(t.qrCode).where(sql`${t.qrCode} is not null`),
   index('memberships_member_lifecycle_idx').on(t.memberId, t.lifecycle, t.endDate),
   index('memberships_end_date_idx').on(t.lifecycle, t.endDate),
   index('memberships_start_end_idx').on(t.memberId, t.startDate, t.endDate),
@@ -203,6 +205,43 @@ export const memberships = sqliteTable('memberships', {
   check('memberships_money_ck', sql`${t.listPriceMinor} >= 0 and ${t.discountMinor} >= 0 and ${t.creditMinor} >= 0 and ${t.feeMinor} >= 0 and ${t.netAmountMinor} >= 0 and ${t.taxMinor} >= 0 and ${t.totalAmountMinor} >= 0 and ${t.paidAmountMinor} >= 0 and ${t.refundedMinor} >= 0`),
   check('memberships_discount_cap_ck', sql`${t.discountMinor} <= ${t.listPriceMinor} + ${t.feeMinor}`),
   check('memberships_paid_cap_ck', sql`${t.paidAmountMinor} <= ${t.totalAmountMinor}`),
+]);
+
+export const membershipBarcodes = sqliteTable('membership_barcodes', {
+  id: idColumn(),
+  membershipId: text('membership_id').notNull().references(() => memberships.id, { onDelete: 'restrict' }),
+  barcodeValue: text('barcode_value').notNull(),
+  status: text('status', { enum: ['active', 'cancelled', 'replaced'] }).notNull(),
+  issuedAt: text('issued_at').notNull(),
+  issuedBy: text('issued_by').references((): AnySQLiteColumn => users.id),
+  replacedByBarcodeId: text('replaced_by_barcode_id').references((): AnySQLiteColumn => membershipBarcodes.id, { onDelete: 'restrict' }),
+  cancelledAt: text('cancelled_at'),
+  cancelledBy: text('cancelled_by').references((): AnySQLiteColumn => users.id),
+  cancellationReason: text('cancellation_reason'),
+  lastPrintedAt: text('last_printed_at'),
+  lastPrintedBy: text('last_printed_by').references((): AnySQLiteColumn => users.id),
+  createdAt: createdAt(),
+}, (t) => [
+  uniqueIndex('membership_barcodes_value_uq').on(t.barcodeValue),
+  uniqueIndex('membership_barcodes_one_active_uq').on(t.membershipId).where(sql`${t.status} = 'active'`),
+  index('membership_barcodes_membership_idx').on(t.membershipId, t.issuedAt),
+  index('membership_barcodes_status_idx').on(t.status, t.issuedAt),
+  check('membership_barcodes_value_ck', sql`length(${t.barcodeValue}) between 16 and 100`),
+  check('membership_barcodes_cancelled_ck', sql`${t.status} <> 'cancelled' or ${t.cancelledAt} is not null`),
+  check('membership_barcodes_replaced_ck', sql`${t.status} <> 'replaced' or ${t.replacedByBarcodeId} is not null`),
+]);
+
+export const membershipBarcodeEvents = sqliteTable('membership_barcode_events', {
+  id: idColumn(),
+  barcodeId: text('barcode_id').notNull().references(() => membershipBarcodes.id, { onDelete: 'restrict' }),
+  membershipId: text('membership_id').notNull().references(() => memberships.id, { onDelete: 'restrict' }),
+  eventType: text('event_type', { enum: ['issued', 'replaced', 'cancelled', 'printed'] }).notNull(),
+  detail: text('detail'),
+  actorUserId: text('actor_user_id').references((): AnySQLiteColumn => users.id),
+  createdAt: createdAt(),
+}, (t) => [
+  index('membership_barcode_events_membership_idx').on(t.membershipId, t.createdAt),
+  index('membership_barcode_events_barcode_idx').on(t.barcodeId, t.createdAt),
 ]);
 
 export const membershipFreezes = sqliteTable('membership_freezes', {

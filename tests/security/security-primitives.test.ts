@@ -53,16 +53,14 @@ describe('Security primitives — Argon2id, password policy & owner recovery', (
     expect(second).not.toBe(encoded); // random salt per hash
   });
 
-  it('enforces length, character classes, common-password and contextual checks', () => {
+  it('requires a reasonable length but accepts ordinary passwords without character-class rules', () => {
     expect(validatePasswordStrength('short')).not.toHaveLength(0);
-    expect(validatePasswordStrength('Password123!', { username: 'owner' })).not.toHaveLength(0);
-    expect(
-      validatePasswordStrength('OwnerGym#2026!', { username: 'owner', gymName: 'Owner Gym' }).some((i) => /username, name, or gym/i.test(i.message)),
-    ).toBe(true);
-    expect(validatePasswordStrength('Qwerty123456!')).not.toHaveLength(0);
-    expect(validatePasswordStrength('Abcdef12345!')).not.toHaveLength(0);
+    expect(validatePasswordStrength('simple123')).toEqual([]);
+    expect(validatePasswordStrength('12345678')).toEqual([]);
+    expect(validatePasswordStrength('simple pass')).toEqual([]);
     expect(validatePasswordStrength('N7#kQ9!vR2#mX4')).toEqual([]);
     expect(() => assertStrongPassword('weak')).toThrowError(AppError);
+    expect(() => assertStrongPassword('simple123')).not.toThrow();
   });
 
   it('issues 128-bit formatted recovery keys, normalizes O/I/L and separators, and verifies only the right key', async () => {

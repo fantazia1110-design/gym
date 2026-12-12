@@ -26,14 +26,14 @@ afterEach(() => {
 });
 
 describe('PHASE 03 — numbered migrations, checksums & STRICT schema', () => {
-  it('migrates a fresh DB to v3 with 92 STRICT tables, 199+ indexes, FTS5 and protection triggers', () => {
+  it('migrates a fresh DB to v5 with membership barcode history, QR support, and 92+ STRICT tables, 199+ indexes, FTS5 and protection triggers', () => {
     handle = createTestDatabase({ seed: false });
     const { db } = handle;
     const status = db.migrationStatus();
-    expect(status.currentVersion).toBe(3);
+    expect(status.currentVersion).toBe(5);
     expect(status.upToDate).toBe(true);
     expect(status.pending).toHaveLength(0);
-    expect(status.applied.map((m) => m.version)).toEqual([1, 2, 3]);
+    expect(status.applied.map((m) => m.version)).toEqual([1, 2, 3, 4, 5]);
     for (const m of status.applied) {
       expect(m.sha256).toMatch(/^[0-9a-f]{64}$/);
       expect(m.executionMs).toBeGreaterThanOrEqual(0);
@@ -78,7 +78,7 @@ describe('PHASE 03 — numbered migrations, checksums & STRICT schema', () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gym-mig-tamper-'));
     try {
       const src = path.resolve('migrations');
-      for (const f of ['manifest.json', '0001_initial_schema.sql', '0002_search_fts.sql', '0003_immutability_triggers.sql']) {
+      for (const f of ['manifest.json', '0001_initial_schema.sql', '0002_search_fts.sql', '0003_immutability_triggers.sql', '0004_membership_qr_code.sql', '0005_membership_barcodes.sql']) {
         fs.copyFileSync(path.join(src, f), path.join(dir, f));
       }
       fs.appendFileSync(path.join(dir, '0002_search_fts.sql'), '\n-- tampered\n');
@@ -92,7 +92,7 @@ describe('PHASE 03 — numbered migrations, checksums & STRICT schema', () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gym-mig-drift-'));
     try {
       const src = path.resolve('migrations');
-      for (const f of ['manifest.json', '0001_initial_schema.sql', '0002_search_fts.sql', '0003_immutability_triggers.sql']) {
+      for (const f of ['manifest.json', '0001_initial_schema.sql', '0002_search_fts.sql', '0003_immutability_triggers.sql', '0004_membership_qr_code.sql', '0005_membership_barcodes.sql']) {
         fs.copyFileSync(path.join(src, f), path.join(dir, f));
       }
       handle = createTestDatabase({ seed: false });
@@ -123,29 +123,30 @@ describe('PHASE 03 — numbered migrations, checksums & STRICT schema', () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gym-mig-rollback-'));
     try {
       const src = path.resolve('migrations');
-      for (const f of ['0001_initial_schema.sql', '0002_search_fts.sql', '0003_immutability_triggers.sql']) {
+      for (const f of ['0001_initial_schema.sql', '0002_search_fts.sql', '0003_immutability_triggers.sql', '0004_membership_qr_code.sql', '0005_membership_barcodes.sql']) {
         fs.copyFileSync(path.join(src, f), path.join(dir, f));
       }
       const badSql = 'CREATE TABLE should_rollback (id TEXT PRIMARY KEY) STRICT;\nINSERT INTO nonexistent_table VALUES (1);\n';
-      fs.writeFileSync(path.join(dir, '0004_bad.sql'), badSql);
+      fs.writeFileSync(path.join(dir, '0006_bad.sql'), badSql);
       const manifest = JSON.parse(fs.readFileSync(path.join(src, 'manifest.json'), 'utf8')) as {
         latestVersion: number;
         entries: Array<Record<string, unknown>>;
       };
+      manifest.entries = manifest.entries.slice(0, 5);
       manifest.entries.push({
-        version: 4,
-        name: '0004_bad',
-        file: '0004_bad.sql',
+        version: 6,
+        name: '0006_bad',
+        file: '0006_bad.sql',
         bytes: Buffer.byteLength(badSql),
         sha256: crypto.createHash('sha256').update(badSql).digest('hex'),
       });
-      manifest.latestVersion = 4;
+      manifest.latestVersion = 6;
       fs.writeFileSync(path.join(dir, 'manifest.json'), JSON.stringify(manifest));
       handle = createTestDatabase({ seed: false });
-      expect(() => runMigrations(handle!.db.raw, dir)).toThrowError(/0004_bad failed and was rolled back/);
+      expect(() => runMigrations(handle!.db.raw, dir)).toThrowError(/0006_bad failed and was rolled back/);
       const table = handle.db.raw.prepare("SELECT name FROM sqlite_schema WHERE name='should_rollback'").get();
       expect(table).toBeUndefined();
-      expect(handle.db.migrationStatus().currentVersion).toBe(3);
+      expect(handle.db.migrationStatus().currentVersion).toBe(5);
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }

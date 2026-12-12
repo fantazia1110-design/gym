@@ -16,7 +16,7 @@ import { I18nProvider } from '@renderer/i18n/I18nProvider';
 import { ThemeProvider } from '@renderer/theme/ThemeProvider';
 
 const PREFLIGHT: SetupPreflightDto = {
-  currentVersion: 3, latestVersion: 3, appliedCount: 3, upToDate: true,
+  currentVersion: 5, latestVersion: 5, appliedCount: 5, upToDate: true,
   seed: { roles: 8, permissions: 140, businessRules: 12, themes: 9, modules: 22 },
   integrity: { integrityOk: true, foreignKeysOk: true, quickCheckMs: 1.2, fullCheckMs: 1.9 },
 };
@@ -50,7 +50,7 @@ function makeInfo(overrides: Partial<BootstrapInfoDto['setup']> = {}): Bootstrap
     gymNameEn: 'Strength Club',
     setup: {
       setupCompleted: false, setupCompletedAt: null, hasOwner: false, pendingFirstBackup: false, nextStep: 1,
-      database: { currentVersion: 3, latestVersion: 3, upToDate: true, integrityOk: true, foreignKeysOk: true },
+      database: { currentVersion: 5, latestVersion: 5, upToDate: true, integrityOk: true, foreignKeysOk: true },
       firstVerifiedBackupId: null,
       ...overrides,
     },
@@ -77,12 +77,6 @@ function installBridge(options: { failBackup?: boolean; onComplete?: (payload: u
       const parsed = schema.safeParse(data);
       if (!parsed.success) {
         return ok({ valid: false, fields: parsed.error.issues.map((i) => ({ path: i.path.join('.'), message: i.message })) });
-      }
-      if (step === 2) {
-        const pw = (data as { password: string }).password;
-        if (pw.length < 12 || /password/i.test(pw)) {
-          return ok({ valid: false, fields: [{ path: 'password', message: 'Password is too weak or common.' }] });
-        }
       }
       return ok({ valid: true, fields: [], normalized: parsed.data });
     }
@@ -120,22 +114,28 @@ async function advanceThroughSteps(user: ReturnType<typeof userEvent.setup>) {
   await user.click(screen.getByRole('button', { name: 'التالي' }));
   expect(await screen.findByRole('heading', { name: 'حساب المالك والاسترداد', level: 2 })).toBeInTheDocument();
 
-  // Step 2: mismatch & weak/common password blocked; strong password + acknowledgement passes.
-  await user.type(screen.getByLabelText('اسم المستخدم'), 'gym.owner');
+  // Step 2: show friendly Arabic guidance instead of raw Zod/English validation text.
+  await user.type(screen.getByLabelText('اسم المستخدم'), '1a');
   await user.type(screen.getByLabelText('الاسم المعروض'), 'مالك النادي');
-  await user.type(screen.getByLabelText('كلمة مرور المالك'), 'Password123!');
-  await user.type(screen.getByLabelText('تأكيد كلمة المرور'), 'Password123?');
+  await user.type(screen.getByLabelText('كلمة مرور المالك'), 'short');
+  await user.type(screen.getByLabelText('تأكيد كلمة المرور'), 'short');
+  await user.click(screen.getByRole('button', { name: 'التالي' }));
+  expect(await screen.findByText(/استخدم 3 إلى 32 خانة/)).toBeInTheDocument();
+  expect(screen.getByText('كلمة المرور تحتاج إلى 8 أحرف على الأقل.')).toBeInTheDocument();
+  expect(screen.getByText('راجع البيانات')).toBeInTheDocument();
+  expect(screen.queryByText('VALIDATION_ERROR')).not.toBeInTheDocument();
+  expect(screen.queryByText(/Username must start|Too small:/)).not.toBeInTheDocument();
+  await user.clear(screen.getByLabelText('اسم المستخدم'));
+  await user.type(screen.getByLabelText('اسم المستخدم'), 'gym.owner');
+  await user.clear(screen.getByLabelText('كلمة مرور المالك'));
+  await user.clear(screen.getByLabelText('تأكيد كلمة المرور'));
+  await user.type(screen.getByLabelText('كلمة مرور المالك'), 'simple123');
+  await user.type(screen.getByLabelText('تأكيد كلمة المرور'), 'simple124');
   await user.click(screen.getByRole('button', { name: 'التالي' }));
   expect(await screen.findByText('تأكيد كلمة المرور غير متطابق.')).toBeInTheDocument();
   await user.clear(screen.getByLabelText('تأكيد كلمة المرور'));
-  await user.type(screen.getByLabelText('تأكيد كلمة المرور'), 'Password123!');
+  await user.type(screen.getByLabelText('تأكيد كلمة المرور'), 'simple123');
   await user.click(screen.getByRole('checkbox', { name: /أفهم أن مفتاح الاسترداد/ }));
-  await user.click(screen.getByRole('button', { name: 'التالي' }));
-  expect(await screen.findByText('Password is too weak or common.')).toBeInTheDocument();
-  await user.clear(screen.getByLabelText('كلمة مرور المالك'));
-  await user.clear(screen.getByLabelText('تأكيد كلمة المرور'));
-  await user.type(screen.getByLabelText('كلمة مرور المالك'), 'N7!kQ9-vR2-mX4');
-  await user.type(screen.getByLabelText('تأكيد كلمة المرور'), 'N7!kQ9-vR2-mX4');
   await user.click(screen.getByRole('button', { name: 'التالي' }));
   expect(await screen.findByRole('heading', { name: 'الخزينة وأساسيات المالية', level: 2 })).toBeInTheDocument();
 
@@ -153,7 +153,7 @@ async function advanceThroughSteps(user: ReturnType<typeof userEvent.setup>) {
 
   // Step 4: preflight shown; local-only confirmation required.
   expect(await screen.findByRole('heading', { name: 'قاعدة البيانات والنسخة الأولى', level: 2 })).toBeInTheDocument();
-  expect(await screen.findByText('Schema v3 / v3')).toBeInTheDocument();
+  expect(await screen.findByText('Schema v5 / v5')).toBeInTheDocument();
   await user.click(screen.getByRole('button', { name: 'التالي' }));
   expect(screen.getByRole('heading', { name: 'قاعدة البيانات والنسخة الأولى', level: 2 })).toBeInTheDocument();
   await user.click(screen.getByRole('checkbox', { name: /أؤكد أن قاعدة البيانات تعمل/ }));
@@ -177,7 +177,8 @@ describe('FirstRunWizard UI', () => {
     expect(document.documentElement.dataset['theme']).toBe('light-professional');
     expect(document.documentElement.dataset['mode']).toBe('light');
 
-    await user.selectOptions(screen.getByLabelText('لغة الواجهة'), 'en');
+    await user.click(screen.getByLabelText('لغة الواجهة'));
+    await user.click(screen.getByRole('option', { name: 'English (LTR)' }));
     expect(document.documentElement.dir).toBe('ltr');
     await user.click(screen.getByRole('button', { name: 'Complete setup' }));
 
@@ -187,7 +188,7 @@ describe('FirstRunWizard UI', () => {
     expect(invoke.mock.calls.filter(([c]) => c === 'setup.complete')).toHaveLength(1);
     expect(submitted).toMatchObject({
       profile: { name: 'نادي القوة', defaultCurrencyCode: 'EGP', timezone: 'Africa/Cairo' },
-      owner: { username: 'gym.owner', password: 'N7!kQ9-vR2-mX4', recoveryKeySaved: true },
+      owner: { username: 'gym.owner', password: 'simple123', recoveryKeySaved: true },
       finance: {
         openingBalanceMinor: 250075,
         defaultTaxBps: 1400,

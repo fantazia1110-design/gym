@@ -4,6 +4,7 @@ import { deriveMembershipStatus, type MembershipStateInput } from '../membership
 
 export type EntryDenyCode =
   | 'MEMBER_NOT_FOUND'
+  | 'INVALID_BARCODE'
   | 'MEMBER_ARCHIVED'
   | 'BLACKLISTED'
   | 'NO_MEMBERSHIP'
@@ -65,6 +66,7 @@ export interface EntryEvaluationInput {
 
 const DENY_TEXT: Record<EntryDenyCode, { ar: string; en: string }> = {
   MEMBER_NOT_FOUND: { ar: 'لم يتم العثور على العضو بهذا الرقم أو الرمز.', en: 'No member matches this number or code.' },
+  INVALID_BARCODE: { ar: 'الباركود غير صالح أو ملغى أو تم استبداله.', en: 'Barcode is invalid, cancelled, or replaced.' },
   MEMBER_ARCHIVED: { ar: 'ملف العضو مؤرشف؛ يجب استعادته قبل تسجيل الدخول.', en: 'Member is archived; restore the profile before check-in.' },
   BLACKLISTED: { ar: 'العضو موقوف إداريًا (قائمة الحظر). راجع الإدارة.', en: 'Member is blacklisted. Contact management.' },
   NO_MEMBERSHIP: { ar: 'لا يوجد اشتراك صالح لهذا العضو.', en: 'Member has no valid membership.' },

@@ -2,7 +2,7 @@
   "format": "gym-sqlite-migrations",
   "manifestVersion": 1,
   "generatedFrom": "drizzle-kit + manual FTS/trigger migrations",
-  "latestVersion": 3,
+  "latestVersion": 5,
   "entries": [
     {
       "version": 1,
@@ -24,6 +24,20 @@
       "file": "0003_immutability_triggers.sql",
       "bytes": 9492,
       "sha256": "2fe9804d303de0162fcfd334c6179366bd28e21b57c6d2d3e44a333c37e2231d"
+    },
+    {
+      "version": 4,
+      "name": "0004_membership_qr_code",
+      "file": "0004_membership_qr_code.sql",
+      "bytes": 357,
+      "sha256": "4f791e540141d59385b25e9f0f41b5133506b2221161dbbf9280d1bd056c19f5"
+    },
+    {
+      "version": 5,
+      "name": "0005_membership_barcodes",
+      "file": "0005_membership_barcodes.sql",
+      "bytes": 3225,
+      "sha256": "694b6bd60614101210fa4b64c789f2e18e8d27a58252b34fb677e36334e98e5d"
     }
   ]
 }

@@ -1,6 +1,6 @@
 # نظام إدارة الجيم — Gym Management System
 
-تطبيق سطح مكتب محلي أولًا (**Offline-first**) لإدارة النوادي الرياضية، بواجهة **عربية RTL / إنجليزية LTR** مبنية على Electron + React + TypeScript + Tailwind v4، وقاعدة بيانات محلية **SQLite (`node:sqlite` + Drizzle ORM)** بجداول `STRICT` ومعاملات ذرّية وسجل تدقيق متسلسل الهاش ونسخ احتياطية موثّقة بـ SHA‑256.
+تطبيق سطح مكتب لإدارة النوادي الرياضية، بواجهة **عربية RTL / إنجليزية LTR** مبنية على Electron + React + TypeScript + Tailwind v4، وقاعدة بيانات **SQLite (`node:sqlite` + Drizzle ORM)** بجداول `STRICT` ومعاملات ذرّية وسجل تدقيق متسلسل الهاش ونسخ احتياطية موثّقة بـ SHA‑256.
 
 > **حالة التسليم الحالية (2026-12-10):** المراحل **P00–P04 ناجحة وموثّقة** في `docs/phases/`. نواة **P05** للدخول والجلسات واسترداد المالك مضافة ومختبرة، وباقي P05 ثم P06–P19 قيد التنفيذ وفق `docs/architecture/EXECUTION-PLAN.md`. الواجهة مبسّطة حاليًا بسطوح مصمتة هادئة، معالج أحادي العمود بإظهار تدريجي للحقول الاختيارية، دخول مركزي مباشر، وشاشة رئيسية بلا شريط جانبي؛ وقد فُحصت بلقطات وقياسات Chromium حقيقي (انظر `docs/reports/browser-preview.md`). لم يُبنَ `Setup.exe` ولم يُختبر التثبيت على Windows بعد بسبب حواجز البيئة الموثّقة أدناه.
 
@@ -27,10 +27,11 @@ npm run build            # icons -> tokens -> Main + preload.cjs المُحزّ�
 عند غياب ثنائي Electron أو الرغبة في تجربة سريعة من المتصفح:
 ```bash
 npm run preview:browser
-# ثم افتح http://localhost:5173
+# ثم افتح http://localhost:7000
+# الويب وElectron يستخدمان المنفذ 7000؛ شغّل وضعًا واحدًا في كل مرة.
 ```
 - تشغّل نفس واجهة Renderer مع `createMainServices` و`dispatchIpcCommand` الحقيقيين (SQLite + Argon2id + مفتاح استرداد لمرة واحدة + نسخ موثّقة على القرص).
-- كل بيانات التجربة معزولة في **`.tmp/browser-preview/`** (مستثناة من Git) مع شريط أعلى الصفحة لتنزيل آخر نسخة `.sqlite` / `manifest` موثّقة وزر **إعادة ضبط التجربة / Reset**.
+- كل بيانات التجربة معزولة في **`.tmp/browser-preview/`** (مستثناة من Git)، وتظهر الواجهة بدون شريط تجربة أو أدوات تطوير.
 - جسر المتصفح مفعّل **في وضع التطوير فقط** ويُستبعَد تمامًا من حزمة الإنتاج؛ بدون `window.gym` يفشل الإنتاج مغلقًا برسالة `DESKTOP_BRIDGE_UNAVAILABLE`.
 - التفاصيل وضوابط العزل: [`docs/reports/browser-preview.md`](docs/reports/browser-preview.md).
 

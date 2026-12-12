@@ -20,7 +20,7 @@ import {
   weekdayOfYmd,
   zonedParts,
 } from '../../src/domain/dates/gym-date';
-import { formatLocalDateTime } from '../../src/renderer/src/lib/error-text';
+import { formatDigits, formatLocalDateTime } from '../../src/renderer/src/lib/error-text';
 
 describe('Domain money — integer minor units, no floating point drift', () => {
   it('parses and formats EGP (2 digits), KWD (3 digits), and 0-digit currencies exactly', () => {
@@ -109,6 +109,18 @@ describe('Domain gym calendar & timezone', () => {
 });
 
 describe('Renderer technical timestamp formatting', () => {
+  it('applies the chosen digit style to date strings without changing their format', () => {
+    expect(formatDigits('2026-12-10', 'arabic')).toBe('٢٠٢٦-١٢-١٠');
+    expect(formatDigits('٢٠٢٦-١٢-١٠', 'english')).toBe('2026-12-10');
+    expect(formatDigits('2026-12-10')).toBe('2026-12-10');
+  });
+
+  it('supports selecting Arabic-Indic digits while retaining the selected locale format', () => {
+    const value = formatLocalDateTime('2026-12-09T20:30:05.000Z', 'ar', 'Africa/Cairo', 'arabic');
+    expect(value).toMatch(/[\u0660-\u0669]/);
+    expect(value).not.toContain('2026');
+  });
+
   it('uses Latin digits and 24-hour time without hidden bidi controls in Arabic and English', () => {
     const iso = '2026-12-09T20:30:05.000Z';
     const ar = formatLocalDateTime(iso, 'ar', 'Africa/Cairo');

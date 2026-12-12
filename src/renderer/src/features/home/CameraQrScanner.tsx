@@ -1,0 +1,34 @@
+import { useEffect, useRef, useState } from 'react';
+import { BrowserMultiFormatReader } from '@zxing/browser';
+import type { IScannerControls } from '@zxing/browser';
+import { NotFoundException } from '@zxing/library';
+
+export function CameraQrScanner({ onDecoded, onClose, locale }: { onDecoded: (value: string) => void; onClose: () => void; locale: 'ar' | 'en' }) {
+  const videoRef = useRef<HTMLVideoElement>(null);
+  const controlsRef = useRef<IScannerControls | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    let active = true;
+    const reader = new BrowserMultiFormatReader();
+    void reader.decodeFromVideoDevice(undefined, videoRef.current ?? undefined, (result, issue, controls) => {
+      controlsRef.current = controls;
+      if (!active) return;
+      if (result) {
+        controls.stop();
+        onDecoded(result.getText());
+      } else if (issue && !(issue instanceof NotFoundException)) {
+        setError(issue instanceof Error ? issue.message : String(issue));
+      }
+    }).catch((cause: unknown) => {
+      if (active) setError(cause instanceof Error ? cause.message : String(cause));
+    });
+    return () => { active = false; controlsRef.current?.stop(); };
+  }, [onDecoded]);
+  return <div className="fixed inset-0 z-[1100] flex items-center justify-center bg-black/75 p-3 backdrop-blur-sm">
+    <div role="dialog" aria-modal="true" aria-labelledby="camera-qr-title" className="w-full max-w-xl space-y-4 rounded-2xl border border-white/10 bg-[var(--gym-surface)] p-4 shadow-2xl">
+      <div className="flex items-center justify-between gap-3"><h3 id="camera-qr-title" className="font-bold">{locale === 'ar' ? 'مسح Barcode / QR بالكاميرا' : 'Scan barcode / QR with camera'}</h3><button type="button" className="gym-button gym-button-secondary" onClick={onClose}>{locale === 'ar' ? 'إغلاق' : 'Close'}</button></div>
+      <video ref={videoRef} className="aspect-video w-full rounded-xl bg-black object-cover" muted playsInline />
+      {error ? <div role="alert" className="rounded-lg border border-[var(--gym-danger)] p-3 text-sm">{locale === 'ar' ? `تعذر تشغيل الكاميرا: ${error}` : `Could not start the camera: ${error}`}</div> : <p className="text-xs text-[var(--gym-text-muted)]">{locale === 'ar' ? 'وجّه الكاميرا إلى باركود Code 128 أو QR الاشتراك. يظل التحقق محليًا في قاعدة البيانات.' : 'Point the camera at a Code 128 membership barcode or QR. Verification stays in the local database.'}</p>}
+    </div>
+  </div>;
+}

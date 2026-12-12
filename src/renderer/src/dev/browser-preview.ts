@@ -11,14 +11,6 @@ import type {
   IpcCommandOutputs,
 } from '@shared/ipc/contracts';
 
-export interface PreviewInfo {
-  isolated: true;
-  engine: 'main-services+sqlite';
-  setupCompleted: boolean;
-  backupCount: number;
-  latestVerified: { id: string; fileName: string; sizeBytes: number; sha256: string | null } | null;
-}
-
 const BASE = '/__preview';
 
 async function postJson<T>(path: string, body?: unknown): Promise<T> {
@@ -56,18 +48,4 @@ export function installBrowserPreviewBridge(): GymBridge {
   });
   window.gym = bridge;
   return bridge;
-}
-
-export async function fetchPreviewInfo(): Promise<PreviewInfo> {
-  const res = await fetch(`${BASE}/info`, { cache: 'no-store' });
-  if (!res.ok) throw new Error('preview-info-unavailable');
-  return (await res.json()) as PreviewInfo;
-}
-
-export async function resetPreviewData(): Promise<void> {
-  await postJson('/reset');
-}
-
-export function previewDownloadUrl(id: string, part: 'sqlite' | 'manifest' = 'sqlite'): string {
-  return `${BASE}/download?id=${encodeURIComponent(id)}&part=${part}`;
 }

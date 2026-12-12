@@ -1,8 +1,20 @@
 import fs from 'node:fs';
+import path from 'node:path';
+import { randomUUID } from 'node:crypto';
 import { eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { AuthService, type LoginResult } from '../application/auth/auth-service';
 import { BusinessRulesService } from '../application/business-rules';
+import { DashboardService } from '../application/dashboard/dashboard-service';
+import { MembersService } from '../application/members/members-service';
+import { MembershipsService } from '../application/memberships/memberships-service';
+import { AttendanceService } from '../application/attendance/attendance-service';
+import { TrainersService } from '../application/trainers/trainers-service';
+import { PTService } from '../application/pt/pt-service';
+import { ClassesService } from '../application/classes/classes-service';
+import { FinanceService } from '../application/finance/finance-service';
+import { PaymentsService } from '../application/finance/payments-service';
+import { ReportsService } from '../application/reports/reports-service';
 import { BootstrapService, type SetupPreflightReport } from '../application/bootstrap/bootstrap-service';
 import { ServiceRuntime } from '../application/context';
 import { GymDatabase } from '../db/client';
@@ -17,6 +29,7 @@ import {
 } from '../db/schema';
 import { seedSystemData } from '../db/seed';
 import { BackupService, type VerifiedBackupResult } from '../infrastructure/backup/backup-service';
+import { AutomaticBackupScheduler } from '../infrastructure/backup/automatic-backup-scheduler';
 import { DEFAULT_CURRENCY, DEFAULT_DATE_FORMAT, DEFAULT_TIMEZONE } from '../shared/constants';
 import { AppError, type ErrorPayload, type FieldIssue } from '../shared/errors';
 import type { Locale } from '../shared/i18n/messages';
@@ -27,6 +40,8 @@ import type {
 } from './ipc/contracts-internal';
 import type {
   AuthResultDto,
+  BackupPolicySettingsDto,
+  ClubProfileSettingsDto,
   FirstRunResultDto,
   SessionDto,
   SetupPreflightDto,
@@ -40,7 +55,7 @@ import {
   wizardStep4Schema,
   wizardStep5Schema,
 } from '../shared/setup/wizard';
-import { zonedParts } from '../domain/dates/gym-date';
+import { todayInTimezone, zonedParts } from '../domain/dates/gym-date';
 import { validatePasswordStrength } from '../security/password';
 import { requirePermission, SYSTEM_ACTOR, type Actor } from '../security/rbac';
 import { DEFAULT_THEME_KEY } from '../shared/design-tokens/presets';
@@ -51,11 +66,14 @@ export interface MainServices {
   db: GymDatabase;
   runtime: ServiceRuntime;
   backups: BackupService;
+  backupScheduler: AutomaticBackupScheduler;
   bootstrap: BootstrapService;
   auth: AuthService;
   rules: BusinessRulesService;
   handlers: CommandHandlers;
   preMigrationBackupId: string | null;
+  /** Temporary, isolated browser-preview auth only; unavailable to desktop IPC. */
+  previewLogin: () => AuthResultDto;
   close: () => void;
 }
 
@@ -64,6 +82,7 @@ export interface MainServicesOptions {
   migrationsDir: string;
   platform?: string;
   now?: () => Date;
+  allowPreviewLogin?: boolean;
 }
 
 function hasCommittedUserData(raw: import('node:sqlite').DatabaseSync): boolean {
@@ -148,13 +167,40 @@ export async function createMainServices(paths: RuntimePaths, options: MainServi
   const bootstrap = new BootstrapService(runtime, backups, options.now ? { now: options.now } : {});
   const auth = new AuthService(runtime, {
     ...(options.now ? { now: options.now } : {}),
-    clientInfo: `desktop-${options.platform ?? process.platform}`,
+    clientInfo: options.platform === 'browser-preview' ? 'browser-preview' : `desktop-${options.platform ?? process.platform}`,
+    ...(options.allowPreviewLogin ? { allowPreviewLogin: true } : {}),
   });
   const rules = new BusinessRulesService(runtime);
+  const backupScheduler = new AutomaticBackupScheduler(runtime, backups, paths.backupDir);
+  if (options.platform === process.platform) backupScheduler.start();
+  const dashboard = new DashboardService(db);
+  const memberService = new MembersService(runtime);
+  const membershipsService = new MembershipsService(runtime);
+  const attendanceService = new AttendanceService(runtime);
+  const trainersService = new TrainersService(runtime);
+  const ptService = new PTService(runtime);
+  const classesService = new ClassesService(runtime);
+  const financeService = new FinanceService(runtime);
+  const paymentsService = new PaymentsService(runtime);
+  const reportsService = new ReportsService(runtime);
 
   const getBootstrap = (): BootstrapInfoDto => {
     db.tx((tx) => seedSystemData(tx));
     const profile = db.orm.select().from(gymProfile).where(eq(gymProfile.id, 'main')).get();
+    let clubLogoDataUrl: string | null = null;
+    if (profile?.logoPath) {
+      try {
+        const brandingRoot = fs.realpathSync(paths.logosDir);
+        const logoFile = fs.realpathSync(path.resolve(brandingRoot, profile.logoPath));
+        const relative = path.relative(brandingRoot, logoFile);
+        const extension = path.extname(logoFile).toLowerCase();
+        const mime = extension === '.png' ? 'image/png' : extension === '.jpg' || extension === '.jpeg' ? 'image/jpeg' : extension === '.webp' ? 'image/webp' : null;
+        if (mime && relative !== '..' && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative)) {
+          const image = fs.readFileSync(logoFile);
+          if (image.length <= 700 * 1024) clubLogoDataUrl = `data:${mime};base64,${image.toString('base64')}`;
+        }
+      } catch { /* a missing/invalid managed logo should not block bootstrap */ }
+    }
     const locale = (readJsonSetting(db, 'system.locale') === 'en' ? 'en' : 'ar') as Locale;
     const densityRaw = readJsonSetting(db, 'system.density');
     const density = densityRaw === 'compact' || densityRaw === 'spacious' ? densityRaw : 'comfortable';
@@ -163,6 +209,31 @@ export async function createMainServices(paths: RuntimePaths, options: MainServi
       platform: options.platform ?? process.platform,
       gymName: profile?.name?.trim() ? profile.name : null,
       gymNameEn: profile?.nameEn?.trim() ? profile.nameEn : null,
+      clubProfile: profile ? {
+        name: profile.name,
+        nameEn: profile.nameEn,
+        legalName: profile.legalName,
+        logoRelativePath: profile.logoPath,
+        address: profile.address,
+        city: profile.city,
+        country: profile.country,
+        phone: profile.phone,
+        phoneAlt: profile.phoneAlt,
+        email: profile.email,
+        website: profile.website,
+        taxRegistrationNo: profile.taxRegistrationNo,
+        commercialRegistrationNo: profile.commercialRegistrationNo,
+        defaultCurrencyCode: profile.defaultCurrencyCode,
+        timezone: profile.timezone,
+        dateFormat: profile.dateFormat as ClubProfileSettingsDto['dateFormat'],
+        timeFormat: readJsonSetting(db, 'system.time_format') === '24h' ? '24h' : '12h',
+        numberFormat: profile.numberFormat as 'latn' | 'arab',
+        weekStartsOn: profile.weekStartsOn,
+        workingHours: profile.workingHoursJson as ClubProfileSettingsDto['workingHours'],
+        holidays: profile.holidaysJson,
+        contactLinks: profile.contactLinksJson,
+      } : undefined,
+      clubLogoDataUrl,
       setup: bootstrap.getStatus(),
       defaultBackupDir: paths.backupDir,
       defaults: {
@@ -294,6 +365,15 @@ export async function createMainServices(paths: RuntimePaths, options: MainServi
     const { actor } = auth.resolveSession(token);
     return requirePermission(actor, permission);
   };
+  const getBackupPolicySettings = (): BackupPolicySettingsDto => {
+    const policy = runtime.rule('backup.policy');
+    const lastScheduledBackup = backups.list(100).find((record) => record.triggerType === 'scheduled_daily');
+    return {
+      dailyEnabled: policy.dailyEnabled,
+      dailyTime: policy.dailyTime,
+      lastScheduledBackup: lastScheduledBackup ? toBackupRecordDto(lastScheduledBackup) : null,
+    };
+  };
 
   const handlers: CommandHandlers = {
     'app.getBootstrap': () => getBootstrap(),
@@ -350,11 +430,155 @@ export async function createMainServices(paths: RuntimePaths, options: MainServi
       const r = backups.reverifyRecordedBackup(id, actor, () => runtime.nowDate());
       return { record: toBackupRecordDto(r.record), verified: r.verified, errors: r.errors };
     },
+    'backups.policy.get': ({ sessionToken }) => {
+      requireSessionActor(sessionToken, 'backups:view');
+      return getBackupPolicySettings();
+    },
+    'backups.policy.update': async ({ sessionToken, dailyEnabled, dailyTime }) => {
+      const actor = requireSessionActor(sessionToken, 'backups:manage');
+      rules.update(actor, 'backup.policy', { dailyEnabled, dailyTime }, {
+        reason: 'Updated daily backup schedule in Control Center',
+      });
+      await backupScheduler.runDue();
+      return getBackupPolicySettings();
+    },
+    'club.profile.update': (input) => {
+      const { sessionToken, logoImageDataUrl, ...draft } = input;
+      const actor = requireSessionActor(sessionToken, 'settings:update');
+      const previousTimeFormat = readJsonSetting(db, 'system.time_format') === '24h' ? '24h' : '12h';
+      if (!db.orm.select({ code: currencies.code }).from(currencies).where(eq(currencies.code, draft.defaultCurrencyCode)).get()) {
+        throw new AppError('VALIDATION_ERROR', 'Select an available club currency.');
+      }
+      if (draft.logoRelativePath && (/^[\\/]/.test(draft.logoRelativePath) || draft.logoRelativePath.includes('..') || /^[a-zA-Z]:/.test(draft.logoRelativePath) || draft.logoRelativePath.includes('\0'))) {
+        throw new AppError('VALIDATION_ERROR', 'Logo path must be a managed relative path.');
+      }
+      let persistedLogoRelativePath = draft.logoRelativePath.trim() || null;
+      if (logoImageDataUrl) {
+        const match = /^data:image\/(png|jpeg|webp);base64,([A-Za-z0-9+/]+={0,2})$/.exec(logoImageDataUrl);
+        if (!match) throw new AppError('VALIDATION_ERROR', 'Use a valid PNG, JPEG, or WebP logo image.');
+        const bytes = Buffer.from(match[2]!, 'base64');
+        const format = match[1]!;
+        const validMagic = format === 'png'
+          ? bytes.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))
+          : format === 'jpeg'
+            ? bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff
+            : bytes.length >= 12 && bytes.toString('ascii', 0, 4) === 'RIFF' && bytes.toString('ascii', 8, 12) === 'WEBP';
+        if (!validMagic || bytes.length > 700 * 1024 || bytes.toString('base64') !== match[2]) {
+          throw new AppError('VALIDATION_ERROR', 'Logo image content is invalid or exceeds 700 KB.');
+        }
+        const extension = format === 'jpeg' ? 'jpg' : format;
+        persistedLogoRelativePath = `club-${randomUUID()}.${extension}`;
+        fs.writeFileSync(path.join(paths.logosDir, persistedLogoRelativePath), bytes, { flag: 'wx', mode: 0o600 });
+      }
+      const result = db.tx((tx) => {
+        const current = tx.select().from(gymProfile).where(eq(gymProfile.id, 'main')).get();
+        if (!current) throw new AppError('STATE_CONFLICT', 'Club profile is not initialized.');
+        const savedName = draft.name.trim();
+        const savedHolidays = [...new Set(draft.holidays)].sort();
+        const before = {
+          name: current.name, phone: current.phone, logoRelativePath: current.logoPath,
+          defaultCurrencyCode: current.defaultCurrencyCode, timeFormat: previousTimeFormat,
+          dateFormat: current.dateFormat, workingHours: current.workingHoursJson, holidays: current.holidaysJson,
+        };
+        tx.update(gymProfile).set({
+          name: savedName,
+          phone: draft.phone.trim(),
+          logoPath: persistedLogoRelativePath,
+          defaultCurrencyCode: draft.defaultCurrencyCode,
+          dateFormat: draft.dateFormat,
+          workingHoursJson: draft.workingHours,
+          holidaysJson: savedHolidays,
+          updatedAt: runtime.nowIso(),
+        }).where(eq(gymProfile.id, 'main')).run();
+        tx.insert(appSettings).values({
+          key: 'system.time_format', valueJson: JSON.stringify(draft.timeFormat), valueType: 'string', scope: 'system',
+          updatedBy: actor.userId, updatedAt: runtime.nowIso(),
+        }).onConflictDoUpdate({
+          target: appSettings.key,
+          set: { valueJson: JSON.stringify(draft.timeFormat), updatedBy: actor.userId, updatedAt: runtime.nowIso() },
+        }).run();
+        const after = {
+          name: savedName, phone: draft.phone.trim(), logoRelativePath: persistedLogoRelativePath,
+          defaultCurrencyCode: draft.defaultCurrencyCode, timeFormat: draft.timeFormat,
+          dateFormat: draft.dateFormat, workingHours: draft.workingHours, holidays: savedHolidays,
+        };
+        runtime.audit(tx, actor, {
+          action: 'club.profile.updated', entityType: 'gym_profile', entityId: 'main',
+          summaryAr: 'تعديل إعدادات النادي', summaryEn: 'Update club settings', before, after,
+        });
+        return {
+          name: savedName, nameEn: current.nameEn, legalName: current.legalName,
+          logoRelativePath: persistedLogoRelativePath, address: current.address, city: current.city,
+          country: current.country, phone: draft.phone.trim(), phoneAlt: current.phoneAlt, email: current.email,
+          website: current.website, taxRegistrationNo: current.taxRegistrationNo,
+          commercialRegistrationNo: current.commercialRegistrationNo,
+          defaultCurrencyCode: draft.defaultCurrencyCode, timezone: current.timezone,
+          timeFormat: draft.timeFormat, dateFormat: draft.dateFormat, numberFormat: current.numberFormat as 'latn' | 'arab',
+          weekStartsOn: current.weekStartsOn,
+          workingHours: draft.workingHours, holidays: savedHolidays, contactLinks: current.contactLinksJson,
+        } satisfies ClubProfileSettingsDto;
+      });
+      return result;
+    },
+    'dashboard.summary': ({ sessionToken, fromDate, toDate }) => {
+      requireSessionActor(sessionToken, 'dashboard:view');
+      const profile = db.orm.select({ timezone: gymProfile.timezone }).from(gymProfile).where(eq(gymProfile.id, 'main')).get();
+      const today = todayInTimezone(profile?.timezone || DEFAULT_TIMEZONE, runtime.nowDate());
+      return dashboard.getSummary({ fromDate, toDate, today });
+    },
+    'finance.overview': ({ sessionToken, fromDate, toDate }) => financeService.overview(requireSessionActor(sessionToken, 'finance:view'), { fromDate, toDate }),
+    'finance.record': ({ sessionToken, ...input }) => financeService.record(requireSessionActor(sessionToken, 'finance:create'), input),
+    'finance.collectInvoice': ({ sessionToken, ...input }) => financeService.collectInvoice(requireSessionActor(sessionToken, 'finance:create'), input),
+    'finance.transfer': ({ sessionToken, ...input }) => financeService.transfer(requireSessionActor(sessionToken, 'finance:create'), input),
+    'finance.closeDay': ({ sessionToken, ...input }) => financeService.closeDay(requireSessionActor(sessionToken, 'finance:closeDay'), input),
+    'payments.overview': ({ sessionToken, ...input }) => paymentsService.overview(requireSessionActor(sessionToken, 'finance:view'), input),
+    'payments.collect': ({ sessionToken, ...input }) => financeService.collectInvoice(requireSessionActor(sessionToken, 'finance:create'), input),
+    'reports.overview': ({ sessionToken, ...range }) => reportsService.overview(requireSessionActor(sessionToken, 'reports:view'), range),
+    'members.list': ({ sessionToken, ...options }) => memberService.list(requireSessionActor(sessionToken, 'members:view'), options),
+    'members.get': ({ sessionToken, id }) => memberService.get(requireSessionActor(sessionToken, 'members:view'), id),
+    'members.profile': ({ sessionToken, id, attendanceOffset, attendanceLimit }) => memberService.profile(requireSessionActor(sessionToken, 'members:view'), id, { attendanceOffset, attendanceLimit }),
+    'members.create': ({ sessionToken, fields }) => memberService.create(requireSessionActor(sessionToken, 'members:create'), fields),
+    'members.update': ({ sessionToken, id, fields }) => memberService.update(requireSessionActor(sessionToken, 'members:update'), id, fields),
+    'members.archive': ({ sessionToken, id, reason }) => memberService.archive(requireSessionActor(sessionToken, 'members:archive'), id, reason),
+    'members.restore': ({ sessionToken, id }) => memberService.restore(requireSessionActor(sessionToken, 'members:archive'), id),
+    'members.delete': ({ sessionToken, id }) => memberService.delete(requireSessionActor(sessionToken, 'members:archive'), id),
+    'memberships.plans.list': ({ sessionToken }) => membershipsService.listPlans(requireSessionActor(sessionToken, 'plans:view')),
+    'memberships.plans.create': ({ sessionToken, fields }) => membershipsService.createPlan(requireSessionActor(sessionToken, 'plans:create'), fields),
+    'memberships.list': ({ sessionToken, ...options }) => membershipsService.list(requireSessionActor(sessionToken, 'memberships:view'), options),
+    'memberships.create': ({ sessionToken, ...input }) => membershipsService.create(requireSessionActor(sessionToken, 'memberships:create'), input),
+    'memberships.qr.reissue': ({ sessionToken, membershipId }) => membershipsService.reissueQr(requireSessionActor(sessionToken, 'memberships:update'), membershipId),
+    'memberships.barcode.reissue': ({ sessionToken, membershipId }) => membershipsService.reissueBarcode(requireSessionActor(sessionToken, 'memberships:update'), membershipId),
+    'memberships.barcode.cancel': ({ sessionToken, barcodeId, reason }) => membershipsService.cancelBarcode(requireSessionActor(sessionToken, 'memberships:update'), barcodeId, reason),
+    'memberships.barcode.printed': ({ sessionToken, barcodeId }) => membershipsService.recordBarcodePrinted(requireSessionActor(sessionToken, 'memberships:update'), barcodeId),
+    'memberships.barcode.history': ({ sessionToken, membershipId }) => membershipsService.barcodeHistory(requireSessionActor(sessionToken, 'memberships:view'), membershipId),
+    'attendance.list': ({ sessionToken, ...options }) => attendanceService.list(requireSessionActor(sessionToken, 'attendance:view'), options),
+    'attendance.checkIn': ({ sessionToken, ...input }) => attendanceService.checkIn(requireSessionActor(sessionToken, 'attendance:create'), input),
+    'attendance.checkOut': ({ sessionToken, ...input }) => attendanceService.checkOut(requireSessionActor(sessionToken, 'attendance:update'), input),
+    'trainers.list': ({ sessionToken, ...options }) => trainersService.list(requireSessionActor(sessionToken, 'trainers:view'), options),
+    'trainers.create': ({ sessionToken, fields }) => trainersService.create(requireSessionActor(sessionToken, 'trainers:create'), fields),
+    'trainers.update': ({ sessionToken, id, fields }) => trainersService.update(requireSessionActor(sessionToken, 'trainers:update'), id, fields),
+    'trainers.archive': ({ sessionToken, id, reason }) => trainersService.archive(requireSessionActor(sessionToken, 'trainers:archive'), id, reason),
+    'trainers.restore': ({ sessionToken, id }) => trainersService.restore(requireSessionActor(sessionToken, 'trainers:archive'), id),
+    'trainers.assignMember': ({ sessionToken, ...input }) => trainersService.assignMember(requireSessionActor(sessionToken, 'trainers:update'), input),
+    'pt.packages.list': ({ sessionToken }) => ptService.packages(requireSessionActor(sessionToken, 'pt:view')),
+    'pt.sessions.list': ({ sessionToken, ...options }) => ptService.sessions(requireSessionActor(sessionToken, 'pt:view'), options),
+    'pt.packages.create': ({ sessionToken, ...input }) => ptService.createPackage(requireSessionActor(sessionToken, 'pt:create'), input),
+    'pt.sessions.schedule': ({ sessionToken, ...input }) => ptService.schedule(requireSessionActor(sessionToken, 'pt:create'), input),
+    'pt.sessions.complete': ({ sessionToken, id, trainerNotes }) => ptService.complete(requireSessionActor(sessionToken, 'pt:update'), id, trainerNotes),
+    'pt.sessions.cancel': ({ sessionToken, id, reason }) => ptService.cancel(requireSessionActor(sessionToken, 'pt:cancel'), id, reason),
+    'classes.list': ({ sessionToken }) => classesService.list(requireSessionActor(sessionToken, 'classes:view')),
+    'classes.schedules.list': ({ sessionToken, ...options }) => classesService.schedules(requireSessionActor(sessionToken, 'classes:view'), options),
+    'classes.create': ({ sessionToken, ...input }) => classesService.createClass(requireSessionActor(sessionToken, 'classes:create'), input),
+    'classes.schedule': ({ sessionToken, ...input }) => classesService.schedule(requireSessionActor(sessionToken, 'classes:create'), input),
+    'classes.bookings.list': ({ sessionToken, scheduleId }) => classesService.bookings(requireSessionActor(sessionToken, 'classes:view'), scheduleId),
+    'classes.book': ({ sessionToken, ...input }) => classesService.book(requireSessionActor(sessionToken, 'classes:create'), input),
+    'classes.attendance.mark': ({ sessionToken, bookingId }) => classesService.markAttendance(requireSessionActor(sessionToken, 'classes:update'), bookingId),
   };
 
   return {
-    paths, db, runtime, backups, bootstrap, auth, rules, handlers, preMigrationBackupId,
-    close: () => db.close(),
+    paths, db, runtime, backups, backupScheduler, bootstrap, auth, rules, handlers, preMigrationBackupId,
+    previewLogin: () => toAuthDto(auth.previewLogin()),
+    close: () => { backupScheduler.stop(); db.close(); },
   };
 }
 
@@ -411,5 +635,56 @@ export function createResilientCommandHandlers(deps: ResilientHandlersDeps): Com
     'backups.list': (p) => requireServices().handlers['backups.list'](p),
     'backups.create': (p) => requireServices().handlers['backups.create'](p),
     'backups.verify': (p) => requireServices().handlers['backups.verify'](p),
+    'backups.policy.get': (p) => requireServices().handlers['backups.policy.get'](p),
+    'backups.policy.update': (p) => requireServices().handlers['backups.policy.update'](p),
+    'club.profile.update': (p) => requireServices().handlers['club.profile.update'](p),
+    'dashboard.summary': (p) => requireServices().handlers['dashboard.summary'](p),
+    'finance.overview': (p) => requireServices().handlers['finance.overview'](p),
+    'finance.record': (p) => requireServices().handlers['finance.record'](p),
+    'finance.collectInvoice': (p) => requireServices().handlers['finance.collectInvoice'](p),
+    'finance.transfer': (p) => requireServices().handlers['finance.transfer'](p),
+    'finance.closeDay': (p) => requireServices().handlers['finance.closeDay'](p),
+    'payments.overview': (p) => requireServices().handlers['payments.overview'](p),
+    'payments.collect': (p) => requireServices().handlers['payments.collect'](p),
+    'reports.overview': (p) => requireServices().handlers['reports.overview'](p),
+    'members.list': (p) => requireServices().handlers['members.list'](p),
+    'members.get': (p) => requireServices().handlers['members.get'](p),
+    'members.profile': (p) => requireServices().handlers['members.profile'](p),
+    'members.create': (p) => requireServices().handlers['members.create'](p),
+    'members.update': (p) => requireServices().handlers['members.update'](p),
+    'members.archive': (p) => requireServices().handlers['members.archive'](p),
+    'members.restore': (p) => requireServices().handlers['members.restore'](p),
+    'members.delete': (p) => requireServices().handlers['members.delete'](p),
+    'memberships.plans.list': (p) => requireServices().handlers['memberships.plans.list'](p),
+    'memberships.plans.create': (p) => requireServices().handlers['memberships.plans.create'](p),
+    'memberships.list': (p) => requireServices().handlers['memberships.list'](p),
+    'memberships.create': (p) => requireServices().handlers['memberships.create'](p),
+    'memberships.qr.reissue': (p) => requireServices().handlers['memberships.qr.reissue'](p),
+    'memberships.barcode.reissue': (p) => requireServices().handlers['memberships.barcode.reissue'](p),
+    'memberships.barcode.cancel': (p) => requireServices().handlers['memberships.barcode.cancel'](p),
+    'memberships.barcode.printed': (p) => requireServices().handlers['memberships.barcode.printed'](p),
+    'memberships.barcode.history': (p) => requireServices().handlers['memberships.barcode.history'](p),
+    'attendance.list': (p) => requireServices().handlers['attendance.list'](p),
+    'attendance.checkIn': (p) => requireServices().handlers['attendance.checkIn'](p),
+    'attendance.checkOut': (p) => requireServices().handlers['attendance.checkOut'](p),
+    'trainers.list': (p) => requireServices().handlers['trainers.list'](p),
+    'trainers.create': (p) => requireServices().handlers['trainers.create'](p),
+    'trainers.update': (p) => requireServices().handlers['trainers.update'](p),
+    'trainers.archive': (p) => requireServices().handlers['trainers.archive'](p),
+    'trainers.restore': (p) => requireServices().handlers['trainers.restore'](p),
+    'trainers.assignMember': (p) => requireServices().handlers['trainers.assignMember'](p),
+    'pt.packages.list': (p) => requireServices().handlers['pt.packages.list'](p),
+    'pt.sessions.list': (p) => requireServices().handlers['pt.sessions.list'](p),
+    'pt.packages.create': (p) => requireServices().handlers['pt.packages.create'](p),
+    'pt.sessions.schedule': (p) => requireServices().handlers['pt.sessions.schedule'](p),
+    'pt.sessions.complete': (p) => requireServices().handlers['pt.sessions.complete'](p),
+    'pt.sessions.cancel': (p) => requireServices().handlers['pt.sessions.cancel'](p),
+    'classes.list': (p) => requireServices().handlers['classes.list'](p),
+    'classes.schedules.list': (p) => requireServices().handlers['classes.schedules.list'](p),
+    'classes.create': (p) => requireServices().handlers['classes.create'](p),
+    'classes.schedule': (p) => requireServices().handlers['classes.schedule'](p),
+    'classes.bookings.list': (p) => requireServices().handlers['classes.bookings.list'](p),
+    'classes.book': (p) => requireServices().handlers['classes.book'](p),
+    'classes.attendance.mark': (p) => requireServices().handlers['classes.attendance.mark'](p),
   };
 }

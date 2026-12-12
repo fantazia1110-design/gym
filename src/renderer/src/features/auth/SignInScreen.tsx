@@ -9,7 +9,6 @@ import {
   LogIn,
   Printer,
   RotateCcw,
-  ShieldCheck,
   UserRound,
 } from 'lucide-react';
 import type { ErrorPayload } from '@shared/errors';
@@ -195,8 +194,8 @@ export function SignInScreen({
                     {initialsOf(locked.displayName)}
                   </span>
                   <div className="min-w-0 flex-1">
-                    <div className="truncate text-sm font-bold">{locked.displayName}</div>
-                    <div dir="ltr" className="truncate text-start font-mono text-xs text-[var(--gym-text-muted)]">{locked.username}</div>
+                    <div className="whitespace-normal break-words text-sm font-bold">{locked.displayName}</div>
+                    <div dir="ltr" className="whitespace-normal break-all text-start font-mono text-xs text-[var(--gym-text-muted)]">{locked.username}</div>
                   </div>
                   <LockKeyhole aria-hidden="true" className="size-4 shrink-0 text-[var(--gym-warning)]" />
                 </div>
@@ -374,12 +373,6 @@ export function SignInScreen({
           )}
         </Card>
 
-        <p className="no-print flex flex-wrap items-center justify-center gap-x-2 gap-y-1 text-center text-[11px] text-[var(--gym-text-muted)]">
-          <ShieldCheck aria-hidden="true" className="size-3.5 text-[var(--gym-success)]" />
-          <span>{t('setup.localStatusLine')}</span>
-          <span aria-hidden="true">·</span>
-          <bdi dir="ltr" className="font-mono">Schema v{info.setup.database.currentVersion}</bdi>
-        </p>
       </div>
     </div>
   );

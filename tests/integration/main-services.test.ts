@@ -79,7 +79,7 @@ describe('Main service container startup gates', () => {
     openServices.push(svc);
 
     expect(svc.preMigrationBackupId).toBeNull();
-    expect(svc.db.migrationStatus()).toMatchObject({ currentVersion: 3, latestVersion: 3, upToDate: true });
+    expect(svc.db.migrationStatus()).toMatchObject({ currentVersion: 5, latestVersion: 5, upToDate: true });
     const info = svc.handlers['app.getBootstrap']();
     expect(info.platform).toBe('win32');
     expect(info.setup).toMatchObject({ setupCompleted: false, hasOwner: false, pendingFirstBackup: false, nextStep: 1 });
@@ -87,6 +87,9 @@ describe('Main service container startup gates', () => {
     expect(info.catalogs.paymentMethods.length).toBeGreaterThan(0);
     expect(info.catalogs.themes).toHaveLength(9);
     expect(info.catalogs.currencies.length).toBeGreaterThan(1);
+    expect(() => svc.handlers['dashboard.summary']({
+      sessionToken: 'invalid-session-token-for-dashboard', fromDate: '2026-12-01', toDate: '2026-12-10',
+    })).toThrowError(expect.objectContaining({ code: 'UNAUTHENTICATED' }));
     // Essential catalog only — never fake members/plans/demo transactions.
     expect(svc.db.raw.prepare('SELECT count(*) n FROM users').get()).toMatchObject({ n: 0 });
     expect(svc.db.raw.prepare('SELECT count(*) n FROM members').get()).toMatchObject({ n: 0 });
@@ -104,7 +107,7 @@ describe('Main service container startup gates', () => {
     const svc = await createMainServices(paths, { appVersion: '1.0.0-test', migrationsDir: fullMigrations });
     openServices.push(svc);
     expect(svc.preMigrationBackupId).toBeTruthy();
-    expect(svc.db.migrationStatus()).toMatchObject({ currentVersion: 3, latestVersion: 3, upToDate: true });
+    expect(svc.db.migrationStatus()).toMatchObject({ currentVersion: 5, latestVersion: 5, upToDate: true });
 
     // IPC backups.list is session-gated even for pre-migration records; internal service inspects them.
     expect(() => svc.handlers['backups.list']({})).toThrowError(expect.objectContaining({ code: 'UNAUTHENTICATED' }));
@@ -187,7 +190,7 @@ describe('Main service container startup gates', () => {
     // User fixes the backup destination and presses Retry — no process restart required.
     activePaths = pathsFor(root);
     const info = await handlers['app.retryStartup']({});
-    expect(info.setup.database).toMatchObject({ currentVersion: 3, latestVersion: 3, upToDate: true });
+    expect(info.setup.database).toMatchObject({ currentVersion: 5, latestVersion: 5, upToDate: true });
     expect(services!.preMigrationBackupId).toBeTruthy();
     expect(() => handlers['backups.list']({})).toThrowError(expect.objectContaining({ code: 'UNAUTHENTICATED' }));
     expect(services!.backups.list().some((b) => b.id === services!.preMigrationBackupId && b.status === 'verified')).toBe(true);

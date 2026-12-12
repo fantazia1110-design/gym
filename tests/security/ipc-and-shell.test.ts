@@ -8,6 +8,7 @@ import { AppError } from '../../src/shared/errors';
 import {
   GYM_CMD_CHANNEL,
   IPC_PAYLOAD_MAX_CHARS,
+  isAllowedCommand,
   type BootstrapInfoDto,
 } from '../../src/shared/ipc/contracts';
 import { buildLocalCsp } from '../../src/shared/security/csp';
@@ -40,6 +41,9 @@ function stubHandlers(overrides: Partial<CommandHandlers> = {}): CommandHandlers
     'backups.list': () => [],
     'backups.create': () => { throw new AppError('UNAUTHENTICATED', 'Sign in is required.'); },
     'backups.verify': () => { throw new AppError('NOT_FOUND', 'Backup record was not found.'); },
+    'backups.policy.get': () => ({ dailyEnabled: true, dailyTime: '23:30', lastScheduledBackup: null }),
+    'backups.policy.update': () => ({ dailyEnabled: true, dailyTime: '23:30', lastScheduledBackup: null }),
+    'club.profile.update': ({ name, phone, logoRelativePath, defaultCurrencyCode, timeFormat, dateFormat, workingHours, holidays }) => ({ name, phone, logoRelativePath, defaultCurrencyCode, timeFormat, dateFormat, workingHours, holidays }),
     ...overrides,
   };
 }
@@ -52,10 +56,38 @@ describe('IPC allowlist, Zod validation, size guard & secret-safe errors', () =>
       expect(res.ok, command).toBe(false);
       if (!res.ok) expect(res.error.code).toBe('UNKNOWN_COMMAND');
     }
+    const diagnostic = await dispatchIpcCommand(h, { command: 'members.search\n<script>', payload: {} });
+    expect(diagnostic).toMatchObject({ ok: false, error: { code: 'UNKNOWN_COMMAND', message: 'IPC command "members.searchscript" is not in the application allowlist.' } });
     for (const bad of [null, [], 'app.getBootstrap', 42]) {
       const res = await dispatchIpcCommand(h, bad);
       expect(res.ok).toBe(false);
     }
+  });
+
+  it('keeps member profile available through the shared IPC allowlist', () => {
+    expect(isAllowedCommand('members.profile')).toBe(true);
+  });
+
+  it('includes backup policy read and update commands in the shared application allowlist', async () => {
+    const h = stubHandlers();
+    const sessionToken = 'tok-ipc-backup-policy-abcdefghijklmnopqrstuvwxyz';
+    const read = await dispatchIpcCommand(h, { command: 'backups.policy.get', payload: { sessionToken } });
+    expect(read).toMatchObject({ ok: true, data: { dailyEnabled: true, dailyTime: '23:30' } });
+    const update = await dispatchIpcCommand(h, {
+      command: 'backups.policy.update',
+      payload: { sessionToken, dailyEnabled: false, dailyTime: '22:15' },
+    });
+    expect(update).toMatchObject({ ok: true, data: { dailyEnabled: true, dailyTime: '23:30' } });
+    const profile = await dispatchIpcCommand(h, {
+      command: 'club.profile.update',
+      payload: {
+        sessionToken, name: 'نادي القوة', phone: '+201000000000', logoRelativePath: '', logoImageDataUrl: '',
+        defaultCurrencyCode: 'EGP', timeFormat: '12h', dateFormat: 'yyyy-MM-dd',
+        workingHours: Object.fromEntries(Array.from({ length: 7 }, (_, day) => [String(day), { closed: false, open: '08:00', close: '23:00' }])),
+        holidays: [],
+      },
+    });
+    expect(profile).toMatchObject({ ok: true, data: { name: 'نادي القوة', phone: '+201000000000', logoRelativePath: '', defaultCurrencyCode: 'EGP', timeFormat: '12h', dateFormat: 'yyyy-MM-dd', holidays: [] } });
   });
 
   it('validates per-command Zod payloads and enforces payload size cap', async () => {

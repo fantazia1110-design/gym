@@ -120,6 +120,24 @@ describe('P05 core — AuthService sessions, throttling, lock/unlock, one-time r
     expect(chain.checked).toBeGreaterThanOrEqual(5);
   });
 
+  it('allows passwordless preview sessions only when the isolated preview runtime explicitly enables them', async () => {
+    const h = await makeHarness();
+    expect(() => h.auth.previewLogin()).toThrowError(expectCode('FORBIDDEN'));
+    expect(() => h.svc.previewLogin()).toThrowError(expectCode('FORBIDDEN'));
+
+    const previewAuth = new AuthService(h.svc.runtime, {
+      allowPreviewLogin: true,
+      clientInfo: 'browser-preview',
+      now: () => new Date(h.nowMs()),
+    });
+    const session = previewAuth.previewLogin();
+    expect(session.actor.roleKey).toBe('owner');
+    expect(session.session.clientInfo).toBe('browser-preview');
+    expect(previewAuth.resolveSession(session.token).actor.userId).toBe(session.actor.userId);
+    expect(dumpSecurityTables(h.svc)).not.toContain(session.token);
+    expect(verifyAuditChain(h.svc.db.orm.select().from(auditLogs).orderBy(asc(auditLogs.seq)).all()).valid).toBe(true);
+  });
+
   it('throttles repeated failures with progressive delay and temporary lockout, then resets on valid sign-in', async () => {
     const h = await makeHarness();
     const policy = h.svc.runtime.rule('security.policy');

@@ -76,6 +76,10 @@ export const FONT_STACKS: Record<ThemeAppearance['fontFamily'], string> = {
 export function appearanceToCssVars(a: ThemeAppearance): Record<string, string> {
   return {
     '--gym-font-family': FONT_STACKS[a.fontFamily],
+    '--gym-font-arabic': FONT_STACKS.cairo,
+    '--gym-font-english': FONT_STACKS[a.fontFamily],
+    '--gym-font-numeric': FONT_STACKS.inter,
+    '--gym-body-line-height': '1.6',
     '--gym-font-size': `${a.fontSizePx}px`,
     '--gym-font-weight': String(a.fontWeight),
     '--gym-heading-weight': String(a.headingWeight),

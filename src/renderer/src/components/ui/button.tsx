@@ -22,9 +22,9 @@ const VARIANTS: Record<ButtonVariant, string> = {
 };
 
 const SIZES: Record<ButtonSize, string> = {
-  sm: 'min-h-8 px-3 text-xs gap-1.5',
-  md: 'min-h-[var(--gym-control-height)] px-4 text-sm gap-2',
-  lg: 'min-h-11 px-5 text-sm gap-2',
+  sm: 'min-h-8 px-3 text-[length:var(--gym-font-size)] gap-1.5',
+  md: 'min-h-[var(--gym-control-height)] px-4 text-[length:var(--gym-font-size)] gap-2',
+  lg: 'min-h-11 px-5 text-[length:var(--gym-font-size)] gap-2',
 };
 
 export function Spinner({ className }: { className?: string }) {
@@ -53,8 +53,9 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
       type={type}
       disabled={disabled || loading}
       aria-busy={loading || undefined}
+      data-variant={variant}
       className={cn(
-        'relative inline-flex cursor-pointer select-none items-center justify-center font-semibold whitespace-nowrap',
+        'gym-button relative inline-flex cursor-pointer select-none items-center justify-center font-bold whitespace-nowrap',
         'rounded-[calc(var(--gym-radius-button)-2px)] transition-[background-color,color,border-color,filter] duration-(--gym-duration-fast) ease-out',
         'disabled:cursor-not-allowed disabled:border-[var(--gym-border)] disabled:bg-[var(--gym-button-disabled-bg)] disabled:bg-none disabled:text-[var(--gym-button-disabled-text)] disabled:opacity-75 disabled:brightness-100',
         VARIANTS[variant],

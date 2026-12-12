@@ -93,18 +93,18 @@ function validPayload(backupDir?: string) {
 }
 
 describe('Phase 04 — First-Run Wizard, Owner bootstrap & first verified backup', () => {
-  it('starts unconfigured with migrated schema and rejects weak passwords / unpriced inactive currencies before writing any Owner', async () => {
+  it('starts unconfigured and rejects passwords shorter than 8 characters / unpriced inactive currencies before writing any Owner', async () => {
     handle = createTestDatabase({ seed: false });
     const { bootstrap } = makeServices(handle);
     const initial = bootstrap.getStatus();
     expect(initial).toMatchObject({
       setupCompleted: false, hasOwner: false, pendingFirstBackup: false, nextStep: 1,
-      database: { currentVersion: 3, latestVersion: 3, upToDate: true, integrityOk: true, foreignKeysOk: true },
+      database: { currentVersion: 5, latestVersion: 5, upToDate: true, integrityOk: true, foreignKeysOk: true },
     });
 
     await expect(
-      bootstrap.completeFirstRun({ ...validPayload(), owner: { ...validPayload().owner, password: 'Password123!' } }),
-    ).rejects.toThrowError(/common word|Password/);
+      bootstrap.completeFirstRun({ ...validPayload(), owner: { ...validPayload().owner, password: 'short' } }),
+    ).rejects.toThrowError(/>=8 characters/);
     expect(handle.db.orm.select().from(users).all()).toHaveLength(0);
     expect(handle.db.orm.select().from(cashboxes).all()).toHaveLength(0);
 
@@ -122,7 +122,7 @@ describe('Phase 04 — First-Run Wizard, Owner bootstrap & first verified backup
     const { bootstrap, backups, runtime } = makeServices(handle);
     const result = await bootstrap.completeFirstRun(validPayload());
 
-    expect(result.preflight).toMatchObject({ currentVersion: 3, latestVersion: 3, appliedCount: 3, upToDate: true });
+    expect(result.preflight).toMatchObject({ currentVersion: 5, latestVersion: 5, appliedCount: 5, upToDate: true });
     expect(result.recoveryKeyAlreadyIssued).toBe(false);
     expect(result.recoveryKey).toMatch(/^[0-9A-HJKMNP-TV-Z]{5}(?:-[0-9A-HJKMNP-TV-Z]{5}){3}-[0-9A-HJKMNP-TV-Z]{6}$/);
 

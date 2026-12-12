@@ -55,7 +55,7 @@ export function StepDatabase({ form, patch, errors, defaultBackupDir, preflight,
                 <bdi dir="ltr" className="font-mono">foreign_key_check: {preflight.integrity.foreignKeysOk ? 'OK' : 'FAILED'}</bdi>
               </Badge>
             </div>
-            <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-[var(--gym-text-muted)]">
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[0.8125rem] text-[var(--gym-text-muted)]">
               {allOk ? (
                 <span className="inline-flex items-center gap-1.5 font-medium text-[var(--gym-success)]">
                   <CheckCircle2 aria-hidden="true" className="size-3.5" />
@@ -86,7 +86,7 @@ export function StepDatabase({ form, patch, errors, defaultBackupDir, preflight,
           <p className="text-[var(--gym-text-muted)]">
             {customDir ? t('setup.backupFile') : t('setup.defaultBackupUsed')}
           </p>
-          <bdi dir="ltr" className="block font-mono text-[11px] break-all text-[var(--gym-text)]">
+          <bdi dir="ltr" className="block font-mono text-[0.8125rem] break-all text-[var(--gym-text)]">
             {customDir || defaultBackupDir}
           </bdi>
         </div>

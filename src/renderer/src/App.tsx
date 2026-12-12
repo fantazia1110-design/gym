@@ -16,6 +16,8 @@ type LoadState =
   | { phase: 'error'; error: ErrorPayload }
   | { phase: 'ready'; info: BootstrapInfoDto };
 
+const PREVIEW_AUTO_LOGIN = import.meta.env.DEV && import.meta.env.VITE_BROWSER_PREVIEW === 'true';
+
 function AppInner() {
   const { t, setLocale } = useI18n();
   const { setThemeKey, setDensity } = useTheme();
@@ -23,6 +25,8 @@ function AppInner() {
   const [completed, setCompleted] = useState<FirstRunResultDto | null>(null);
   // Bearer token lives only in renderer memory (never localStorage/URL/logs); reload requires sign-in.
   const [auth, setAuth] = useState<AuthResultDto | null>(null);
+  const [previewLoginFailed, setPreviewLoginFailed] = useState(false);
+  const previewLoginRequested = useRef(false);
   const appliedPersistedDefaults = useRef(false);
 
   // Apply persisted locale/theme/density once on initial bootstrap (including resume); never clobber
@@ -55,13 +59,38 @@ function AppInner() {
     void load();
   }, [load]);
 
+  useEffect(() => {
+    if (
+      !PREVIEW_AUTO_LOGIN || state.phase !== 'ready' || !state.info.setup.setupCompleted || auth ||
+      previewLoginFailed || previewLoginRequested.current
+    ) return;
+    previewLoginRequested.current = true;
+    void fetch('/__preview/session', {
+      method: 'POST',
+      headers: { 'x-gym-preview': '1' },
+      cache: 'no-store',
+    })
+      .then(async (response) => {
+        if (!response.ok) throw new Error('Preview session unavailable.');
+        const result = await response.json() as AuthResultDto;
+        if (!result || typeof result.token !== 'string' || !result.user) throw new Error('Invalid preview session.');
+        setAuth(result);
+      })
+      .catch(() => {
+        previewLoginRequested.current = false;
+        setPreviewLoginFailed(true);
+      });
+  }, [auth, previewLoginFailed, state]);
+
   const viewKey =
     state.phase !== 'ready'
       ? state.phase
       : !state.info.setup.setupCompleted
         ? 'setup'
-        : !auth
-          ? 'sign-in'
+        : PREVIEW_AUTO_LOGIN && !auth && !previewLoginFailed
+          ? 'loading'
+          : !auth
+            ? 'sign-in'
           : auth.session.locked
             ? 'locked'
             : 'workspace';
@@ -71,7 +100,7 @@ function AppInner() {
     resetAppScroll();
   }, [viewKey]);
 
-  if (state.phase === 'loading') {
+  if (state.phase === 'loading' || viewKey === 'loading') {
     return (
       <div className="app-canvas flex min-h-full items-center justify-center p-6">
         <div className="flex flex-col items-center gap-4 text-center animate-fade-in">
@@ -100,7 +129,7 @@ function AppInner() {
             {noBridge ? (
               <div className="space-y-2.5">
                 <p>{t('setup.noBridge')}</p>
-                <code dir="ltr" className="inline-block rounded-md border border-[var(--gym-border)] bg-[var(--gym-surface)] px-2.5 py-1 font-mono text-[11px] font-bold">
+                <code dir="ltr" className="inline-block rounded-md border border-[var(--gym-border)] bg-[var(--gym-surface)] px-2.5 py-1 font-mono text-[0.8125rem] font-bold">
                   DESKTOP_BRIDGE_UNAVAILABLE
                 </code>
               </div>
@@ -169,8 +198,25 @@ function AppInner() {
     <WorkspaceHome
       info={info}
       auth={auth}
-      onLocked={() => setAuth({ ...auth, session: { ...auth.session, locked: true } })}
+      showSessionControls={!PREVIEW_AUTO_LOGIN}
+      onProfileUpdated={async () => {
+        const refreshedInfo = await callIpc('app.getBootstrap', {});
+        setState((current) => current.phase === 'ready' ? { ...current, info: refreshedInfo } : current);
+      }}
+      onLocked={() => {
+        if (PREVIEW_AUTO_LOGIN) {
+          previewLoginRequested.current = false;
+          setPreviewLoginFailed(false);
+          setAuth(null);
+        } else {
+          setAuth({ ...auth, session: { ...auth.session, locked: true } });
+        }
+      }}
       onLoggedOut={() => {
+        if (PREVIEW_AUTO_LOGIN) {
+          previewLoginRequested.current = false;
+          setPreviewLoginFailed(false);
+        }
         setAuth(null);
         setCompleted(null);
         void load();

@@ -1,34 +1,366 @@
 import {
+  Children,
   forwardRef,
+  isValidElement,
+  useCallback,
+  useEffect,
   useId,
+  useImperativeHandle,
+  useMemo,
+  useRef,
+  useState,
+  type ChangeEventHandler,
   type InputHTMLAttributes,
+  type KeyboardEvent,
   type ReactNode,
-  type SelectHTMLAttributes,
   type TextareaHTMLAttributes,
 } from 'react';
-import { ChevronDown, CircleAlert } from 'lucide-react';
+import { createPortal } from 'react-dom';
+import { Check, ChevronDown, CircleAlert } from 'lucide-react';
 import { cn } from '@renderer/lib/cn';
+import { DateTimeInput } from './DateTimeInput';
 
-export const TextInput = forwardRef<HTMLInputElement, InputHTMLAttributes<HTMLInputElement>>(function TextInput(
-  { className, ...rest },
+export const TextInput = forwardRef<HTMLInputElement, InputHTMLAttributes<HTMLInputElement> & { timeFormat?: '12h' | '24h' }>(function TextInput(
+  { className, type, timeFormat, ...rest },
   ref,
 ) {
-  return <input ref={ref} className={cn('control-base', className)} {...rest} />;
+  if (type === 'date' || type === 'time' || type === 'datetime-local') {
+    return <DateTimeInput ref={ref} type={type as 'date' | 'time' | 'datetime-local'} timeFormat={timeFormat} className={className} {...rest} />;
+  }
+  return <input ref={ref} type={type} className={cn('control-base', className)} {...rest} />;
 });
 
-export const SelectInput = forwardRef<HTMLSelectElement, SelectHTMLAttributes<HTMLSelectElement>>(function SelectInput(
-  { className, children, ...rest },
-  ref,
+interface DropdownOption {
+  value: string;
+  label: ReactNode;
+  searchText: string;
+  disabled: boolean;
+  group?: string;
+}
+
+interface SelectInputProps {
+  id?: string;
+  name?: string;
+  form?: string;
+  value?: string | number;
+  defaultValue?: string | number;
+  disabled?: boolean;
+  required?: boolean;
+  className?: string;
+  children?: ReactNode;
+  title?: string;
+  dir?: 'ltr' | 'rtl' | 'auto';
+  tabIndex?: number;
+  autoFocus?: boolean;
+  onChange?: ChangeEventHandler<HTMLSelectElement>;
+  onBlur?: React.FocusEventHandler<HTMLButtonElement>;
+  onFocus?: React.FocusEventHandler<HTMLButtonElement>;
+  onKeyDown?: React.KeyboardEventHandler<HTMLButtonElement>;
+  'aria-label'?: string;
+  'aria-labelledby'?: string;
+  'aria-describedby'?: string;
+  'aria-invalid'?: boolean | 'true' | 'false';
+  'aria-required'?: boolean | 'true' | 'false';
+}
+
+interface OptionElementProps {
+  value?: string | number;
+  label?: string;
+  disabled?: boolean;
+  children?: ReactNode;
+}
+
+function plainText(node: ReactNode): string {
+  return Children.toArray(node)
+    .map((child) => typeof child === 'string' || typeof child === 'number' ? String(child) : '')
+    .join('')
+    .trim();
+}
+
+function readOptions(children: ReactNode): DropdownOption[] {
+  const out: DropdownOption[] = [];
+  const append = (nodes: ReactNode, group?: string) => {
+    Children.forEach(nodes, (child) => {
+      if (!isValidElement<OptionElementProps>(child)) return;
+      if (child.type === 'optgroup') {
+        const label = String(child.props['label'] ?? '');
+        append(child.props.children, label || group);
+        return;
+      }
+      if (child.type !== 'option') return;
+      const label = child.props.label ?? plainText(child.props.children);
+      const value = String(child.props.value ?? label);
+      out.push({ value, label: child.props.children ?? label, searchText: label, disabled: Boolean(child.props.disabled), ...(group ? { group } : {}) });
+    });
+  };
+  append(children);
+  return out;
+}
+
+type PopupPosition = { top: number; left: number; width: number; maxHeight: number; placement: 'below' | 'above' };
+
+function popupPosition(anchor: HTMLElement, optionCount: number, direction?: 'ltr' | 'rtl' | 'auto'): PopupPosition {
+  const rect = anchor.getBoundingClientRect();
+  const resolvedDirection = direction === 'auto' || !direction
+    ? (window.getComputedStyle(anchor).direction || document.documentElement.dir || (document.documentElement.lang.startsWith('ar') ? 'rtl' : 'ltr'))
+    : direction;
+  const margin = 10;
+  const gap = 6;
+  const availableBelow = Math.max(0, window.innerHeight - rect.bottom - margin - gap);
+  const availableAbove = Math.max(0, rect.top - margin - gap);
+  const preferredHeight = Math.min(320, Math.max(48, optionCount * 40 + 12));
+  const placement: PopupPosition['placement'] =
+    availableBelow >= Math.min(preferredHeight, 180) || availableBelow >= availableAbove ? 'below' : 'above';
+  const maxHeight = Math.max(56, Math.min(320, placement === 'below' ? availableBelow : availableAbove));
+  const width = Math.min(rect.width, window.innerWidth - margin * 2);
+  const alignedLeft = resolvedDirection === 'rtl' ? rect.right - width : rect.left;
+  const left = Math.max(margin, Math.min(alignedLeft, window.innerWidth - width - margin));
+  const top = placement === 'below'
+    ? Math.min(window.innerHeight - margin - Math.min(preferredHeight, maxHeight), rect.bottom + gap)
+    : Math.max(margin, rect.top - Math.min(preferredHeight, maxHeight) - gap);
+  return { top, left, width, maxHeight, placement };
+}
+
+export const SelectInput = forwardRef<HTMLSelectElement, SelectInputProps>(function SelectInput(
+  {
+    id,
+    name,
+    form,
+    value,
+    defaultValue,
+    disabled = false,
+    required,
+    className,
+    children,
+    title,
+    dir,
+    tabIndex,
+    autoFocus,
+    onChange,
+    onBlur,
+    onFocus,
+    onKeyDown,
+    'aria-label': ariaLabel,
+    'aria-labelledby': ariaLabelledBy,
+    'aria-describedby': ariaDescribedBy,
+    'aria-invalid': ariaInvalid,
+    'aria-required': ariaRequired,
+  },
+  forwardedRef,
 ) {
+  const generatedId = useId();
+  const selectId = id ?? `gym-select-${generatedId}`;
+  const listboxId = `${selectId}-listbox`;
+  const optionIdPrefix = `${selectId}-option`;
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const nativeSelectRef = useRef<HTMLSelectElement>(null);
+  const popupRef = useRef<HTMLDivElement>(null);
+  const options = useMemo(() => readOptions(children), [children]);
+  const initialValue = String(defaultValue ?? options[0]?.value ?? '');
+  const [uncontrolledValue, setUncontrolledValue] = useState(initialValue);
+  const selectedValue = value === undefined ? uncontrolledValue : String(value);
+  const selectedIndex = Math.max(0, options.findIndex((option) => option.value === selectedValue));
+  const selectedOption = options.find((option) => option.value === selectedValue) ?? options[selectedIndex];
+  const [open, setOpen] = useState(false);
+  const [activeIndex, setActiveIndex] = useState(selectedIndex);
+  const [position, setPosition] = useState<PopupPosition | null>(null);
+
+  useImperativeHandle(forwardedRef, () => nativeSelectRef.current as HTMLSelectElement, []);
+
+  const refreshPosition = useCallback(() => {
+    if (triggerRef.current) setPosition(popupPosition(triggerRef.current, options.length, dir));
+  }, [dir, options.length]);
+
+  const openMenu = () => {
+    if (disabled) return;
+    setActiveIndex(selectedIndex);
+    refreshPosition();
+    setOpen(true);
+  };
+
+  const closeMenu = useCallback((restoreFocus = false) => {
+    setOpen(false);
+    if (restoreFocus) requestAnimationFrame(() => triggerRef.current?.focus());
+  }, []);
+
+  useEffect(() => {
+    if (!open) return;
+    refreshPosition();
+    const onOutsidePointer = (event: PointerEvent) => {
+      const target = event.target as Node | null;
+      if (target && (triggerRef.current?.contains(target) || popupRef.current?.contains(target))) return;
+      closeMenu();
+    };
+    document.addEventListener('pointerdown', onOutsidePointer);
+    document.addEventListener('scroll', refreshPosition, true);
+    window.addEventListener('resize', refreshPosition);
+    return () => {
+      document.removeEventListener('pointerdown', onOutsidePointer);
+      document.removeEventListener('scroll', refreshPosition, true);
+      window.removeEventListener('resize', refreshPosition);
+    };
+  }, [open, closeMenu, refreshPosition]);
+
+  useEffect(() => {
+    if (autoFocus) triggerRef.current?.focus();
+  }, [autoFocus]);
+
+  const chooseOption = (option: DropdownOption) => {
+    if (option.disabled || disabled) return;
+    if (value === undefined) setUncontrolledValue(option.value);
+    const nativeSelect = nativeSelectRef.current;
+    if (nativeSelect) {
+      const nativeValueSetter = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value')?.set;
+      if (nativeValueSetter) nativeValueSetter.call(nativeSelect, option.value);
+      else nativeSelect.value = option.value;
+      nativeSelect.dispatchEvent(new Event('change', { bubbles: true }));
+    }
+    closeMenu(true);
+  };
+
+  const onTriggerBlur = (event: React.FocusEvent<HTMLButtonElement>) => {
+    onBlur?.(event);
+    closeMenu();
+  };
+
+  const onTriggerKeyDown = (event: KeyboardEvent<HTMLButtonElement>) => {
+    onKeyDown?.(event);
+    if (event.defaultPrevented) return;
+    const enabled = options.map((option, index) => option.disabled ? -1 : index).filter((index) => index >= 0);
+    if (event.key === 'Escape' && open) {
+      event.preventDefault();
+      closeMenu(true);
+      return;
+    }
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      event.preventDefault();
+      if (!open) {
+        openMenu();
+        return;
+      }
+      const direction = event.key === 'ArrowDown' ? 1 : -1;
+      const currentPosition = enabled.indexOf(activeIndex);
+      const nextPosition = (currentPosition + direction + enabled.length) % enabled.length;
+      setActiveIndex(enabled[nextPosition] ?? selectedIndex);
+      return;
+    }
+    if (event.key === 'Home' || event.key === 'End') {
+      event.preventDefault();
+      if (!open) openMenu();
+      setActiveIndex(event.key === 'Home' ? (enabled[0] ?? 0) : (enabled.at(-1) ?? 0));
+      return;
+    }
+    if (event.key === 'Enter' || event.key === ' ') {
+      event.preventDefault();
+      if (open) {
+        const option = options[activeIndex];
+        if (option) chooseOption(option);
+      } else {
+        openMenu();
+      }
+    }
+  };
+
+  const popupDirection = open && position && typeof window !== 'undefined'
+    ? (dir === 'ltr' || dir === 'rtl'
+      ? dir
+      : (window.getComputedStyle(triggerRef.current!).direction || document.documentElement.dir || (document.documentElement.lang.startsWith('ar') ? 'rtl' : 'ltr')) as 'ltr' | 'rtl')
+    : undefined;
+  let previousGroup: string | undefined;
+  const popup = open && position && typeof document !== 'undefined'
+    ? createPortal(
+        <div
+          ref={popupRef}
+          id={listboxId}
+          role="listbox"
+          aria-label={ariaLabel}
+          aria-labelledby={ariaLabelledBy}
+          dir={popupDirection}
+          className="gym-select-popup"
+          data-placement={position.placement}
+          style={{ top: position.top, left: position.left, width: position.width, maxHeight: position.maxHeight }}
+        >
+          {options.map((option, index) => {
+            const showGroup = option.group && option.group !== previousGroup;
+            previousGroup = option.group;
+            return (
+              <div key={`${option.value}-${index}`}>
+                {showGroup ? <div className="gym-select-group-label">{option.group}</div> : null}
+                <div
+                  id={`${optionIdPrefix}-${index}`}
+                  role="option"
+                  aria-selected={option.value === selectedValue}
+                  aria-disabled={option.disabled || undefined}
+                  data-active={index === activeIndex || undefined}
+                  className={cn('gym-select-option', option.value === selectedValue && 'is-selected', option.disabled && 'is-disabled')}
+                  onPointerMove={() => { if (!option.disabled) setActiveIndex(index); }}
+                  onMouseDown={(event) => event.preventDefault()}
+                  onClick={() => chooseOption(option)}
+                >
+                  <span className="min-w-0 flex-1 whitespace-normal break-words">{option.label}</span>
+                  {option.value === selectedValue ? <Check aria-hidden="true" className="size-4 shrink-0" /> : null}
+                </div>
+              </div>
+            );
+          })}
+        </div>,
+        document.body,
+      )
+    : null;
+
   return (
     <span className={cn('relative block w-full', className)}>
-      <select ref={ref} className="control-base cursor-pointer pe-9" {...rest}>
+      <button
+        ref={triggerRef}
+        id={selectId}
+        type="button"
+        role="combobox"
+        aria-label={ariaLabel}
+        aria-labelledby={ariaLabelledBy}
+        aria-describedby={ariaDescribedBy}
+        aria-invalid={ariaInvalid}
+        aria-required={ariaRequired ?? required ?? undefined}
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        aria-controls={open ? listboxId : undefined}
+        aria-activedescendant={open ? `${optionIdPrefix}-${activeIndex}` : undefined}
+        aria-valuetext={plainText(selectedOption?.label ?? selectedValue)}
+        disabled={disabled}
+        title={title}
+        dir={dir}
+        tabIndex={tabIndex}
+        autoFocus={autoFocus}
+        onBlur={onTriggerBlur}
+        onFocus={onFocus}
+        onKeyDown={onTriggerKeyDown}
+        onClick={() => open ? closeMenu() : openMenu()}
+        className={cn(
+          'gym-select-trigger control-base flex cursor-pointer items-center justify-between gap-3 text-start hover:border-[rgb(var(--gym-primary-rgb)/0.55)] hover:bg-[var(--gym-elevated)] focus-visible:border-[var(--gym-primary)] disabled:cursor-not-allowed disabled:opacity-70',
+          open && 'is-open border-[var(--gym-primary)] shadow-[0_0_0_3px_rgb(var(--gym-primary-rgb)/0.12)]',
+          ariaInvalid && 'border-[var(--gym-danger-solid)]',
+        )}
+      >
+        <span className="min-w-0 flex-1 whitespace-normal break-words leading-snug">{selectedOption?.label ?? selectedValue}</span>
+        <span className={cn('gym-select-caret', open && 'is-open')} aria-hidden="true">
+          <ChevronDown className="size-4" />
+        </span>
+      </button>
+      <select
+        ref={nativeSelectRef}
+        aria-hidden="true"
+        tabIndex={-1}
+        className="gym-select-native"
+        style={{ display: 'none' }}
+        name={name}
+        form={form}
+        required={required}
+        disabled={disabled}
+        value={selectedValue}
+        onChange={onChange ?? (() => undefined)}
+      >
         {children}
       </select>
-      <ChevronDown
-        aria-hidden="true"
-        className="pointer-events-none absolute end-3 top-1/2 size-4 -translate-y-1/2 text-[var(--gym-text-muted)]"
-      />
+      {popup}
     </span>
   );
 });
@@ -111,7 +443,7 @@ export function Field({
         ) : (
           <div className={labelClass}>{label}</div>
         )}
-        {labelAside ?? (optionalBadge ? <span className="text-[11px] font-medium text-[var(--gym-text-muted)]">{optionalBadge}</span> : null)}
+        {labelAside ?? (optionalBadge ? <span className="text-[0.8125rem] font-medium text-[var(--gym-text-muted)]">{optionalBadge}</span> : null)}
       </div>
       {children}
       {error ? (

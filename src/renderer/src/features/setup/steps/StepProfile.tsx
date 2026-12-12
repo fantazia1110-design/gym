@@ -257,7 +257,7 @@ export function StepProfile({ form, patch, errors, info }: Props) {
                 <div className="flex min-w-0 items-center gap-2">
                   <span className="text-[0.82rem] font-semibold">{dayName}</span>
                   {isStart ? (
-                    <span className="rounded-md bg-[var(--gym-primary-soft)] px-1.5 py-px text-[10px] font-semibold whitespace-nowrap text-[var(--gym-primary-text)]">
+                    <span className="rounded-md bg-[var(--gym-primary-soft)] px-1.5 py-px text-[0.75rem] font-semibold whitespace-nowrap text-[var(--gym-primary-text)]">
                       {t('setup.weekStart')}
                     </span>
                   ) : null}
@@ -269,7 +269,7 @@ export function StepProfile({ form, patch, errors, info }: Props) {
                   onChange={(e) => patch({ workingHours: { ...form.workingHours, [d]: { ...day, closed: e.target.checked } } })}
                 />
                 <div className="col-span-2 flex flex-wrap items-center gap-2 sm:col-span-1 sm:flex-nowrap sm:justify-end">
-                  <span className="text-[11px] text-[var(--gym-text-muted)]">{t('setup.opensAt')}</span>
+                  <span className="text-[0.8125rem] text-[var(--gym-text-muted)]">{t('setup.opensAt')}</span>
                   <TextInput
                     type="time"
                     dir="ltr"
@@ -279,7 +279,7 @@ export function StepProfile({ form, patch, errors, info }: Props) {
                     value={day.open}
                     onChange={(e) => patch({ workingHours: { ...form.workingHours, [d]: { ...day, open: e.target.value } } })}
                   />
-                  <span className="text-[11px] text-[var(--gym-text-muted)]">{t('setup.closesAt')}</span>
+                  <span className="text-[0.8125rem] text-[var(--gym-text-muted)]">{t('setup.closesAt')}</span>
                   <TextInput
                     type="time"
                     dir="ltr"

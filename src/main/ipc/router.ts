@@ -57,9 +57,13 @@ export async function dispatchIpcCommand(handlers: CommandHandlers, envelope: un
   }
   const { command, payload } = envelope as { command?: unknown; payload?: unknown };
   if (typeof command !== 'string' || !isAllowedCommand(command)) {
+    // Include only a short, character-filtered command label so a stale/mismatched renderer can be diagnosed safely.
+    const reportedCommand = typeof command === 'string'
+      ? command.replace(/[^a-zA-Z0-9_.:-]/g, '').slice(0, 80) || '(invalid)'
+      : '(missing)';
     return fail({
       code: 'UNKNOWN_COMMAND',
-      message: 'This IPC command is not in the application allowlist.',
+      message: `IPC command "${reportedCommand}" is not in the application allowlist.`,
       messageKey: 'errors.unknownCommand',
     });
   }
