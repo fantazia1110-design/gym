@@ -181,6 +181,7 @@ describe('Modern design system primitives & shell integrity', () => {
   });
 
   it('shows a focused dashboard and switches among real workspace sections from the sidebar', async () => {
+    window.localStorage.removeItem('gym.ui-mouse-effects.v1');
     const user = userEvent.setup();
     const memberRecords: MemberDto[] = [];
     const plans: MembershipPlanDto[] = [];
@@ -600,6 +601,14 @@ describe('Modern design system primitives & shell integrity', () => {
 
     await user.click(within(settingsNav).getByRole('button', { name: 'التصميم والخطوط' }));
     expect(screen.getByText('المظهر والثيم')).toBeInTheDocument();
+    const mouseEffectsToggle = screen.getByRole('checkbox', { name: /تأثيرات الماوس/ });
+    expect(mouseEffectsToggle).toBeChecked();
+    await user.click(mouseEffectsToggle);
+    expect(mouseEffectsToggle).not.toBeChecked();
+    expect(window.localStorage.getItem('gym.ui-mouse-effects.v1')).toBe('false');
+    await user.click(mouseEffectsToggle);
+    expect(mouseEffectsToggle).toBeChecked();
+    expect(window.localStorage.getItem('gym.ui-mouse-effects.v1')).toBe('true');
     expect(screen.getByText('الخطوط وتنسيق القراءة والجداول')).toBeInTheDocument();
     expect(screen.getByText('معاينة الخطوط')).toBeInTheDocument();
     expect(screen.getByLabelText('خط النص العربي')).toBeInTheDocument();

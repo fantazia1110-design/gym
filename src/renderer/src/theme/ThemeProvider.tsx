@@ -31,7 +31,17 @@ const DEFAULT_TYPOGRAPHY: TypographySettings = {
   tableAlign: 'center',
 };
 const TYPOGRAPHY_STORAGE_KEY = 'gym.ui-typography.v2';
+const MOUSE_EFFECTS_STORAGE_KEY = 'gym.ui-mouse-effects.v1';
 type TypographyKey = keyof TypographySettings;
+
+function readMouseEffectsEnabled(): boolean {
+  try {
+    const stored = localStorage.getItem(MOUSE_EFFECTS_STORAGE_KEY);
+    return stored === null || stored !== 'false';
+  } catch {
+    return true;
+  }
+}
 
 function readTypography(): TypographySettings {
   try {
@@ -68,6 +78,8 @@ interface ThemeContextValue {
   themeKey: string;
   density: DensityKey;
   typography: TypographySettings;
+  mouseEffectsEnabled: boolean;
+  setMouseEffectsEnabled: (enabled: boolean) => void;
   setThemeKey: (key: string) => void;
   setDensity: (density: DensityKey) => void;
   setTypography: <K extends TypographyKey>(key: K, value: TypographySettings[K]) => void;
@@ -108,6 +120,7 @@ export function ThemeProvider({
   const [themeKey, setThemeKeyState] = useState(initialThemeKey ?? getDefaultTheme('dark').key);
   const [density, setDensity] = useState<DensityKey>(initialDensity);
   const [typography, setTypographyState] = useState<TypographySettings>(readTypography);
+  const [mouseEffectsEnabled, setMouseEffectsEnabled] = useState(readMouseEffectsEnabled);
   const [reduced, setReduced] = useState(systemPrefersReducedMotion);
 
   useEffect(() => {
@@ -147,12 +160,16 @@ export function ThemeProvider({
     try { localStorage.setItem(TYPOGRAPHY_STORAGE_KEY, JSON.stringify(typography)); } catch { /* Private browsing can disable storage; live settings still work. */ }
   }, [typography]);
 
+  useEffect(() => {
+    try { localStorage.setItem(MOUSE_EFFECTS_STORAGE_KEY, String(mouseEffectsEnabled)); } catch { /* Keep the preference for this session when storage is unavailable. */ }
+  }, [mouseEffectsEnabled]);
+
   const setThemeKey = useCallback((key: string) => setThemeKeyState(key), []);
   const setTypography = useCallback(<K extends TypographyKey>(key: K, value: TypographySettings[K]) => {
     setTypographyState((current) => ({ ...current, [key]: value }));
   }, []);
   const resetTypography = useCallback(() => setTypographyState(DEFAULT_TYPOGRAPHY), []);
-  const value = useMemo(() => ({ theme, themeKey: theme.key, density, typography, setThemeKey, setDensity, setTypography, resetTypography }), [theme, density, typography, setThemeKey, setTypography, resetTypography]);
+  const value = useMemo(() => ({ theme, themeKey: theme.key, density, typography, mouseEffectsEnabled, setMouseEffectsEnabled, setThemeKey, setDensity, setTypography, resetTypography }), [theme, density, typography, mouseEffectsEnabled, setMouseEffectsEnabled, setThemeKey, setTypography, resetTypography]);
   return <ThemeContext.Provider value={value}>{children}</ThemeContext.Provider>;
 }
 

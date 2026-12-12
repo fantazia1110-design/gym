@@ -214,7 +214,7 @@ export function WorkspaceHome({
   onProfileUpdated?: () => Promise<void>;
 }) {
   const { t, locale } = useI18n();
-  const { themeKey, density, setThemeKey, setDensity, typography, setTypography, resetTypography } = useTheme();
+  const { themeKey, density, setThemeKey, setDensity, typography, setTypography, resetTypography, mouseEffectsEnabled, setMouseEffectsEnabled } = useTheme();
   const [records, setRecords] = useState<BackupRecordDto[]>([]);
   const [loadingList, setLoadingList] = useState(true);
   const [backupPolicySettings, setBackupPolicySettings] = useState<BackupPolicySettingsDto | null>(null);
@@ -2050,6 +2050,13 @@ export function WorkspaceHome({
                           <option value="spacious">{t('setup.density.spacious')}</option>
                         </SelectInput>
                       </Field>
+                      <Checkbox
+                        framed
+                        checked={mouseEffectsEnabled}
+                        label={t('home.mouseEffects')}
+                        description={t('home.mouseEffectsHint')}
+                        onChange={(event) => setMouseEffectsEnabled(event.currentTarget.checked)}
+                      />
                     </Card>
                   </> : null}
 

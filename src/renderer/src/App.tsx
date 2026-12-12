@@ -25,7 +25,7 @@ const POINTER_FOLLOW_SELECTOR = [
 
 function AppInner() {
   const { t, setLocale } = useI18n();
-  const { setThemeKey, setDensity } = useTheme();
+  const { setThemeKey, setDensity, mouseEffectsEnabled } = useTheme();
   const [state, setState] = useState<LoadState>({ phase: 'loading' });
   const [completed, setCompleted] = useState<FirstRunResultDto | null>(null);
   // Bearer token lives only in renderer memory (never localStorage/URL/logs); reload requires sign-in.
@@ -35,6 +35,7 @@ function AppInner() {
   const appliedPersistedDefaults = useRef(false);
 
   useEffect(() => {
+    if (!mouseEffectsEnabled) return;
     const finePointer = window.matchMedia('(hover: hover) and (pointer: fine)');
     if (!finePointer.matches) return;
 
@@ -98,7 +99,7 @@ function AppInner() {
       window.removeEventListener('blur', handleBlur);
       clearPointer();
     };
-  }, []);
+  }, [mouseEffectsEnabled]);
 
   // Apply persisted locale/theme/density once on initial bootstrap (including resume); never clobber
   // live Step 5 preview choices when bootstrap refreshes after setup completes.
