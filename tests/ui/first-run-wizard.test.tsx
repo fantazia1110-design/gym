@@ -69,7 +69,7 @@ function makeInfo(overrides: Partial<BootstrapInfoDto['setup']> = {}): Bootstrap
   };
 }
 
-function installBridge(options: { failBackup?: boolean; onComplete?: (payload: unknown) => void } = {}) {
+function installBridge(options: { failBackup?: boolean; onComplete?: (payload: unknown) => void; backupDirectory?: string | null } = {}) {
   const invoke = vi.fn(async (command: string, payload: unknown) => {
     if (command === 'setup.validateStep') {
       const { step, data } = payload as { step: 1 | 2 | 3 | 4 | 5; data: unknown };
@@ -80,6 +80,7 @@ function installBridge(options: { failBackup?: boolean; onComplete?: (payload: u
       }
       return ok({ valid: true, fields: [], normalized: parsed.data });
     }
+    if (command === 'setup.chooseBackupDirectory') return ok(options.backupDirectory ?? 'D:\\GymBackups');
     if (command === 'setup.preflight') return ok(PREFLIGHT);
     if (command === 'setup.complete') {
       options.onComplete?.(payload);
@@ -152,10 +153,15 @@ async function advanceThroughSteps(user: ReturnType<typeof userEvent.setup>) {
   await user.click(screen.getByRole('button', { name: 'التالي' }));
 
   // Step 4: preflight shown; local-only confirmation required.
-  expect(await screen.findByRole('heading', { name: 'قاعدة البيانات والنسخة الأولى', level: 2 })).toBeInTheDocument();
+  expect(await screen.findByRole('heading', { name: 'حماية البيانات والنسخة الأولى', level: 2 })).toBeInTheDocument();
+  expect(await screen.findByText('قاعدة البيانات سليمة وجاهزة.')).toBeInTheDocument();
+  await user.click(screen.getByText('عرض التفاصيل الفنية'));
   expect(await screen.findByText('Schema v7 / v7')).toBeInTheDocument();
+  await user.click(screen.getByText('تغيير مجلد النسخ الاحتياطية'));
+  await user.click(screen.getByRole('button', { name: 'استعراض المجلدات' }));
+  expect(screen.getByLabelText('مجلد النسخ الاحتياطية')).toHaveValue('D:\\GymBackups');
   await user.click(screen.getByRole('button', { name: 'التالي' }));
-  expect(screen.getByRole('heading', { name: 'قاعدة البيانات والنسخة الأولى', level: 2 })).toBeInTheDocument();
+  expect(screen.getByRole('heading', { name: 'حماية البيانات والنسخة الأولى', level: 2 })).toBeInTheDocument();
   await user.click(screen.getByRole('checkbox', { name: /أؤكد أن قاعدة البيانات تعمل/ }));
   await user.click(screen.getByRole('button', { name: 'التالي' }));
   expect(await screen.findByRole('heading', { name: 'المظهر واللغة الافتراضية', level: 2 })).toBeInTheDocument();
@@ -182,7 +188,7 @@ describe('FirstRunWizard UI', () => {
     expect(document.documentElement.dir).toBe('ltr');
     await user.click(screen.getByRole('button', { name: 'Complete setup' }));
 
-    const keyOutput = await screen.findByLabelText('Owner recovery key (shown once)');
+    const keyOutput = await screen.findByLabelText('Owner recovery key');
     expect(keyOutput).toHaveTextContent('01234-56789-ABCDE-FGHJK-MNPQRS');
     expect(screen.getByTestId('backup-sha256')).toHaveTextContent('a'.repeat(64));
     expect(invoke.mock.calls.filter(([c]) => c === 'setup.complete')).toHaveLength(1);
@@ -195,7 +201,7 @@ describe('FirstRunWizard UI', () => {
         paymentMethodCodes: ['cash', 'instapay'],
         initialPlans: [{ code: 'MONTHLY', name: 'اشتراك شهري', kind: 'monthly', priceMinor: 80000 }],
       },
-      database: { confirmedLocalOnlyDatabase: true },
+      database: { backupDirectory: 'D:\\GymBackups', confirmedLocalOnlyDatabase: true },
       appearance: { themeKey: 'light-professional', locale: 'en', density: 'comfortable' },
     });
 
@@ -211,7 +217,7 @@ describe('FirstRunWizard UI', () => {
     renderWizard();
     await advanceThroughSteps(user);
     await user.click(screen.getByRole('button', { name: 'إتمام الإعداد' }));
-    expect(await screen.findByRole('heading', { name: 'قاعدة البيانات والنسخة الأولى', level: 2 })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'حماية البيانات والنسخة الأولى', level: 2 })).toBeInTheDocument();
     const alerts = await screen.findAllByRole('alert');
     expect(alerts.some((a) => a.textContent?.includes('Insufficient free disk space'))).toBe(true);
     expect(screen.queryByTestId('backup-sha256')).not.toBeInTheDocument();

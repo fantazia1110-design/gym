@@ -208,7 +208,7 @@ describe('Sign-in, lock/unlock, live backups & Owner recovery UI', () => {
     await user.type(screen.getByLabelText('Confirm new password'), 'Z4!pL8#wT6@qY9');
     await user.click(screen.getByRole('button', { name: 'Recover & rotate key' }));
 
-    expect(await screen.findByLabelText('Owner recovery key (shown once)')).toHaveTextContent('NEW00-KEY11-ROT22-ATED3-KEY456');
+    expect(await screen.findByLabelText('Owner recovery key')).toHaveTextContent('NEW00-KEY11-ROT22-ATED3-KEY456');
     expect(screen.getByText(/3 active session\(s\) were revoked/)).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Copy' }));
     await waitFor(() => expect(navigator.clipboard.writeText).toHaveBeenCalledWith('NEW00-KEY11-ROT22-ATED3-KEY456'));

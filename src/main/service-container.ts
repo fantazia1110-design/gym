@@ -83,6 +83,7 @@ export interface MainServicesOptions {
   platform?: string;
   now?: () => Date;
   allowPreviewLogin?: boolean;
+  selectBackupDirectory?: (defaultPath: string) => Promise<string | null>;
 }
 
 function hasCommittedUserData(raw: import('node:sqlite').DatabaseSync): boolean {
@@ -133,7 +134,8 @@ export async function createMainServices(paths: RuntimePaths, options: MainServi
     autoMigrate: false,
   });
   const runtime = new ServiceRuntime(db, options.now ? { now: options.now } : {});
-  const backups = new BackupService(() => db, paths.backupDir);
+  const runtimeDefaultBackupDir = paths.backupDir;
+  let backups!: BackupService;
   let preMigrationBackupId: string | null = null;
 
   try {
@@ -146,7 +148,14 @@ export async function createMainServices(paths: RuntimePaths, options: MainServi
           'Existing database failed quick_check/foreign_key_check before startup. Restore a verified backup from the Restore Center.',
         );
       }
+      try {
+        const savedBackupDirectory = readJsonSetting(db, 'system.backup_directory');
+        if (savedBackupDirectory) paths.backupDir = path.resolve(savedBackupDirectory);
+      } catch {
+        // Older database schemas may not contain the backup-directory setting yet.
+      }
     }
+    backups = new BackupService(() => db, paths.backupDir);
     const status = db.migrationStatus();
     if (!status.upToDate && existingBytes > 0 && hasCommittedUserData(db.raw)) {
       const backup = await backups.createVerifiedBackup({
@@ -171,7 +180,7 @@ export async function createMainServices(paths: RuntimePaths, options: MainServi
     ...(options.allowPreviewLogin ? { allowPreviewLogin: true } : {}),
   });
   const rules = new BusinessRulesService(runtime);
-  const backupScheduler = new AutomaticBackupScheduler(runtime, backups, paths.backupDir);
+  const backupScheduler = new AutomaticBackupScheduler(runtime, backups, () => paths.backupDir);
   if (options.platform === process.platform) backupScheduler.start();
   const dashboard = new DashboardService(db);
   const memberService = new MembersService(runtime);
@@ -379,9 +388,18 @@ export async function createMainServices(paths: RuntimePaths, options: MainServi
     'app.getBootstrap': () => getBootstrap(),
     'app.retryStartup': () => getBootstrap(),
     'setup.validateStep': ({ step, data }) => validateStep(step, data),
+    'setup.chooseBackupDirectory': async () => {
+      if (bootstrap.getStatus().setupCompleted) {
+        throw new AppError('SETUP_ALREADY_COMPLETED', 'The initial setup has already been completed.');
+      }
+      return (await options.selectBackupDirectory?.(paths.backupDir)) ?? null;
+    },
     'setup.preflight': () => toPreflightDto(bootstrap.preflight()),
     'setup.complete': async (payload): Promise<FirstRunResultDto> => {
       const r = await bootstrap.completeFirstRun(payload);
+      paths.backupDir = payload.database.backupDirectory?.trim()
+        ? path.resolve(payload.database.backupDirectory)
+        : runtimeDefaultBackupDir;
       return {
         ownerUserId: r.ownerUserId,
         ownerUsername: r.ownerUsername,
@@ -639,6 +657,7 @@ export function createResilientCommandHandlers(deps: ResilientHandlersDeps): Com
     'app.getBootstrap': () => requireServices().handlers['app.getBootstrap']({}),
     'app.retryStartup': retry,
     'setup.validateStep': (p) => requireServices().handlers['setup.validateStep'](p),
+    'setup.chooseBackupDirectory': () => requireServices().handlers['setup.chooseBackupDirectory']({}),
     'setup.preflight': () => requireServices().handlers['setup.preflight']({}),
     'setup.complete': (p) => requireServices().handlers['setup.complete'](p),
     'auth.login': (p) => requireServices().handlers['auth.login'](p),

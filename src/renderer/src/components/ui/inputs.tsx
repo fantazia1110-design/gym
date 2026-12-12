@@ -443,7 +443,7 @@ export function Checkbox({
     <label
       htmlFor={inputId}
       className={cn(
-        'group flex cursor-pointer items-start gap-3 select-none',
+        'group flex cursor-pointer items-start gap-3',
         framed &&
           'rounded-[var(--gym-radius-input)] border border-[var(--gym-border)] bg-[var(--gym-surface-alt)] px-3 py-2.5 transition-[border-color,background-color,box-shadow] duration-(--gym-duration-fast) hover:border-[var(--gym-border-strong)] has-checked:border-[var(--gym-primary)] has-checked:bg-[var(--gym-primary-soft)]',
         rest.disabled && 'cursor-not-allowed opacity-65',

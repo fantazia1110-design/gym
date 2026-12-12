@@ -434,6 +434,15 @@ export class BootstrapService {
       this.upsertSetting(tx, 'system.locale', payload.appearance.locale, 'string', ownerId, nowIso);
       this.upsertSetting(tx, 'system.theme_key', theme.key, 'string', ownerId, nowIso);
       this.upsertSetting(tx, 'system.density', payload.appearance.density, 'string', ownerId, nowIso);
+      const backupDirectory = payload.database.backupDirectory?.trim();
+      this.upsertSetting(
+        tx,
+        'system.backup_directory',
+        backupDirectory ? path.resolve(backupDirectory) : '',
+        'string',
+        ownerId,
+        nowIso,
+      );
       this.upsertSetting(tx, 'system.setup_step', 'awaiting_first_backup', 'string', ownerId, nowIso);
 
       for (const [key, value] of [

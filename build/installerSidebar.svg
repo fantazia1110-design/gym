@@ -22,15 +22,15 @@
     <rect x="63.2" y="50.2" width="4.3" height="21.6" rx="1.5"/>
     <rect x="47.5" y="57.9" width="15" height="4.8" rx="1.8"/>
   </g>
-  <text x="28" y="126" fill="#f3f5ed" font-family="Arial, sans-serif" font-size="20" font-weight="700" letter-spacing="2.1">GYM</text>
-  <text x="29" y="143" fill="#a9ad9f" font-family="Arial, sans-serif" font-size="7.2" font-weight="600" letter-spacing="1.35">MANAGEMENT SYSTEM</text>
+  <text x="28" y="126" fill="#f3f5ed" font-family="Arial, sans-serif" font-size="15" font-weight="700" letter-spacing=".5">HERO GYM</text>
+  <text x="136" y="145" fill="#a9ad9f" font-family="Arial, sans-serif" font-size="7" font-weight="600" text-anchor="end" direction="rtl">إدارة النادي الرياضي</text>
   <rect x="28" y="159" width="34" height="3" rx="1.5" fill="#c7f500"/>
-  <text x="28" y="183" fill="#a9ad9f" font-family="Arial, sans-serif" font-size="6.1" font-weight="600" letter-spacing="1.15">A CALMER WAY TO RUN</text>
-  <text x="28" y="195" fill="#f3f5ed" font-family="Arial, sans-serif" font-size="7.3" font-weight="700" letter-spacing=".35">YOUR GYM.</text>
-  <text x="28" y="238" fill="#a9ad9f" font-family="Arial, sans-serif" font-size="5.8" font-weight="500" letter-spacing=".9">MEMBERS · MEMBERSHIPS</text>
-  <text x="28" y="249" fill="#a9ad9f" font-family="Arial, sans-serif" font-size="5.8" font-weight="500" letter-spacing=".9">ATTENDANCE · FINANCE</text>
+  <text x="136" y="183" fill="#f3f5ed" font-family="Arial, sans-serif" font-size="9" font-weight="700" text-anchor="end" direction="rtl">كل أدوات ناديك</text>
+  <text x="136" y="198" fill="#a9ad9f" font-family="Arial, sans-serif" font-size="8" font-weight="600" text-anchor="end" direction="rtl">في مكان واحد</text>
+  <text x="136" y="237" fill="#a9ad9f" font-family="Arial, sans-serif" font-size="6" font-weight="500" text-anchor="end" direction="rtl">الأعضاء · الاشتراكات</text>
+  <text x="136" y="249" fill="#a9ad9f" font-family="Arial, sans-serif" font-size="5.5" font-weight="500" text-anchor="end" direction="rtl">الحضور · التقارير · المالية</text>
   <path d="M28 278h108" stroke="#292d25" stroke-width="1"/>
   <circle cx="29" cy="292" r="2" fill="#c7f500"/>
-  <text x="36" y="294" fill="#a9ad9f" font-family="Arial, sans-serif" font-size="5.4" font-weight="600" letter-spacing=".6">LOCAL · PRIVATE · READY</text>
+  <text x="136" y="294" fill="#a9ad9f" font-family="Arial, sans-serif" font-size="5.5" font-weight="600" text-anchor="end" direction="rtl">تثبيت آمن · بيانات محلية</text>
   <rect x="163" width="1" height="314" fill="#292d25"/>
 </svg>

@@ -119,7 +119,7 @@ export function createInitialWizardForm(info: BootstrapInfoDto): WizardFormState
     pricesIncludeTax: false,
     plans: [],
 
-    backupDirectory: '',
+    backupDirectory: info.setup.pendingFirstBackup ? info.defaultBackupDir : '',
     confirmedLocalOnlyDatabase: false,
   };
 }

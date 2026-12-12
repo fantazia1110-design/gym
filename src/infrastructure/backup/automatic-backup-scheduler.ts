@@ -28,7 +28,7 @@ export class AutomaticBackupScheduler {
   constructor(
     private readonly runtime: ServiceRuntime,
     private readonly backups: BackupService,
-    private readonly directory: string,
+    private readonly directory: string | (() => string),
     private readonly intervalMs = 30_000,
   ) {}
 
@@ -57,7 +57,7 @@ export class AutomaticBackupScheduler {
 
       this.setLastAttemptDate(date);
       await this.backups.createVerifiedBackup({
-        directory: this.directory,
+        directory: typeof this.directory === 'function' ? this.directory() : this.directory,
         triggerType: 'scheduled_daily',
         actor: AUTO_BACKUP_ACTOR,
         note: 'Scheduled daily verified backup',

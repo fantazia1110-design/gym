@@ -1,7 +1,7 @@
 {
   "name": "gym-management-system",
   "productName": "Gym Management System",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Offline-first Windows desktop gym management system (Arabic RTL / English LTR)",
   "author": "Gym Management Systems",
   "license": "UNLICENSED",
@@ -97,9 +97,42 @@
   "build": {
     "appId": "com.fantazia1110.gym",
     "productName": "Gym Management System",
-    "directories": { "output": "release" },
-    "publish": [{ "provider": "github", "owner": "fantazia1110-design", "repo": "gym", "releaseType": "release" }],
-    "win": { "target": [{ "target": "nsis", "arch": ["x64"] }] },
-    "nsis": { "oneClick": false, "perMachine": false, "allowToChangeInstallationDirectory": true, "installerSidebar": "build/installerSidebar.bmp", "uninstallerSidebar": "build/installerSidebar.bmp", "installerHeader": "build/installerHeader.bmp", "installerIcon": "build/icons/icon.ico", "uninstallerIcon": "build/icons/icon.ico" }
+    "directories": {
+      "output": "release"
+    },
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "fantazia1110-design",
+        "repo": "gym",
+        "releaseType": "release"
+      }
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": true,
+      "allowToChangeInstallationDirectory": true,
+      "installerSidebar": "build/installerSidebar.bmp",
+      "uninstallerSidebar": "build/installerSidebar.bmp",
+      "installerHeader": "build/installerHeader.bmp",
+      "installerIcon": "build/icons/icon.ico",
+      "uninstallerIcon": "build/icons/icon.ico",
+      "include": "build/installer.nsh",
+      "installerLanguages": [
+        "ar_SA"
+      ],
+      "multiLanguageInstaller": true,
+      "displayLanguageSelector": false
+    }
   }
 }

@@ -1,4 +1,4 @@
-import { CheckCircle2, RefreshCw } from 'lucide-react';
+import { CheckCircle2, FolderOpen, RefreshCw } from 'lucide-react';
 import {
   Alert,
   Badge,
@@ -21,10 +21,12 @@ interface Props {
   defaultBackupDir: string;
   preflight: SetupPreflightDto | null;
   preflightBusy: boolean;
+  backupPickerBusy: boolean;
+  onChooseBackupDirectory: () => void;
   onRunPreflight: () => void;
 }
 
-export function StepDatabase({ form, patch, errors, defaultBackupDir, preflight, preflightBusy, onRunPreflight }: Props) {
+export function StepDatabase({ form, patch, errors, defaultBackupDir, preflight, preflightBusy, backupPickerBusy, onChooseBackupDirectory, onRunPreflight }: Props) {
   const { t } = useI18n();
   const allOk = Boolean(preflight?.integrity.integrityOk && preflight.integrity.foreignKeysOk && preflight.upToDate);
   const customDir = form.backupDirectory.trim();
@@ -43,34 +45,39 @@ export function StepDatabase({ form, patch, errors, defaultBackupDir, preflight,
       >
         {preflight ? (
           <div className="space-y-3">
-            {!allOk ? <Alert tone="danger" title={t('setup.dbChecksTitle')}>{t('setup.dbChecksDesc')}</Alert> : null}
-            <div className="flex flex-wrap items-center gap-2">
-              <Badge tone={allOk ? 'success' : 'warning'} dot>
-                <bdi dir="ltr" className="font-mono">Schema v{preflight.currentVersion} / v{preflight.latestVersion}</bdi>
-              </Badge>
-              <Badge tone={preflight.integrity.integrityOk ? 'success' : 'danger'} dot>
-                <bdi dir="ltr" className="font-mono">integrity_check: {preflight.integrity.integrityOk ? 'OK' : 'FAILED'}</bdi>
-              </Badge>
-              <Badge tone={preflight.integrity.foreignKeysOk ? 'success' : 'danger'} dot>
-                <bdi dir="ltr" className="font-mono">foreign_key_check: {preflight.integrity.foreignKeysOk ? 'OK' : 'FAILED'}</bdi>
-              </Badge>
-            </div>
-            <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[0.8125rem] text-[var(--gym-text-muted)]">
-              {allOk ? (
-                <span className="inline-flex items-center gap-1.5 font-medium text-[var(--gym-success)]">
-                  <CheckCircle2 aria-hidden="true" className="size-3.5" />
-                  {t('setup.preflightOk')}
-                </span>
-              ) : null}
-              <span className="tabular-nums">
-                {preflight.appliedCount} {t('setup.migrationsUnit')} · {preflight.seed.roles} {t('setup.rolesUnit')} · {preflight.seed.permissions} {t('setup.permissionsUnit')}
+            {!allOk ? (
+              <Alert tone="danger" title={t('setup.dbChecksTitle')}>{t('setup.dbChecksDesc')}</Alert>
+            ) : (
+              <span className="inline-flex items-center gap-1.5 text-sm font-semibold text-[var(--gym-success)]">
+                <CheckCircle2 aria-hidden="true" className="size-4" />
+                {t('setup.preflightOk')}
               </span>
-              {preflight.integrity.fullCheckMs !== undefined ? (
-                <bdi dir="ltr" className="font-mono tabular-nums">
-                  full {preflight.integrity.fullCheckMs.toFixed(2)} ms · quick {preflight.integrity.quickCheckMs.toFixed(2)} ms
-                </bdi>
-              ) : null}
-            </div>
+            )}
+            <Disclosure title={t('setup.dbTechnicalDetails')}>
+              <div className="space-y-2.5">
+                <div className="flex flex-wrap items-center gap-2">
+                  <Badge tone={allOk ? 'success' : 'warning'} dot>
+                    <bdi dir="ltr" className="font-mono">Schema v{preflight.currentVersion} / v{preflight.latestVersion}</bdi>
+                  </Badge>
+                  <Badge tone={preflight.integrity.integrityOk ? 'success' : 'danger'} dot>
+                    <bdi dir="ltr" className="font-mono">integrity_check: {preflight.integrity.integrityOk ? 'OK' : 'FAILED'}</bdi>
+                  </Badge>
+                  <Badge tone={preflight.integrity.foreignKeysOk ? 'success' : 'danger'} dot>
+                    <bdi dir="ltr" className="font-mono">foreign_key_check: {preflight.integrity.foreignKeysOk ? 'OK' : 'FAILED'}</bdi>
+                  </Badge>
+                </div>
+                <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[0.8125rem] text-[var(--gym-text-muted)]">
+                  <span className="tabular-nums">
+                    {preflight.appliedCount} {t('setup.migrationsUnit')} · {preflight.seed.roles} {t('setup.rolesUnit')} · {preflight.seed.permissions} {t('setup.permissionsUnit')}
+                  </span>
+                  {preflight.integrity.fullCheckMs !== undefined ? (
+                    <bdi dir="ltr" className="font-mono tabular-nums">
+                      full {preflight.integrity.fullCheckMs.toFixed(2)} ms · quick {preflight.integrity.quickCheckMs.toFixed(2)} ms
+                    </bdi>
+                  ) : null}
+                </div>
+              </div>
+            </Disclosure>
           </div>
         ) : (
           <div className="flex items-center gap-2.5 text-sm text-[var(--gym-text-muted)]">
@@ -82,6 +89,7 @@ export function StepDatabase({ form, patch, errors, defaultBackupDir, preflight,
 
       <div className="space-y-3 border-t border-[var(--gym-border)] pt-4">
         <h3 className="text-[0.85rem] font-bold">{t('setup.backupDirSection')}</h3>
+        <p className="text-xs leading-relaxed text-[var(--gym-text-muted)]">{t('setup.backupReason')}</p>
         <div className="space-y-1 text-xs leading-relaxed">
           <p className="text-[var(--gym-text-muted)]">
             {customDir ? t('setup.backupFile') : t('setup.defaultBackupUsed')}
@@ -104,15 +112,21 @@ export function StepDatabase({ form, patch, errors, defaultBackupDir, preflight,
             error={errors['backupDirectory']}
             hint={t('setup.backupDirHint')}
           >
-            <TextInput
-              id="backup-dir"
-              dir="ltr"
-              className="font-mono"
-              placeholder={defaultBackupDir}
-              value={form.backupDirectory}
-              onChange={(e) => patch({ backupDirectory: e.target.value })}
-              aria-invalid={Boolean(errors['backupDirectory'])}
-            />
+            <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_auto]">
+              <TextInput
+                id="backup-dir"
+                dir="ltr"
+                className="font-mono"
+                placeholder={defaultBackupDir}
+                value={form.backupDirectory}
+                onChange={(e) => patch({ backupDirectory: e.target.value })}
+                aria-invalid={Boolean(errors['backupDirectory'])}
+              />
+              <Button type="button" variant="outline" loading={backupPickerBusy} onClick={onChooseBackupDirectory}>
+                {!backupPickerBusy ? <FolderOpen aria-hidden="true" className="size-4" /> : null}
+                <span>{t('setup.chooseBackupDir')}</span>
+              </Button>
+            </div>
           </Field>
         </Disclosure>
 

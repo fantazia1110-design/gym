@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { DatabaseSync } from 'node:sqlite';
 import { GymDatabase } from '../../src/db/client';
 import { seedSystemData } from '../../src/db/seed';
+import { appSettings } from '../../src/db/schema';
 import { loadAndVerifyManifest, type MigrationManifest } from '../../src/db/migrator';
 import {
   createMainServices,
@@ -72,6 +73,45 @@ afterEach(() => {
 });
 
 describe('Main service container startup gates', () => {
+  it('restores the saved backup destination after the app restarts', async () => {
+    const root = makeRoot();
+    const paths = pathsFor(root);
+    const firstRun = await createMainServices(paths, { appVersion: '1.0.0-test', migrationsDir: fullMigrations });
+    openServices.push(firstRun);
+    const selectedDirectory = path.join(root, 'saved-backups');
+    firstRun.db.orm.insert(appSettings).values({
+      key: 'system.backup_directory',
+      valueJson: JSON.stringify(selectedDirectory),
+      valueType: 'string',
+      scope: 'system',
+      updatedAt: '2026-12-10T00:00:00.000Z',
+    }).run();
+    firstRun.close();
+    openServices.splice(openServices.indexOf(firstRun), 1);
+
+    const restarted = await createMainServices(paths, { appVersion: '1.0.0-test', migrationsDir: fullMigrations });
+    openServices.push(restarted);
+    expect(restarted.paths.backupDir).toBe(selectedDirectory);
+  });
+
+  it('returns the selected backup directory from the native picker while initial setup is pending', async () => {
+    const root = makeRoot();
+    const paths = pathsFor(root);
+    let pickerDefaultPath = '';
+    const svc = await createMainServices(paths, {
+      appVersion: '1.0.0-test',
+      migrationsDir: fullMigrations,
+      selectBackupDirectory: async (defaultPath) => {
+        pickerDefaultPath = defaultPath;
+        return path.join(root, 'chosen-backups');
+      },
+    });
+    openServices.push(svc);
+
+    await expect(svc.handlers['setup.chooseBackupDirectory']({})).resolves.toBe(path.join(root, 'chosen-backups'));
+    expect(pickerDefaultPath).toBe(paths.backupDir);
+  });
+
   it('boots a fresh local DB, applies all migrations, seeds catalog data only, and serves typed bootstrap info', async () => {
     const root = makeRoot();
     const paths = pathsFor(root);

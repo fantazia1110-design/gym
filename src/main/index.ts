@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { BrowserWindow, app, ipcMain, session } from 'electron';
+import { BrowserWindow, Menu, app, dialog, ipcMain, session, type OpenDialogOptions } from 'electron';
 import { defaultMigrationsDir } from '../db/client';
 import { getDefaultTheme } from '../shared/design-tokens/presets';
 import { toErrorPayload } from '../shared/errors';
@@ -56,6 +56,21 @@ function createWindow(): BrowserWindow {
     },
   });
   hardenWebContents(win.webContents, rendererFilePath, devServerUrl);
+  win.webContents.on('context-menu', (_event, params) => {
+    const flags = params.editFlags;
+    const items = [
+      ...(flags.canUndo ? [{ label: 'تراجع', role: 'undo' as const }] : []),
+      ...(flags.canRedo ? [{ label: 'إعادة', role: 'redo' as const }] : []),
+      ...(flags.canUndo || flags.canRedo ? [{ type: 'separator' as const }] : []),
+      ...(flags.canCut ? [{ label: 'قص', role: 'cut' as const }] : []),
+      ...(flags.canCopy ? [{ label: 'نسخ', role: 'copy' as const }] : []),
+      ...(flags.canPaste ? [{ label: 'لصق', role: 'paste' as const }] : []),
+      ...(flags.canSelectAll ? [{ type: 'separator' as const }, { label: 'تحديد الكل', role: 'selectAll' as const }] : []),
+    ];
+    if (items.some((item) => 'role' in item)) {
+      Menu.buildFromTemplate(items).popup({ window: win });
+    }
+  });
   win.once('ready-to-show', () => win.show());
   win.on('closed', () => {
     if (mainWindow === win) mainWindow = null;
@@ -81,6 +96,17 @@ async function initServices(): Promise<MainServices> {
     const svc = await createMainServices(paths, {
       appVersion: app.getVersion(),
       migrationsDir: defaultMigrationsDir(),
+      selectBackupDirectory: async (defaultPath) => {
+        const options: OpenDialogOptions = {
+          title: 'اختيار مجلد النسخ الاحتياطية',
+          defaultPath,
+          properties: ['openDirectory', 'createDirectory'],
+        };
+        const result = mainWindow && !mainWindow.isDestroyed()
+          ? await dialog.showOpenDialog(mainWindow, options)
+          : await dialog.showOpenDialog(options);
+        return result.canceled ? null : (result.filePaths[0] ?? null);
+      },
     });
     services = svc;
     startupError = null;
@@ -94,6 +120,21 @@ async function initServices(): Promise<MainServices> {
 }
 
 function bootstrapMain(): void {
+  Menu.setApplicationMenu(Menu.buildFromTemplate([
+    {
+      label: 'تحرير',
+      submenu: [
+        { label: 'تراجع', role: 'undo' },
+        { label: 'إعادة', role: 'redo' },
+        { type: 'separator' },
+        { label: 'قص', role: 'cut' },
+        { label: 'نسخ', role: 'copy' },
+        { label: 'لصق', role: 'paste' },
+        { type: 'separator' },
+        { label: 'تحديد الكل', role: 'selectAll' },
+      ],
+    },
+  ]));
   applyContentSecurityPolicy(session.defaultSession, devServerUrl);
   // Register the gym:cmd handler exactly once; it delegates to live services or surfaces startupError.
   registerIpcMain(

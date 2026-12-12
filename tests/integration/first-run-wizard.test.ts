@@ -120,7 +120,11 @@ describe('Phase 04 — First-Run Wizard, Owner bootstrap & first verified backup
   it('completes all 5 wizard steps atomically, stores only Argon2id secrets, posts non-operational opening balance, versions tax policy, and verifies first backup', async () => {
     handle = createTestDatabase({ seed: false });
     const { bootstrap, backups, runtime } = makeServices(handle);
-    const result = await bootstrap.completeFirstRun(validPayload());
+    const selectedBackupDirectory = path.join(handle.dir, 'user-selected-backups');
+    const result = await bootstrap.completeFirstRun(validPayload(selectedBackupDirectory));
+    expect(result.backup.directory).toBe(selectedBackupDirectory);
+    const savedBackupDirectory = handle.db.orm.select().from(appSettings).where(eq(appSettings.key, 'system.backup_directory')).get();
+    expect(JSON.parse(savedBackupDirectory!.valueJson)).toBe(selectedBackupDirectory);
 
     expect(result.preflight).toMatchObject({ currentVersion: 7, latestVersion: 7, appliedCount: 7, upToDate: true });
     expect(result.recoveryKeyAlreadyIssued).toBe(false);

@@ -40,6 +40,7 @@ export const IPC_COMMANDS = {
     step: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4), z.literal(5)]),
     data: z.unknown(),
   }).strict(),
+  'setup.chooseBackupDirectory': emptyInput,
   'setup.preflight': emptyInput,
   'setup.complete': firstRunPayloadSchema,
   'auth.login': z.object({
@@ -589,6 +590,7 @@ export interface IpcCommandOutputs {
   'app.getBootstrap': BootstrapInfoDto;
   'app.retryStartup': BootstrapInfoDto;
   'setup.validateStep': StepValidationResultDto;
+  'setup.chooseBackupDirectory': string | null;
   'setup.preflight': SetupPreflightDto;
   'setup.complete': FirstRunResultDto;
   'auth.login': AuthResultDto;

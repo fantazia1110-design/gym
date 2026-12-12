@@ -103,7 +103,7 @@ describe('Nested app scroller reset (body is overflow:hidden)', () => {
     );
     expect(scroller).not.toBeNull();
     await vi.waitFor(() => expect(scroller!.scrollTop).toBe(0));
-    expect(screen.getByLabelText('مفتاح استرداد المالك (يُعرض مرة واحدة)')).toHaveTextContent(COMPLETE.recoveryKey!);
+    expect(screen.getByLabelText('مفتاح استرداد المالك')).toHaveTextContent(COMPLETE.recoveryKey!);
   });
 });
 
@@ -194,7 +194,7 @@ describe('Wizard progressive disclosure', () => {
     expect(container.querySelectorAll('input[id$="-code"]')).toHaveLength(0);
 
     await user.click(screen.getByRole('button', { name: 'التالي' }));
-    expect(await screen.findByRole('heading', { level: 2, name: 'قاعدة البيانات والنسخة الأولى' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { level: 2, name: 'حماية البيانات والنسخة الأولى' })).toBeInTheDocument();
     expect(screen.getByText('تغيير مجلد النسخ الاحتياطية').closest('details')!.open).toBe(false);
   });
 });

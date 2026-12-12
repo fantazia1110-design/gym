@@ -55,7 +55,7 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
       aria-busy={loading || undefined}
       data-variant={variant}
       className={cn(
-        'gym-button relative inline-flex cursor-pointer select-none items-center justify-center font-bold whitespace-nowrap',
+        'gym-button relative inline-flex cursor-pointer items-center justify-center font-bold whitespace-nowrap',
         'rounded-[calc(var(--gym-radius-button)-2px)] transition-[background-color,color,border-color,filter] duration-(--gym-duration-fast) ease-out',
         'disabled:cursor-not-allowed disabled:border-[var(--gym-border)] disabled:bg-[var(--gym-button-disabled-bg)] disabled:bg-none disabled:text-[var(--gym-button-disabled-text)] disabled:opacity-75 disabled:brightness-100',
         VARIANTS[variant],

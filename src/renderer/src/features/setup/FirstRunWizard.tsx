@@ -70,6 +70,7 @@ export function FirstRunWizard({ info, onCompleted }: Props) {
   const [busy, setBusy] = useState(false);
   const [preflight, setPreflight] = useState<SetupPreflightDto | null>(null);
   const [preflightBusy, setPreflightBusy] = useState(false);
+  const [backupPickerBusy, setBackupPickerBusy] = useState(false);
   const [completed, setCompleted] = useState<FirstRunResultDto | null>(null);
 
   const resuming = info.setup.pendingFirstBackup;
@@ -126,6 +127,19 @@ export function FirstRunWizard({ info, onCompleted }: Props) {
       setStep(target);
     } else {
       revealValidationIssue(rootRef);
+    }
+  };
+
+  const chooseBackupDirectory = async () => {
+    setBackupPickerBusy(true);
+    setGlobalError(null);
+    try {
+      const directory = await callIpc('setup.chooseBackupDirectory', {});
+      if (directory) patch({ backupDirectory: directory });
+    } catch (error) {
+      setGlobalError(errorPayloadOf(error));
+    } finally {
+      setBackupPickerBusy(false);
     }
   };
 
@@ -370,6 +384,8 @@ export function FirstRunWizard({ info, onCompleted }: Props) {
                     defaultBackupDir={info.defaultBackupDir}
                     preflight={preflight}
                     preflightBusy={preflightBusy}
+                    backupPickerBusy={backupPickerBusy}
+                    onChooseBackupDirectory={() => void chooseBackupDirectory()}
                     onRunPreflight={() => void runPreflight()}
                   />
                 ) : null}
