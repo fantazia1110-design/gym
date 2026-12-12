@@ -194,6 +194,7 @@ describe('Modern design system primitives & shell integrity', () => {
     const classBookingRecords: ClassBookingDto[] = [];
     let backupPolicyMock = { dailyEnabled: true, dailyTime: '23:30', lastScheduledBackup: null };
     let memberCodeModeMock: MemberCodeMode = 'qr';
+    let memberCodeSettingsUpdateUnavailable = false;
     let clubProfileMock: Record<string, unknown> = {
       name: 'نادي القوة', nameEn: 'Strength Club', legalName: null, logoRelativePath: null, address: '', city: null,
       country: 'EG', phone: '+201000000000', phoneAlt: null, email: null, website: null, taxRegistrationNo: null,
@@ -205,7 +206,11 @@ describe('Modern design system primitives & shell integrity', () => {
     const invokeMock = vi.fn(async (cmd: string, payload?: Record<string, unknown>) => {
         if (cmd === 'backups.list') return ok(BACKUPS);
         if (cmd === 'members.codeSettings.get') return fail({ code: 'UNKNOWN_COMMAND', message: 'IPC command "members.codeSettings.get" is not in the application allowlist.' });
-        if (cmd === 'members.codeSettings.update') { memberCodeModeMock = payload?.['mode'] as MemberCodeMode; return ok({ mode: memberCodeModeMock }); }
+        if (cmd === 'members.codeSettings.update') {
+          if (memberCodeSettingsUpdateUnavailable) return fail({ code: 'UNKNOWN_COMMAND', message: 'IPC command "members.codeSettings.update" is not in the application allowlist.' });
+          memberCodeModeMock = payload?.['mode'] as MemberCodeMode;
+          return ok({ mode: memberCodeModeMock });
+        }
         if (cmd === 'backups.policy.get') return ok(backupPolicyMock);
         if (cmd === 'backups.policy.update') {
           backupPolicyMock = { ...backupPolicyMock, dailyEnabled: Boolean(payload?.['dailyEnabled']), dailyTime: String(payload?.['dailyTime']) };
@@ -622,6 +627,11 @@ describe('Modern design system primitives & shell integrity', () => {
     await user.click(memberCodeModeSelect);
     expect(screen.getAllByRole('option').map((option) => option.textContent)).toEqual(['باركود فقط', 'QR فقط']);
     await user.click(screen.getByRole('option', { name: 'باركود فقط' }));
+    memberCodeSettingsUpdateUnavailable = true;
+    await user.click(screen.getByRole('button', { name: 'حفظ' }));
+    expect(await screen.findByText('يلزم إعادة تشغيل التطبيق')).toBeInTheDocument();
+    expect(screen.getByText(/أغلق التطبيق بالكامل ثم أعد تشغيله/)).toBeInTheDocument();
+    memberCodeSettingsUpdateUnavailable = false;
     await user.click(screen.getByRole('button', { name: 'حفظ' }));
     expect(invokeMock).toHaveBeenCalledWith('members.codeSettings.update', { sessionToken: 'tok-design-system', mode: 'barcode' });
     expect(await screen.findByText('تم حفظ إعدادات الرموز')).toBeInTheDocument();

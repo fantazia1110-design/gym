@@ -510,7 +510,11 @@ export function WorkspaceHome({
       setNotice({ tone: 'success', title: t('home.codeSettingsSaved'), body: t('home.codeSettingsHint') });
     } catch (err) {
       const payload = errorPayloadOf(err);
-      if (!handleAuthFailure(payload)) setNotice({ tone: 'danger', title: payload.code, body: describeError(payload, t) });
+      if (payload.code === 'UNKNOWN_COMMAND') {
+        setNotice({ tone: 'danger', title: t('home.codeSettingsRestartTitle'), body: t('home.codeSettingsRestartHint') });
+      } else if (!handleAuthFailure(payload)) {
+        setNotice({ tone: 'danger', title: payload.code, body: describeError(payload, t) });
+      }
     } finally {
       setMemberCodeModeSaving(false);
     }
