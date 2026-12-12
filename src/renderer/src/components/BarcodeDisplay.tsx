@@ -1,13 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
 import JsBarcode from 'jsbarcode';
 
-export function BarcodeDisplay({ value, alt, height = 84 }: { value: string; alt: string; height?: number }) {
+export function BarcodeDisplay({ value, alt, height = 84, lineColor = '#000000', background = '#ffffff' }: { value: string; alt: string; height?: number; lineColor?: string; background?: string }) {
   const svgRef = useRef<SVGSVGElement>(null);
   const [error, setError] = useState(false);
   useEffect(() => {
     if (!svgRef.current) return;
     try {
-      JsBarcode(svgRef.current, value, { format: 'CODE128', displayValue: false, margin: 8, height, background: 'white', lineColor: 'black' });
+      JsBarcode(svgRef.current, value, { format: 'CODE128', displayValue: false, margin: 8, height, background, lineColor });
       setError(false);
     } catch {
       setError(true);

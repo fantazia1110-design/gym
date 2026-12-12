@@ -324,6 +324,7 @@ describe('Modern design system primitives & shell integrity', () => {
         }
         if (cmd === 'memberships.barcode.printed') return ok({ barcodeId: 'barcode-ui', printedAt: '2026-12-10T12:00:00.000Z' });
         if (cmd === 'memberships.barcode.reissue') return ok({ membershipId: 'membership-ui', membershipNo: 'SUB-000001', barcodeId: 'barcode-ui-reissued', barcodeValue: 'GMB-REISSUED0123456789ABCDEF0123456789ABCDEF0123456789' });
+        if (cmd === 'memberships.qr.reissue') return ok({ membershipId: 'membership-ui', membershipNo: 'SUB-000001', qrPayload: 'gym-membership:v1:rotated-qr-token-ui' });
         if (cmd === 'memberships.barcode.cancel') return ok({ barcodeId: 'barcode-ui', status: 'cancelled' });
         if (cmd === 'memberships.barcode.history') return ok([]);
         if (cmd === 'members.create') {
@@ -383,16 +384,19 @@ describe('Modern design system primitives & shell integrity', () => {
     const quickRanges = screen.getByRole('group', { name: 'فترات سريعة' });
     expect(quickRanges).toBeInTheDocument();
     expect(within(quickRanges).getAllByRole('button')[0]).toHaveAccessibleName('كل الوقت');
+    expect(screen.getByRole('button', { name: 'كل الوقت' })).toHaveAttribute('aria-pressed', 'true');
+    expect(await screen.findByText('عرض جميع السجلات من بداية البيانات حتى اليوم.')).toBeInTheDocument();
+    expect(invokeMock).toHaveBeenCalledWith('dashboard.summary', expect.objectContaining({ fromDate: '0001-01-01' }));
+    expect(screen.queryByRole('button', { name: 'تطبيق الفترة' })).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'اليوم' }));
     const fromDate = screen.getByLabelText('من تاريخ') as HTMLInputElement;
     const toDate = screen.getByLabelText('إلى تاريخ') as HTMLInputElement;
-    await user.click(screen.getByRole('button', { name: 'اليوم' }));
     expect(fromDate.value).toBe(toDate.value);
     expect(screen.getByRole('button', { name: 'اليوم' })).toHaveAttribute('aria-pressed', 'true');
     expect(container.querySelector('.dashboard-range-applied')).toHaveTextContent('الفترة المطبقة');
     expect(container.querySelector('.dashboard-range-applied-date')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'كل الوقت' }));
     expect(await screen.findByText('عرض جميع السجلات من بداية البيانات حتى اليوم.')).toBeInTheDocument();
-    expect(invokeMock).toHaveBeenCalledWith('dashboard.summary', expect.objectContaining({ fromDate: '0001-01-01' }));
     expect(screen.getByRole('button', { name: 'كل الوقت' })).toHaveAttribute('aria-pressed', 'true');
     expect(container.querySelector('#home-session')).toBeNull();
     expect(screen.queryByText('المستخدمون والأدوار')).not.toBeInTheDocument();
@@ -459,16 +463,32 @@ describe('Modern design system primitives & shell integrity', () => {
     expect(screen.getAllByText('مريم صلاح').length).toBeGreaterThanOrEqual(1);
     const membershipRow = screen.getByText('SUB-000001', { selector: 'td' }).closest('tr') as HTMLElement;
     expect(within(membershipRow).getByText('نشط').closest('span')).toHaveAttribute('data-tone', 'success');
-    expect(within(membershipRow).getByRole('button', { name: 'عرض / طباعة' })).toHaveAttribute('data-variant', 'primary');
-    expect(within(membershipRow).getByRole('button', { name: 'استبدال' })).toHaveClass('bg-[var(--gym-secondary)]');
-    const barcodeDialog = screen.getByRole('dialog', { name: 'معاينة كارت العضوية' });
-    expect(await within(barcodeDialog).findByRole('img', { name: /باركود الاشتراك SUB-000001/ })).toBeInTheDocument();
+    expect(within(membershipRow).getByRole('button', { name: 'إدارة البطاقة' })).toHaveAttribute('data-variant', 'primary');
+    expect(within(membershipRow).getAllByRole('button')).toHaveLength(1);
+    const initialBarcodeCard = screen.getByRole('dialog', { name: 'معاينة بطاقة العضوية' });
+    expect(await within(initialBarcodeCard).findByRole('img', { name: /باركود الاشتراك SUB-000001/ })).toBeInTheDocument();
+    expect(within(initialBarcodeCard).queryByRole('img', { name: /QR الاشتراك SUB-000001/ })).not.toBeInTheDocument();
     const printMock = vi.spyOn(window, 'print').mockImplementation(() => undefined);
-    await user.click(within(barcodeDialog).getByRole('button', { name: 'طباعة / إعادة طباعة' }));
+    await user.click(within(initialBarcodeCard).getByRole('button', { name: 'طباعة / إعادة طباعة' }));
     expect(invokeMock).toHaveBeenCalledWith('memberships.barcode.printed', expect.objectContaining({ barcodeId: 'barcode-ui' }));
     expect(printMock).toHaveBeenCalledOnce();
     printMock.mockRestore();
-    await user.click(within(barcodeDialog).getByRole('button', { name: 'إلغاء' }));
+    await user.click(within(initialBarcodeCard).getByRole('button', { name: 'إلغاء' }));
+
+    await user.click(within(membershipRow).getByRole('button', { name: 'إدارة البطاقة' }));
+    const codeManager = screen.getByRole('dialog', { name: 'بطاقة الاشتراك' });
+    expect(within(codeManager).getByRole('region', { name: 'الباركود' })).toBeInTheDocument();
+    expect(within(codeManager).getByRole('region', { name: 'QR' })).toBeInTheDocument();
+    await user.click(within(codeManager).getByRole('region', { name: 'QR' }).querySelector('button')!);
+    const qrCard = await screen.findByRole('dialog', { name: 'بطاقة QR للاشتراك' });
+    expect(await within(qrCard).findByRole('img', { name: /رمز QR لاشتراك SUB-000001/ })).toBeInTheDocument();
+    await user.click(within(qrCard).getByRole('button', { name: 'إلغاء' }));
+
+    await user.click(within(membershipRow).getByRole('button', { name: 'إدارة البطاقة' }));
+    const renewQrDialog = screen.getByRole('dialog', { name: 'بطاقة الاشتراك' });
+    await user.click(within(renewQrDialog).getByRole('button', { name: 'إعادة الإصدار' }));
+    expect(invokeMock).toHaveBeenCalledWith('memberships.qr.reissue', expect.objectContaining({ membershipId: 'membership-ui' }));
+    await user.click(within(screen.getByRole('dialog', { name: 'بطاقة QR للاشتراك' })).getByRole('button', { name: 'إلغاء' }));
 
     await user.click(within(nav).getByRole('button', { name: 'الحضور والانصراف' }));
     expect(await screen.findByRole('heading', { name: 'الحضور والانصراف' })).toBeInTheDocument();
