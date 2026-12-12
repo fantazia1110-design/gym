@@ -40,7 +40,7 @@ function createWindow(): BrowserWindow {
     minHeight: 680,
     show: false,
     backgroundColor: getDefaultTheme('dark').colors.bg,
-    title: 'Gym Management System',
+    title: 'HERO GYM',
     webPreferences: {
       preload: preloadPath,
       contextIsolation: true,

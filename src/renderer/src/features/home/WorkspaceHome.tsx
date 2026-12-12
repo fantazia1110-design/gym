@@ -1295,9 +1295,10 @@ export function WorkspaceHome({
               aria-labelledby="home-welcome-title"
               className="gym-hero relative isolate flex min-h-[190px] items-end overflow-hidden rounded-[var(--gym-radius-card)] border border-[var(--gym-border)] p-5 sm:min-h-[220px] sm:p-7"
             >
-              <div className="relative z-10 max-w-2xl space-y-2">
-                <h1 id="home-welcome-title" className="text-2xl font-extrabold text-white sm:text-3xl">{gymTitle}</h1>
-                <p className="max-w-xl text-xs leading-relaxed text-white/75 sm:text-sm">{t('home.subtitle')}</p>
+              <div className="relative z-10 max-w-2xl space-y-2.5">
+                <span className="inline-flex rounded-full border border-lime-300/35 bg-black/35 px-3 py-1 text-[0.625rem] font-extrabold tracking-[0.16em] text-lime-300 backdrop-blur-sm">{locale === 'ar' ? 'القوة • الالتزام • الإنجاز' : 'STRENGTH • COMMITMENT • RESULTS'}</span>
+                <h1 id="home-welcome-title" className="gym-hero-title text-3xl font-black tracking-[0.08em] text-white sm:text-4xl">{gymTitle}</h1>
+                <p className="max-w-xl text-sm leading-relaxed text-white/85 sm:text-base">{t('home.subtitle')}</p>
               </div>
             </section> : null}
 

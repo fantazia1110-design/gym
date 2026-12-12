@@ -1,5 +1,5 @@
 export const APP_ID = 'com.gymmanagement.desktop';
-export const PRODUCT_NAME = 'Gym Management System';
+export const PRODUCT_NAME = 'HERO GYM';
 export const SETUP_FILE_NAME = 'Gym-Management-Setup.exe';
 export const DB_FILE_NAME = 'gym.sqlite';
 export const DEFAULT_CURRENCY = 'EGP';

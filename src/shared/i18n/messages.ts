@@ -1,7 +1,7 @@
 export type Locale = 'ar' | 'en';
 
 const ar = {
-  'app.name': 'نظام إدارة الجيم',
+  'app.name': 'HERO GYM',
   'common.next': 'التالي',
   'common.back': 'السابق',
   'common.finish': 'إتمام الإعداد',
@@ -214,7 +214,7 @@ const ar = {
   'auth.trustKdf': 'Argon2id وخنق المحاولات',
   'auth.trustBackup': 'نسخة أولى موثّقة ببصمة SHA‑256',
   'auth.trustAudit': 'تدقيق متسلسل الهاش',
-  'home.subtitle': 'ملخص واضح لأهم بيانات النادي والخدمات المتاحة.',
+  'home.subtitle': 'كل تفاصيل HERO GYM بين يديك — إدارة أسهل وأداء أقوى.',
   'home.overview': 'لوحة التحكم',
   'home.backToDashboard': 'الرجوع إلى لوحة التحكم',
   'classes.title': 'الحصص الجماعية',
@@ -672,7 +672,7 @@ const ar = {
 export type MessageKey = keyof typeof ar;
 
 const en: Record<MessageKey, string> = {
-  'app.name': 'Gym Management System',
+  'app.name': 'HERO GYM',
   'common.next': 'Next',
   'common.back': 'Back',
   'common.finish': 'Complete setup',
@@ -885,7 +885,7 @@ const en: Record<MessageKey, string> = {
   'auth.trustKdf': 'Argon2id & attempt throttling',
   'auth.trustBackup': 'SHA‑256 verified first backup',
   'auth.trustAudit': 'Hash-chained audit log',
-  'home.subtitle': 'A clear overview of the club workspace and available services.',
+  'home.subtitle': 'Everything at HERO GYM, in one place — run your club with confidence.',
   'home.overview': 'Dashboard',
   'home.backToDashboard': 'Back to dashboard',
   'classes.title': 'Group classes',
