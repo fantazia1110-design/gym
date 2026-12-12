@@ -445,12 +445,12 @@ export async function createMainServices(paths: RuntimePaths, options: MainServi
     'members.codeSettings.get': ({ sessionToken }) => {
       requireSessionActor(sessionToken, 'members:view');
       const mode = readJsonSetting(db, 'members.code_mode');
-      return { mode: mode === 'barcode' ? 'barcode' : 'qr' };
+      return { mode: mode === 'qr' ? 'qr' : 'barcode' };
     },
     'members.codeSettings.update': ({ sessionToken, mode }) => {
       const actor = requireSessionActor(sessionToken, 'settings:update');
       db.tx((tx) => {
-        const previous = readJsonSetting(db, 'members.code_mode') ?? 'qr';
+        const previous = readJsonSetting(db, 'members.code_mode') ?? 'barcode';
         tx.insert(appSettings).values({ key: 'members.code_mode', valueJson: JSON.stringify(mode), valueType: 'string', scope: 'printing', updatedBy: actor.userId, updatedAt: runtime.nowIso() })
           .onConflictDoUpdate({ target: appSettings.key, set: { valueJson: JSON.stringify(mode), valueType: 'string', scope: 'printing', updatedBy: actor.userId, updatedAt: runtime.nowIso() } }).run();
         runtime.audit(tx, actor, { action: 'members.code_settings_updated', entityType: 'setting', entityId: 'members.code_mode', summaryAr: 'تعديل إعداد رموز الأعضاء', summaryEn: 'Update member code settings', before: { mode: previous }, after: { mode } });

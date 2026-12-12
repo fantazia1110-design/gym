@@ -556,7 +556,7 @@ export interface FinanceOverviewDto {
 
 export interface AttendanceScanDetailsDto {
   memberName: string; memberNo: string; planName: string | null; startDate: string | null; endDate: string | null;
-  daysRemaining: number | null; status: 'active' | 'expiring_soon' | 'expired' | 'frozen' | 'none'; lastAttendanceAt: string | null;
+  daysRemaining: number | null; visitsRemaining: number | null; status: 'active' | 'expiring_soon' | 'expired' | 'frozen' | 'none'; lastAttendanceAt: string | null;
 }
 export type AttendanceCheckInDto =
   | { allowed: true; entry: AttendanceEntryDto; warnings: string[]; scanDetails?: AttendanceScanDetailsDto }

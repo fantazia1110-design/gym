@@ -31,10 +31,11 @@ describe('MembershipsService', () => {
     });
     expect(service.listPlans(SYSTEM_ACTOR)).toMatchObject([{ id: plan.id, code: 'MONTHLY' }]);
 
+    handle.db.orm.insert(appSettings).values({ key: 'members.code_mode', valueJson: JSON.stringify('qr'), valueType: 'string', scope: 'printing' }).run();
     const first = service.create(SYSTEM_ACTOR, { memberId: member.id, planId: plan.id });
     expect(first).toMatchObject({ membershipNo: 'SUB-000001', startDate: '2026-12-10', endDate: '2027-01-09', totalAmountMinor: 57000, paidAmountMinor: 0, status: 'active' });
     expect(first.qrPayload).toMatch(/^gym-membership:v1:[A-Za-z0-9_-]{40,}$/);
-    handle.db.orm.insert(appSettings).values({ key: 'members.code_mode', valueJson: JSON.stringify('barcode'), valueType: 'string', scope: 'printing' }).run();
+    handle.db.orm.update(appSettings).set({ valueJson: JSON.stringify('barcode') }).where(eq(appSettings.key, 'members.code_mode')).run();
     const second = service.create(SYSTEM_ACTOR, { memberId: member.id, planId: plan.id });
     expect(second).toMatchObject({ membershipNo: 'SUB-000002', startDate: '2027-01-10', endDate: '2027-02-09' });
 
@@ -121,6 +122,10 @@ describe('MembershipsService', () => {
       handle!.db.orm.insert(appSettings).values({ key: 'members.code_mode', valueJson: JSON.stringify(mode), valueType: 'string', scope: 'printing' })
         .onConflictDoUpdate({ target: appSettings.key, set: { valueJson: JSON.stringify(mode) } }).run();
     };
+
+    const defaultMembership = service.create(SYSTEM_ACTOR, { memberId: firstMember.id, planId: plan.id });
+    expect(defaultMembership.qrPayload).toBeNull();
+    expect(defaultMembership.barcodeValue).toMatch(/^GMB-[A-F0-9]{48}$/);
 
     setMainCodeMode('qr');
     const firstQrMembership = service.create(SYSTEM_ACTOR, { memberId: firstMember.id, planId: plan.id });

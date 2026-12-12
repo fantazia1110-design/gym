@@ -96,7 +96,9 @@ export class AttendanceService {
         ? 'none' as const : frozen ? 'frozen' as const : selected.membership.startDate > today ? 'none' as const : daysRemaining! < 0 ? 'expired' as const : daysRemaining! <= 7 ? 'expiring_soon' as const : 'active' as const;
       const scanDetails = member ? { memberName: member.fullName, memberNo: member.memberNo, planName: selected?.plan.name ?? null,
         startDate: selected?.membership.startDate ?? null, endDate: selected?.membership.endDate ?? null,
-        daysRemaining: daysRemaining == null ? null : Math.max(0, daysRemaining), status: scanStatus, lastAttendanceAt: last?.checkInAt ?? null } : undefined;
+        daysRemaining: daysRemaining == null ? null : Math.max(0, daysRemaining),
+        visitsRemaining: selected?.membership.totalVisits == null ? null : Math.max(0, selected.membership.totalVisits - selected.membership.usedVisits),
+        status: scanStatus, lastAttendanceAt: last?.checkInAt ?? null } : undefined;
       const debt = member ? tx.select({ amount: sql<number>`coalesce(sum(${invoices.totalMinor} - ${invoices.paidMinor}), 0)` })
         .from(invoices).where(and(eq(invoices.memberId, member.id), eq(invoices.direction, 'receivable'), sql`${invoices.status} in ('posted','partially_paid') and ${invoices.dueDate} is not null and ${invoices.dueDate} <= ${today}`)).get()?.amount ?? 0 : 0;
       const evaluatedDecision = evaluateEntry({

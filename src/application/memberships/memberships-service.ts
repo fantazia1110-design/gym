@@ -12,7 +12,7 @@ import { calculateMembershipPricing, computeTermEnd, decideStartDate, deriveMemb
 type MemberCodeMode = 'barcode' | 'qr';
 
 function memberCodeModeFromSetting(valueJson: string | undefined): MemberCodeMode {
-  return valueJson === '"barcode"' ? 'barcode' : 'qr';
+  return valueJson === '"qr"' ? 'qr' : 'barcode';
 }
 
 export interface CreatePlanInput {
