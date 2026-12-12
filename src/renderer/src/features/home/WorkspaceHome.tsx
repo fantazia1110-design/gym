@@ -495,7 +495,10 @@ export function WorkspaceHome({
       if (!cancelled) setMemberCodeMode(settings.mode);
     }).catch((err) => {
       const payload = errorPayloadOf(err);
-      if (!cancelled && !handleAuthFailure(payload)) setNotice({ tone: 'danger', title: payload.code, body: describeError(payload, t) });
+      // Older main-process builds may not expose this optional global default yet. Keep the safe "both" default.
+      if (!cancelled && payload.code !== 'UNKNOWN_COMMAND' && !handleAuthFailure(payload)) {
+        setNotice({ tone: 'danger', title: payload.code, body: describeError(payload, t) });
+      }
     });
     return () => { cancelled = true; };
   }, [auth.token, auth.user.permissions, handleAuthFailure, t]);

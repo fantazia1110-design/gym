@@ -2,7 +2,7 @@ import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { BUILT_IN_THEMES } from '@shared/design-tokens';
-import { ok } from '@shared/errors';
+import { fail, ok } from '@shared/errors';
 import type { AuthResultDto, BackupRecordDto, BootstrapInfoDto, ClubProfileSettingsDto, GymBridge, MemberCodeMode, MemberDto, MemberProfileDto, MembershipDto, MembershipPlanDto, AttendanceEntryDto, TrainerDto, PTPackageDto, PTSessionDto, GroupClassDto, ClassScheduleDto, ClassBookingDto } from '@shared/ipc/contracts';
 import {
   BrandLockup,
@@ -204,7 +204,7 @@ describe('Modern design system primitives & shell integrity', () => {
     };
     const invokeMock = vi.fn(async (cmd: string, payload?: Record<string, unknown>) => {
         if (cmd === 'backups.list') return ok(BACKUPS);
-        if (cmd === 'members.codeSettings.get') return ok({ mode: memberCodeModeMock });
+        if (cmd === 'members.codeSettings.get') return fail({ code: 'UNKNOWN_COMMAND', message: 'IPC command "members.codeSettings.get" is not in the application allowlist.' });
         if (cmd === 'members.codeSettings.update') { memberCodeModeMock = payload?.['mode'] as MemberCodeMode; return ok({ mode: memberCodeModeMock }); }
         if (cmd === 'backups.policy.get') return ok(backupPolicyMock);
         if (cmd === 'backups.policy.update') {
@@ -378,6 +378,7 @@ describe('Modern design system primitives & shell integrity', () => {
     expect(screen.queryByRole('button', { name: 'النسخ الاحتياطية الموثّقة' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'الجلسة والأمان' })).not.toBeInTheDocument();
     expect(await screen.findByText('إجمالي الأعضاء')).toBeInTheDocument();
+    expect(screen.queryByText('UNKNOWN_COMMAND')).not.toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'مؤشرات الأعضاء والاشتراكات والحضور' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'المؤشرات المالية' })).toBeInTheDocument();
     expect(screen.getByText('المقبوضات')).toBeInTheDocument();
