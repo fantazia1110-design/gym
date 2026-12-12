@@ -1040,7 +1040,9 @@
     .gym-hero:hover {
       border-color: rgb(var(--gym-primary-rgb) / 0.58);
       background-position: center 50%;
-      box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.08), 0 12px 30px rgb(0 0 0 / 0.22);
+      transform: translateY(-3px) scale(1.004);
+      filter: brightness(1.06) saturate(1.1);
+      box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.1), 0 20px 46px rgb(0 0 0 / 0.34), 0 0 28px rgb(var(--gym-primary-rgb) / 0.18);
     }
   }
 
@@ -1188,7 +1190,8 @@
     .gym-button:not(:disabled):active,
     .card-interactive:hover,
     .gym-nav-item:not([aria-disabled='true']):hover,
-    [dir='rtl'] .gym-nav-item:not([aria-disabled='true']):hover {
+    [dir='rtl'] .gym-nav-item:not([aria-disabled='true']):hover,
+    .gym-hero:hover {
       transform: none;
     }
   }
@@ -1208,6 +1211,9 @@
     background-position: center 54%;
     background-size: cover;
     box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.035);
+    transition: transform var(--gym-duration-fast) cubic-bezier(0.2, 0.7, 0.2, 1),
+      border-color var(--gym-duration-fast) ease, box-shadow var(--gym-duration-fast) ease,
+      background-position var(--gym-duration-fast) ease, filter var(--gym-duration-fast) ease;
   }
 
   .gym-hero-title {
