@@ -433,10 +433,12 @@ describe('Modern design system primitives & shell integrity', () => {
     await user.click(screen.getByRole('option', { name: 'نشط' }));
     await user.type(screen.getByLabelText('الاسم الكامل'), 'مريم صلاح');
     await user.type(screen.getByLabelText('الهاتف'), '01001234567');
+    await user.click(screen.getByLabelText('اختر الرمز لبطاقة هذا العضو'));
+    await user.click(screen.getByRole('option', { name: 'QR فقط' }));
     await user.click(screen.getByRole('button', { name: 'حفظ' }));
     const generatedMemberCard = await screen.findByRole('dialog', { name: 'بطاقة العضو' });
     expect(await within(generatedMemberCard).findByRole('img', { name: 'رمز QR للعضو MEM-000001' })).toBeInTheDocument();
-    expect(within(generatedMemberCard).getByRole('img', { name: 'باركود العضو MEM-000001' })).toBeInTheDocument();
+    expect(within(generatedMemberCard).queryByRole('img', { name: 'باركود العضو MEM-000001' })).not.toBeInTheDocument();
     await user.click(within(generatedMemberCard).getByRole('button', { name: 'إلغاء' }));
     expect(await screen.findByText('مريم صلاح')).toBeInTheDocument();
     expect(screen.getByText('MEM-000001')).toBeInTheDocument();

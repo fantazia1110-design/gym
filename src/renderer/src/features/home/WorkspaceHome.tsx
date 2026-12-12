@@ -241,6 +241,7 @@ export function WorkspaceHome({
   const [memberProfileError, setMemberProfileError] = useState<string | null>(null);
   const [memberQrCard, setMemberQrCard] = useState<{ memberId: string; memberName: string; memberNo: string; codeMode: MemberCodeMode } | null>(null);
   const [memberCodeMode, setMemberCodeMode] = useState<MemberCodeMode>('both');
+  const [memberCreateCodeMode, setMemberCreateCodeMode] = useState<MemberCodeMode>('both');
   const [memberCodeModeSaving, setMemberCodeModeSaving] = useState(false);
   const [membershipPlans, setMembershipPlans] = useState<MembershipPlanDto[]>([]);
   const [membershipRows, setMembershipRows] = useState<MembershipDto[]>([]);
@@ -1069,6 +1070,7 @@ export function WorkspaceHome({
   const openCreateMember = () => {
     setEditingMember(null);
     setMemberForm(emptyMemberForm());
+    setMemberCreateCodeMode(memberCodeMode);
     setMemberDialogOpen(true);
   };
 
@@ -1088,7 +1090,7 @@ export function WorkspaceHome({
         : await callIpc('members.create', { sessionToken: auth.token, fields: memberForm });
       setNotice({ tone: 'success', title: t('members.saved'), body: `${saved.memberNo} · ${saved.fullName}` });
       setMemberDialogOpen(false);
-      if (!editingMember) setMemberQrCard({ memberId: saved.id, memberName: saved.fullName, memberNo: saved.memberNo, codeMode: memberCodeMode });
+      if (!editingMember) setMemberQrCard({ memberId: saved.id, memberName: saved.fullName, memberNo: saved.memberNo, codeMode: memberCreateCodeMode });
       await loadMembers();
     } catch (err) {
       const payload = errorPayloadOf(err);
@@ -1483,6 +1485,7 @@ export function WorkspaceHome({
                             <Field label={t('members.gender')} htmlFor="member-gender"><SelectInput id="member-gender" value={memberForm.gender ?? ''} onChange={(event) => setMemberForm({ ...memberForm, gender: (event.currentTarget.value || null) as MemberForm['gender'] })}><option value="">{t('common.notSet')}</option><option value="female">{t('members.gender.female')}</option><option value="male">{t('members.gender.male')}</option><option value="other">{t('members.gender.other')}</option></SelectInput></Field>
                             <Field label={t('members.joinDate')} htmlFor="member-join-date" required><TextInput id="member-join-date" type="date" required value={memberForm.joinDate} onChange={(event) => setMemberForm({ ...memberForm, joinDate: event.currentTarget.value })} /></Field>
                             <Field label={t('members.statusFilter')} htmlFor="member-status"><SelectInput id="member-status" value={memberForm.status} onChange={(event) => setMemberForm({ ...memberForm, status: event.currentTarget.value as MemberForm['status'] })}>{(['active', 'inactive', 'vip', 'blacklisted'] as const).map((status) => <option key={status} value={status}>{t(MEMBER_STATUS_KEYS[status])}</option>)}</SelectInput></Field>
+                            {!editingMember ? <Field label={t('members.codeChoice')} htmlFor="member-create-code-mode" hint={t('members.codeChoiceHint')}><SelectInput id="member-create-code-mode" value={memberCreateCodeMode} onChange={(event) => setMemberCreateCodeMode(event.currentTarget.value as MemberCodeMode)}><option value="barcode">{t('home.memberCodeBarcode')}</option><option value="qr">{t('home.memberCodeQr')}</option><option value="both">{t('home.memberCodeBoth')}</option></SelectInput></Field> : null}
                             <Field label={t('members.address')} htmlFor="member-address"><TextInput id="member-address" value={memberForm.address ?? ''} onChange={(event) => setMemberForm({ ...memberForm, address: event.currentTarget.value || null })} /></Field>
                             <Field label={t('members.notes')} htmlFor="member-notes" hint={t('members.notesHint')} className="sm:col-span-2 xl:col-span-3"><textarea id="member-notes" rows={4} className="control-base min-h-28 w-full resize-y py-2.5" value={memberForm.notes ?? ''} onChange={(event) => setMemberForm({ ...memberForm, notes: event.currentTarget.value || null })} /></Field>
                           </div>
