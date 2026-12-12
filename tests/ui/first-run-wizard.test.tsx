@@ -153,7 +153,7 @@ async function advanceThroughSteps(user: ReturnType<typeof userEvent.setup>) {
 
   // Step 4: preflight shown; local-only confirmation required.
   expect(await screen.findByRole('heading', { name: 'قاعدة البيانات والنسخة الأولى', level: 2 })).toBeInTheDocument();
-  expect(await screen.findByText('Schema v5 / v5')).toBeInTheDocument();
+  expect(await screen.findByText('Schema v7 / v7')).toBeInTheDocument();
   await user.click(screen.getByRole('button', { name: 'التالي' }));
   expect(screen.getByRole('heading', { name: 'قاعدة البيانات والنسخة الأولى', level: 2 })).toBeInTheDocument();
   await user.click(screen.getByRole('checkbox', { name: /أؤكد أن قاعدة البيانات تعمل/ }));

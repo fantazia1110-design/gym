@@ -100,6 +100,6 @@
     "directories": { "output": "release" },
     "publish": [{ "provider": "github", "owner": "fantazia1110-design", "repo": "gym", "releaseType": "release" }],
     "win": { "target": [{ "target": "nsis", "arch": ["x64"] }] },
-    "nsis": { "oneClick": false, "perMachine": false, "allowToChangeInstallationDirectory": true }
+    "nsis": { "oneClick": false, "perMachine": false, "allowToChangeInstallationDirectory": true, "installerSidebar": "build/installerSidebar.bmp", "uninstallerSidebar": "build/installerSidebar.bmp", "installerHeader": "build/installerHeader.bmp", "installerIcon": "build/icons/icon.ico", "uninstallerIcon": "build/icons/icon.ico" }
   }
 }
