@@ -17,6 +17,11 @@ type LoadState =
   | { phase: 'ready'; info: BootstrapInfoDto };
 
 const PREVIEW_AUTO_LOGIN = import.meta.env.DEV && import.meta.env.VITE_BROWSER_PREVIEW === 'true';
+const POINTER_FOLLOW_SELECTOR = [
+  '.gym-button:not(:disabled)', '.gym-nav-item:not([aria-disabled="true"])', '.gym-hero', '.surface-card', '.card-interactive',
+  '.dashboard-stat', '.icon-tile', '.control-base:not(:disabled)', 'a[href]',
+  '[role="button"]:not([aria-disabled="true"])', '[role="tab"]', '[role="option"]', '[role="menuitem"]', 'summary',
+].join(',');
 
 function AppInner() {
   const { t, setLocale } = useI18n();
@@ -28,6 +33,63 @@ function AppInner() {
   const [previewLoginFailed, setPreviewLoginFailed] = useState(false);
   const previewLoginRequested = useRef(false);
   const appliedPersistedDefaults = useRef(false);
+
+  useEffect(() => {
+    const finePointer = window.matchMedia('(hover: hover) and (pointer: fine)');
+    if (!finePointer.matches) return;
+
+    let activeTarget: HTMLElement | null = null;
+    let pendingEvent: PointerEvent | null = null;
+    let frame = 0;
+    const clearTarget = () => {
+      if (frame) window.cancelAnimationFrame(frame);
+      frame = 0;
+      pendingEvent = null;
+      activeTarget?.removeAttribute('data-pointer-active');
+      activeTarget?.style.removeProperty('--pointer-x');
+      activeTarget?.style.removeProperty('--pointer-y');
+      activeTarget = null;
+    };
+    const updatePointerTarget = () => {
+      frame = 0;
+      const event = pendingEvent;
+      pendingEvent = null;
+      if (!event || event.pointerType !== 'mouse') return;
+      const element = event.target instanceof Element ? event.target : null;
+      const target = element?.closest<HTMLElement>(POINTER_FOLLOW_SELECTOR) ?? null;
+      if (target !== activeTarget) {
+        clearTarget();
+        activeTarget = target;
+        activeTarget?.setAttribute('data-pointer-active', 'true');
+      }
+      if (!target) return;
+      const rect = target.getBoundingClientRect();
+      const x = Math.max(0, Math.min(100, ((event.clientX - rect.left) / Math.max(rect.width, 1)) * 100));
+      const y = Math.max(0, Math.min(100, ((event.clientY - rect.top) / Math.max(rect.height, 1)) * 100));
+      target.style.setProperty('--pointer-x', `${x}%`);
+      target.style.setProperty('--pointer-y', `${y}%`);
+    };
+    const handlePointerMove = (event: PointerEvent) => {
+      if (event.pointerType !== 'mouse') return;
+      pendingEvent = event;
+      if (!frame) frame = window.requestAnimationFrame(updatePointerTarget);
+    };
+    const handlePointerOut = (event: PointerEvent) => {
+      if (!event.relatedTarget) clearTarget();
+    };
+    const handleBlur = () => clearTarget();
+
+    document.addEventListener('pointermove', handlePointerMove, { passive: true });
+    document.addEventListener('pointerout', handlePointerOut);
+    window.addEventListener('blur', handleBlur);
+    return () => {
+      document.removeEventListener('pointermove', handlePointerMove);
+      document.removeEventListener('pointerout', handlePointerOut);
+      window.removeEventListener('blur', handleBlur);
+      if (frame) window.cancelAnimationFrame(frame);
+      clearTarget();
+    };
+  }, []);
 
   // Apply persisted locale/theme/density once on initial bootstrap (including resume); never clobber
   // live Step 5 preview choices when bootstrap refreshes after setup completes.

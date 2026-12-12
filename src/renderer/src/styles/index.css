@@ -1028,6 +1028,30 @@
     box-shadow: none;
   }
 
+  @media (hover: hover) and (pointer: fine) {
+    [data-pointer-active='true']:not(.control-base) {
+      position: relative;
+      isolation: isolate;
+    }
+
+    [data-pointer-active='true']:not(.control-base)::after {
+      content: '';
+      position: absolute;
+      z-index: 1;
+      inset: 1px;
+      border-radius: inherit;
+      background: radial-gradient(150px circle at var(--pointer-x, 50%) var(--pointer-y, 50%), rgb(var(--gym-primary-rgb) / 0.18), transparent 76%);
+      opacity: 0.8;
+      pointer-events: none;
+      transition: opacity var(--gym-duration-fast) ease;
+    }
+
+    .control-base[data-pointer-active='true']:not(:focus) {
+      border-color: var(--gym-primary);
+      box-shadow: 0 0 0 2px rgb(var(--gym-primary-rgb) / 0.12);
+    }
+  }
+
   :where(button:not(:disabled), input:is([type='button'], [type='submit'], [type='reset']):not(:disabled), [role='button']:not([aria-disabled='true'])) {
     transition-property: filter, box-shadow, outline-color;
     transition-duration: var(--gym-duration-fast);
