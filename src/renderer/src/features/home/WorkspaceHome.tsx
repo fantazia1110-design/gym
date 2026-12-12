@@ -256,8 +256,6 @@ export function WorkspaceHome({
   const [barcodeCardWidth, setBarcodeCardWidth] = useState('100');
   const [barcodeCardHeight, setBarcodeCardHeight] = useState('65');
   const [barcodeCardCodeHeight, setBarcodeCardCodeHeight] = useState('82');
-  const [barcodeCardAccent, setBarcodeCardAccent] = useState('#0f766e');
-  const [barcodeCardMonochrome, setBarcodeCardMonochrome] = useState(false);
   const [barcodeCardShowLogo, setBarcodeCardShowLogo] = useState(true);
   const [barcodeCardShowPlan, setBarcodeCardShowPlan] = useState(true);
   const [barcodeCardShowExpiry, setBarcodeCardShowExpiry] = useState(true);
@@ -387,7 +385,7 @@ export function WorkspaceHome({
   const numberLocale = `${locale === 'ar' ? 'ar-EG' : 'en-US'}-u-nu-${numberingSystem}`;
   const gymTitle = t('app.name');
   const gymDisplayName = clubProfileSettings.name.trim() || info.gymName?.trim() || gymTitle;
-  const membershipCardAccent = barcodeCardMonochrome ? '#111827' : barcodeCardAccent;
+  const membershipCardAccent = '#111827';
   const membershipBarcodeInk = '#000000';
   const roleLabel = locale === 'ar' ? auth.user.roleNameAr : auth.user.roleNameEn;
   const activeLabelKey = WORKSPACE_NAV_GROUPS.flatMap((group) => group.items).find((item) => item.route === activeSection)?.labelKey ?? 'home.overview';
@@ -1675,7 +1673,7 @@ export function WorkspaceHome({
                   </Card>
                 </div> : null}
                 {membershipBarcodeCard ? <div className="fixed inset-0 z-[1000] flex items-center justify-center overflow-y-auto bg-black/55 p-3 backdrop-blur-sm print:static print:block print:overflow-visible print:bg-transparent print:p-0">
-                  <style>{`@page { size: A4; margin: 0; } @media print { html, body, #root { width: 100% !important; height: 100% !important; margin: 0 !important; background: #fff !important; } body * { visibility: hidden !important; } #membership-card-print, #membership-card-print * { visibility: visible !important; } #membership-card-print { position: fixed !important; left: 50% !important; top: 50% !important; right: auto !important; bottom: auto !important; transform: translate(-50%, -50%) !important; margin: 0 !important; box-shadow: none !important; break-inside: avoid; } .membership-card-controls { display: none !important; } }`}</style>
+                  <style>{`@page { size: A4; margin: 0; } @media print { html, body, #root { width: 100% !important; height: 100% !important; margin: 0 !important; background: #fff !important; } body * { visibility: hidden !important; } #membership-card-print, #membership-card-print * { visibility: visible !important; } #membership-card-print { position: fixed !important; inset: 0 !important; display: flex !important; width: 100vw !important; height: 100vh !important; max-width: none !important; align-items: center !important; justify-content: center !important; transform: none !important; margin: 0 !important; padding: 0 !important; border: 0 !important; background: #fff !important; box-shadow: none !important; break-inside: avoid; } #membership-card-print > * { margin: 0 !important; } .membership-card-controls { display: none !important; } .membership-print-card { filter: grayscale(1) !important; border-color: #111827 !important; } }`}</style>
                   <Card id="membership-card-print" role="dialog" aria-modal="true" aria-labelledby="membership-card-title" dir={locale === 'ar' ? 'rtl' : 'ltr'} className="w-full max-w-2xl space-y-4 bg-[var(--gym-surface)] p-5 print:border-0 print:bg-white print:p-0">
                     <div className="membership-card-controls space-y-3">
                       <div className="flex flex-wrap items-start justify-between gap-3">
@@ -1684,17 +1682,15 @@ export function WorkspaceHome({
                           <Field label={locale === 'ar' ? 'العرض (مم)' : 'Width (mm)'} htmlFor="barcode-card-width"><TextInput id="barcode-card-width" type="number" min="50" max="210" step="0.1" value={barcodeCardWidth} onChange={(event) => setBarcodeCardWidth(event.currentTarget.value)} /></Field>
                           <Field label={locale === 'ar' ? 'الارتفاع (مم)' : 'Height (mm)'} htmlFor="barcode-card-height"><TextInput id="barcode-card-height" type="number" min="35" max="100" step="0.1" value={barcodeCardHeight} onChange={(event) => setBarcodeCardHeight(event.currentTarget.value)} /></Field>
                           <Field label={locale === 'ar' ? 'ارتفاع الباركود' : 'Barcode height'} htmlFor="barcode-code-height"><TextInput id="barcode-code-height" type="number" min="48" max="140" step="1" value={barcodeCardCodeHeight} onChange={(event) => setBarcodeCardCodeHeight(event.currentTarget.value)} /></Field>
-                          <Field label={locale === 'ar' ? 'لون التصميم' : 'Accent color'} htmlFor="barcode-card-accent"><input id="barcode-card-accent" type="color" disabled={barcodeCardMonochrome} value={barcodeCardAccent} onChange={(event) => setBarcodeCardAccent(event.currentTarget.value)} className="control-base h-11 w-full cursor-pointer p-1 disabled:cursor-not-allowed disabled:opacity-50" /></Field>
                         </div>
                       </div>
                       <div className="flex flex-wrap gap-x-5 gap-y-2">
-                        <Checkbox label={locale === 'ar' ? 'أبيض وأسود' : 'Black and white'} checked={barcodeCardMonochrome} onChange={(event) => setBarcodeCardMonochrome(event.currentTarget.checked)} />
                         <Checkbox label={locale === 'ar' ? 'إظهار شعار النادي' : 'Show club logo'} checked={barcodeCardShowLogo} onChange={(event) => setBarcodeCardShowLogo(event.currentTarget.checked)} />
                         <Checkbox label={locale === 'ar' ? 'إظهار اسم الخطة' : 'Show plan'} checked={barcodeCardShowPlan} onChange={(event) => setBarcodeCardShowPlan(event.currentTarget.checked)} />
                         <Checkbox label={locale === 'ar' ? 'إظهار تاريخ الانتهاء' : 'Show expiry date'} checked={barcodeCardShowExpiry} onChange={(event) => setBarcodeCardShowExpiry(event.currentTarget.checked)} />
                       </div>
                     </div>
-                    <div className={`mx-auto flex flex-col justify-between overflow-hidden rounded-xl border bg-white p-3 text-slate-950 shadow-lg print:rounded-none print:shadow-none ${barcodeCardMonochrome ? 'grayscale' : ''}`} style={{ width: `${Math.max(50, Math.min(210, Number(barcodeCardWidth) || 100))}mm`, height: `${Math.max(35, Math.min(100, Number(barcodeCardHeight) || 65))}mm`, borderColor: membershipCardAccent }}>
+                    <div className="membership-print-card mx-auto flex flex-col justify-between overflow-hidden rounded-xl border bg-white p-3 text-slate-950 shadow-lg grayscale print:rounded-none print:shadow-none" style={{ width: `${Math.max(50, Math.min(210, Number(barcodeCardWidth) || 100))}mm`, height: `${Math.max(35, Math.min(100, Number(barcodeCardHeight) || 65))}mm`, borderColor: membershipCardAccent }}>
                       <div className="flex items-center justify-between gap-2 border-b pb-2" style={{ borderColor: `${membershipCardAccent}55` }}>
                         <div className="flex min-w-0 items-center gap-2">
                           {barcodeCardShowLogo ? (clubLogoPreview ? <img src={clubLogoPreview} alt="" className="size-9 shrink-0 rounded-lg object-contain" /> : <span aria-hidden="true" className="flex size-9 shrink-0 items-center justify-center rounded-lg text-sm font-extrabold text-white" style={{ backgroundColor: membershipCardAccent }}>{gymDisplayName.trim().slice(0, 1)}</span>) : null}
