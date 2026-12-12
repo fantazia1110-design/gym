@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { BUILT_IN_THEMES } from '@shared/design-tokens';
@@ -17,6 +17,7 @@ import {
   TextInput,
 } from '@renderer/components/ui';
 import { FirstRunWizard } from '@renderer/features/setup/FirstRunWizard';
+import { StepAppearance } from '@renderer/features/setup/steps/StepAppearance';
 import { WorkspaceHome } from '@renderer/features/home/WorkspaceHome';
 import { I18nProvider } from '@renderer/i18n/I18nProvider';
 import { ThemeProvider } from '@renderer/theme/ThemeProvider';
@@ -78,7 +79,7 @@ function makeAuth(): AuthResultDto {
       id: 'sess-design-1', createdAt: '2026-12-09T20:30:00.000Z', lastActivityAt: '2026-12-09T20:30:00.000Z',
       idleExpiresAt: '2026-12-09T20:50:00.000Z', expiresAt: '2026-12-10T08:30:00.000Z', locked: false,
     },
-    user: { id: 'u-1', username: 'gym.owner', displayName: 'مالك النادي', roleKey: 'owner', roleNameAr: 'المالك', roleNameEn: 'Owner', permissions: [], mustChangePassword: false },
+    user: { id: 'u-1', username: 'gym.owner', displayName: 'مالك النادي', roleKey: 'owner', roleNameAr: 'المالك', roleNameEn: 'Owner', permissions: ['members:update', 'members:archive', 'trainers:update', 'trainers:archive', 'attendance:update', 'pt:update', 'pt:cancel'], mustChangePassword: false },
   };
 }
 
@@ -140,6 +141,29 @@ describe('Modern design system primitives & shell integrity', () => {
     expect(screen.getByRole('button', { name: 'العربية' })).toBeInTheDocument();
   });
 
+  it('adds text search to every dropdown and filters options as you type', async () => {
+    const user = userEvent.setup();
+    render(
+      <I18nProvider initialLocale="ar">
+        <ThemeProvider initialThemeKey="dark-professional">
+          <Field label="وسيلة الدفع" htmlFor="searchable-payment-method">
+            <SelectInput id="searchable-payment-method" defaultValue="cash">
+              <option value="cash">نقدي</option>
+              <option value="wallet">محفظة إلكترونية</option>
+              <option value="instapay">إنستاباي</option>
+            </SelectInput>
+          </Field>
+        </ThemeProvider>
+      </I18nProvider>,
+    );
+    await user.click(screen.getByRole('combobox', { name: 'وسيلة الدفع' }));
+    const search = screen.getByRole('searchbox', { name: 'بحث في الخيارات' });
+    await user.type(search, 'إنستا');
+    expect(screen.getAllByRole('option')).toHaveLength(1);
+    await user.click(screen.getByRole('option', { name: 'إنستاباي' }));
+    expect(screen.getByRole('combobox', { name: 'وسيلة الدفع' })).toHaveAttribute('aria-valuetext', 'إنستاباي');
+  });
+
   it('shows only simple password length and matching-confirmation requirements', () => {
     function Probe() {
       return (
@@ -180,11 +204,29 @@ describe('Modern design system primitives & shell integrity', () => {
     expect(container.querySelectorAll('h2')).toHaveLength(1);
   });
 
+  it('shares the saved mouse-effects preference with the first-run appearance step', async () => {
+    window.localStorage.removeItem('gym.ui-mouse-effects.v1');
+    const user = userEvent.setup();
+    const info = makeInfo(false);
+    render(
+      <I18nProvider initialLocale="ar">
+        <ThemeProvider initialThemeKey="dark-professional">
+          <StepAppearance themes={info.catalogs.themes} />
+        </ThemeProvider>
+      </I18nProvider>,
+    );
+    const toggle = screen.getByRole('checkbox', { name: /تأثيرات الماوس/ });
+    expect(toggle).toBeChecked();
+    await user.click(toggle);
+    expect(toggle).not.toBeChecked();
+    expect(window.localStorage.getItem('gym.ui-mouse-effects.v1')).toBe('false');
+  });
+
   it('shows a focused dashboard and switches among real workspace sections from the sidebar', async () => {
     window.localStorage.removeItem('gym.ui-mouse-effects.v1');
     const user = userEvent.setup();
     const memberRecords: MemberDto[] = [];
-    const plans: MembershipPlanDto[] = [];
+    const plans: MembershipPlanDto[] = [{ id: 'plan-ui-default', code: 'DEFAULT', name: 'اشتراك تجريبي', nameEn: 'Test membership', kind: 'monthly', durationDays: null, durationMonths: 1, visitCount: null, priceMinor: 50000, currencyCode: 'EGP', taxRateBps: 0, maxFreezeDays: 30, maxFreezesPerTerm: 1, minFreezeDays: 1, isActive: true }];
     const subscriptions: MembershipDto[] = [];
     const attendanceEntries: AttendanceEntryDto[] = [];
     const trainerRecords: TrainerDto[] = [];
@@ -303,7 +345,7 @@ describe('Modern design system primitives & shell integrity', () => {
           const member = memberRecords[0]!;
           const entry: AttendanceEntryDto = { id: `attendance-ui-${attendanceEntries.length + 1}`, memberId: member.id, memberName: member.fullName, memberNo: member.memberNo, membershipId: 'membership-ui', checkInAt: '2026-12-10T12:00:00.000Z', checkOutAt: null, businessDate: '2026-12-10', method: String(payload?.['method'] ?? 'search'), durationMinutes: null, isManualOverride: false };
           attendanceEntries.unshift(entry);
-          return ok({ allowed: true, entry, warnings: [], scanDetails: { memberName: member.fullName, memberNo: member.memberNo, planName: 'الأساسية', startDate: '2026-12-10', endDate: '2027-01-09', daysRemaining: 30, visitsRemaining: null, status: 'active', lastAttendanceAt: null } });
+          return ok({ allowed: true, entry, warnings: [], scanDetails: { memberName: member.fullName, memberNo: member.memberNo, planName: 'الأساسية', startDate: '2026-12-10', endDate: '2027-01-09', daysRemaining: 30, visitsRemaining: null, status: 'active', lastAttendanceAt: null, paymentStatus: 'partial', totalAmountMinor: 50000, paidAmountMinor: 25000, outstandingAmountMinor: 25000, paymentMethods: [{ name: 'محفظة إلكترونية', nameEn: 'Mobile wallet', amountMinor: 25000 }] } });
         }
         if (cmd === 'attendance.checkOut') {
           const entry = attendanceEntries[0]!;
@@ -320,10 +362,11 @@ describe('Modern design system primitives & shell integrity', () => {
           return ok(plan);
         }
         if (cmd === 'memberships.create') {
-          const member = memberRecords[0]!;
-          const plan = plans[0]!;
+          const member = memberRecords.find((row) => row.id === payload?.['memberId']) ?? memberRecords[0]!;
+          const plan = plans.find((row) => row.id === payload?.['planId']) ?? plans[0]!;
+          const sequence = subscriptions.length + 1;
           const subscription: MembershipDto = {
-            id: 'membership-ui', membershipNo: 'SUB-000001', memberId: member.id, memberName: member.fullName,
+            id: `membership-ui-${sequence}`, membershipNo: `SUB-${String(sequence).padStart(6, '0')}`, memberId: member.id, memberName: member.fullName,
             planId: plan.id, planName: plan.name, startDate: '2026-12-10', endDate: '2027-01-09',
             totalVisits: null, usedVisits: 0, lifecycle: 'active', status: 'active', totalAmountMinor: plan.priceMinor,
             paidAmountMinor: 0, invoiceId: 'invoice-ui', createdAt: '2026-12-10T10:00:00Z', qrPayload: null, barcodeValue: 'GMB-INITIAL0123456789ABCDEF0123456789ABCDEF0123456789', activeBarcodeId: 'barcode-ui',
@@ -332,8 +375,8 @@ describe('Modern design system primitives & shell integrity', () => {
           return ok(subscription);
         }
         if (cmd === 'memberships.barcode.printed') return ok({ barcodeId: 'barcode-ui', printedAt: '2026-12-10T12:00:00.000Z' });
-        if (cmd === 'memberships.barcode.reissue') return ok({ membershipId: 'membership-ui', membershipNo: 'SUB-000001', barcodeId: 'barcode-ui-reissued', barcodeValue: 'GMB-REISSUED0123456789ABCDEF0123456789ABCDEF0123456789' });
-        if (cmd === 'memberships.qr.reissue') return ok({ membershipId: 'membership-ui', membershipNo: 'SUB-000001', qrPayload: 'gym-membership:v1:rotated-qr-token-ui' });
+        if (cmd === 'memberships.barcode.reissue') { const subscription = subscriptions.find((row) => row.id === payload?.['membershipId']) ?? subscriptions[0]!; return ok({ membershipId: subscription.id, membershipNo: subscription.membershipNo, barcodeId: 'barcode-ui-reissued', barcodeValue: 'GMB-REISSUED0123456789ABCDEF0123456789ABCDEF0123456789' }); }
+        if (cmd === 'memberships.qr.reissue') { const subscription = subscriptions.find((row) => row.id === payload?.['membershipId']) ?? subscriptions[0]!; return ok({ membershipId: subscription.id, membershipNo: subscription.membershipNo, qrPayload: 'gym-membership:v1:rotated-qr-token-ui' }); }
         if (cmd === 'memberships.barcode.cancel') return ok({ barcodeId: 'barcode-ui', status: 'cancelled' });
         if (cmd === 'memberships.barcode.history') return ok([]);
         if (cmd === 'members.create') {
@@ -389,8 +432,10 @@ describe('Modern design system primitives & shell integrity', () => {
     expect(screen.getByRole('heading', { name: 'المؤشرات المالية' })).toBeInTheDocument();
     expect(screen.getByText('المقبوضات')).toBeInTheDocument();
     expect(screen.getByText('أرصدة غير محصلة')).toBeInTheDocument();
+    expect(screen.getByText('صافي الحركة النقدية')).toBeInTheDocument();
+    const financeSection = screen.getByRole('heading', { name: 'المؤشرات المالية' }).closest('section');
+    expect(financeSection?.querySelectorAll('.dashboard-stat')).toHaveLength(4);
     expect(screen.getByText(/منتهية: 0/)).toBeInTheDocument();
-    expect(screen.queryByText(/صافي الحركة النقدية/)).not.toBeInTheDocument();
     const quickRanges = screen.getByRole('group', { name: 'فترات سريعة' });
     expect(quickRanges).toBeInTheDocument();
     expect(within(quickRanges).getAllByRole('button')[0]).toHaveAccessibleName('كل الوقت');
@@ -418,7 +463,7 @@ describe('Modern design system primitives & shell integrity', () => {
     await user.click(backToDashboard);
     expect(await screen.findByRole('heading', { name: 'لوحة التحكم' })).toBeInTheDocument();
     await user.click(within(nav).getByRole('button', { name: 'الأعضاء' }));
-    expect(await screen.findByText('لا توجد سجلات مطابقة للفلاتر الحالية.')).toBeInTheDocument();
+    expect(await screen.findByText('لا يوجد أعضاء حتى الآن.')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'إضافة عضو' }));
     const addMemberDialog = screen.getByRole('dialog', { name: 'إضافة عضو جديد' });
     expect(within(addMemberDialog).getByText('يُنشأ كود العضوية تلقائيًا عند الحفظ.')).toBeInTheDocument();
@@ -429,6 +474,12 @@ describe('Modern design system primitives & shell integrity', () => {
     expect(internalNotes).toHaveAttribute('rows', '4');
     expect(internalNotes).toHaveClass('min-h-28');
     expect(within(addMemberDialog).getByText('للاستخدام الإداري في متابعة العضو داخل النادي.')).toBeInTheDocument();
+    const memberPlanSelector = within(addMemberDialog).getByLabelText('الاشتراك');
+    expect(memberPlanSelector).toHaveTextContent('اشتراك تجريبي');
+    await user.click(memberPlanSelector);
+    expect(screen.queryByRole('option', { name: 'اختر الاشتراك' })).not.toBeInTheDocument();
+    expect(screen.getByRole('option', { name: /اشتراك تجريبي/ })).toBeInTheDocument();
+    await user.keyboard('{Escape}');
     for (const removedLabel of ['الاسم بالإنجليزية', 'البريد الإلكتروني', 'تاريخ الميلاد', 'اسم جهة الطوارئ', 'هاتف الطوارئ', 'صلة القرابة']) {
       expect(within(addMemberDialog).queryByLabelText(removedLabel)).not.toBeInTheDocument();
     }
@@ -448,6 +499,7 @@ describe('Modern design system primitives & shell integrity', () => {
     await user.click(within(generatedMemberCard).getByRole('button', { name: 'إلغاء' }));
     expect(await screen.findByText('مريم صلاح')).toBeInTheDocument();
     expect(screen.getByText('MEM-000001')).toBeInTheDocument();
+    expect(invokeMock).toHaveBeenCalledWith('memberships.create', expect.objectContaining({ memberId: 'member-created-ui', planId: 'plan-ui-default' }));
     await user.click(screen.getByRole('button', { name: 'بطاقة العضو' }));
     const memberCard = screen.getByRole('dialog', { name: 'بطاقة العضو' });
     expect(await within(memberCard).findByRole('img', { name: 'باركود العضو MEM-000001' })).toBeInTheDocument();
@@ -455,12 +507,28 @@ describe('Modern design system primitives & shell integrity', () => {
     expect(within(memberCard).getByText('امسح باركود رقم العضو للعثور عليه والتحقق من اشتراكه الساري.')).toBeInTheDocument();
     await user.click(within(memberCard).getByRole('button', { name: 'إلغاء' }));
     const membersTable = screen.getByText('مريم صلاح').closest('table');
-    expect(membersTable?.querySelector('thead th')).toHaveTextContent('العضو / الكود');
+    expect(membersTable?.querySelector('thead th:nth-child(2)')).toHaveTextContent('العضو / الكود');
+    const selectAllMembers = within(membersTable as HTMLElement).getByRole('checkbox', { name: 'تحديد كل الأعضاء المعروضين' });
+    await user.click(selectAllMembers);
+    expect(selectAllMembers).toBeChecked();
+    expect(screen.getByRole('button', { name: 'تطبيق الحالة' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'أرشفة المحددين' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'حذف المحددين نهائيًا' })).toBeInTheDocument();
     const memberRow = screen.getByText('مريم صلاح').closest('tr');
+    expect(within(memberRow as HTMLElement).getByRole('checkbox', { name: 'تحديد العضو مريم صلاح' })).toBeChecked();
     expect(memberRow?.querySelector('td:last-child')).toHaveClass('text-center');
     expect(within(memberRow as HTMLElement).getByRole('button', { name: 'تعديل' })).toHaveClass('bg-[var(--gym-primary)]');
     expect(within(memberRow as HTMLElement).queryByRole('button', { name: 'أرشفة' })).not.toBeInTheDocument();
     expect(within(memberRow as HTMLElement).getByRole('button', { name: 'حذف مريم صلاح' })).toHaveAttribute('data-variant', 'danger');
+    await user.click(screen.getByRole('button', { name: 'أرشفة المحددين' }));
+    const bulkArchiveDialog = screen.getByRole('dialog', { name: 'أرشفة الأعضاء المحددين' });
+    expect(within(bulkArchiveDialog).getByLabelText('سبب الأرشفة')).toBeRequired();
+    await user.click(within(bulkArchiveDialog).getByRole('button', { name: 'إلغاء' }));
+    await user.click(screen.getByRole('button', { name: 'حذف المحددين نهائيًا' }));
+    const bulkDeleteDialog = screen.getByRole('dialog', { name: 'تأكيد حذف الأعضاء المحددين' });
+    expect(within(bulkDeleteDialog).getByText(/لا يمكن التراجع عن ذلك/)).toBeInTheDocument();
+    await user.click(within(bulkDeleteDialog).getByRole('button', { name: 'إلغاء' }));
+    memberRecords.push({ ...memberRecords[0]!, id: 'member-bulk-ui', memberNo: 'MEM-000002', fullName: 'عضو اختبار الحذف الجماعي', phone: '01009998877' });
 
     await user.click(within(nav).getByRole('button', { name: 'الاشتراكات' }));
     expect(await screen.findByRole('heading', { name: 'الاشتراكات والباقات' })).toBeInTheDocument();
@@ -481,7 +549,7 @@ describe('Modern design system primitives & shell integrity', () => {
     expect(within(membershipRow).getByRole('button', { name: 'إدارة البطاقة' })).toHaveAttribute('data-variant', 'primary');
     expect(within(membershipRow).getAllByRole('button')).toHaveLength(1);
     const initialBarcodeCard = screen.getByRole('dialog', { name: 'معاينة بطاقة العضوية' });
-    expect(await within(initialBarcodeCard).findByRole('img', { name: /باركود الاشتراك SUB-000001/ })).toBeInTheDocument();
+    expect(await within(initialBarcodeCard).findByRole('img', { name: /باركود الاشتراك SUB-000002/ })).toBeInTheDocument();
     const printMock = vi.spyOn(window, 'print').mockImplementation(() => undefined);
     await user.click(within(initialBarcodeCard).getByRole('button', { name: /طباعة \/ إعادة طباعة/ }));
     expect(printMock).toHaveBeenCalledOnce();
@@ -500,7 +568,7 @@ describe('Modern design system primitives & shell integrity', () => {
     await user.click(within(membershipRow).getByRole('button', { name: 'إدارة البطاقة' }));
     const renewBarcodeDialog = screen.getByRole('dialog', { name: 'بطاقة الاشتراك' });
     await user.click(within(renewBarcodeDialog).getByRole('button', { name: 'استبدال' }));
-    expect(invokeMock).toHaveBeenCalledWith('memberships.barcode.reissue', expect.objectContaining({ membershipId: 'membership-ui' }));
+    expect(invokeMock).toHaveBeenCalledWith('memberships.barcode.reissue', expect.objectContaining({ membershipId: 'membership-ui-1' }));
     await user.click(within(screen.getByRole('dialog', { name: 'معاينة بطاقة العضوية' })).getByRole('button', { name: 'إلغاء' }));
 
     await user.click(within(nav).getByRole('button', { name: 'الحضور والانصراف' }));
@@ -509,6 +577,9 @@ describe('Modern design system primitives & shell integrity', () => {
     expect(invokeMock).toHaveBeenCalledWith('attendance.checkIn', expect.objectContaining({ method: 'barcode', lookup: 'GMB-INITIAL0123456789ABCDEF0123456789ABCDEF0123456789' }));
     expect(await screen.findByText('تم تسجيل الحضور')).toBeInTheDocument();
     expect(screen.getByText('داخل الجيم')).toBeInTheDocument();
+    expect(screen.getByText('مدفوع جزئيًا')).toBeInTheDocument();
+    expect(screen.getByText(/محفظة إلكترونية/)).toBeInTheDocument();
+    expect(screen.getByText(/المبلغ المدفوع/)).toBeInTheDocument();
     await user.type(screen.getByLabelText('بحث العضو أو مسح الرمز'), 'GMB-INVALID1234567890{Tab}');
     expect(invokeMock).toHaveBeenCalledWith('attendance.checkIn', expect.objectContaining({ method: 'barcode', lookup: 'GMB-INVALID1234567890' }));
     expect((await screen.findAllByText('الباركود غير صالح.')).length).toBeGreaterThanOrEqual(1);
@@ -645,6 +716,10 @@ describe('Modern design system primitives & shell integrity', () => {
     await user.click(within(settingsNav).getByRole('button', { name: 'اللغة' }));
     expect(screen.getByText('لغة الواجهة')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'English' })).toBeInTheDocument();
+    await user.click(within(settingsNav).getByRole('button', { name: 'تحديث التطبيق' }));
+    expect(screen.getByRole('heading', { name: 'تحديث البرنامج للمستخدمين' })).toBeInTheDocument();
+    expect(await screen.findByText('متاح في التطبيق المثبّت فقط')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'تحقق من التحديث' })).toBeDisabled();
     await user.click(within(settingsNav).getByRole('button', { name: 'النسخ الاحتياطي' }));
 
     await user.click(screen.getByRole('button', { name: 'النسخ الاحتياطية الموثّقة' }));
@@ -668,16 +743,28 @@ describe('Modern design system primitives & shell integrity', () => {
     expect(screen.getByRole('button', { name: 'طي القائمة الجانبية' })).toBeInTheDocument();
 
     await user.click(within(nav).getByRole('button', { name: 'الأعضاء' }));
+    const originalMemberRow = await screen.findByText('مريم صلاح').then((element) => element.closest('tr') as HTMLElement);
+    const originalMemberCheckbox = within(originalMemberRow).getByRole('checkbox', { name: 'تحديد العضو مريم صلاح' });
+    if ((originalMemberCheckbox as HTMLInputElement).checked) await user.click(originalMemberCheckbox);
+    const bulkMemberRow = await screen.findByText('عضو اختبار الحذف الجماعي').then((element) => element.closest('tr') as HTMLElement);
+    await user.click(within(bulkMemberRow).getByRole('checkbox', { name: 'تحديد العضو عضو اختبار الحذف الجماعي' }));
+    await user.click(screen.getByRole('button', { name: 'حذف المحددين نهائيًا' }));
+    const confirmBulkDelete = screen.getByRole('dialog', { name: 'تأكيد حذف الأعضاء المحددين' });
+    await user.click(within(confirmBulkDelete).getByRole('button', { name: 'حذف نهائي' }));
+    await waitFor(() => expect(invokeMock).toHaveBeenCalledWith('members.delete', expect.objectContaining({ id: 'member-bulk-ui' })));
+    expect(await screen.findByText('مريم صلاح')).toBeInTheDocument();
+    expect(screen.queryByText('عضو اختبار الحذف الجماعي')).not.toBeInTheDocument();
+
     const browserConfirmation = vi.spyOn(window, 'confirm').mockReturnValue(false);
     await user.click(await screen.findByRole('button', { name: 'حذف مريم صلاح' }));
     const deleteDialog = await screen.findByRole('alertdialog', { name: 'تأكيد حذف العضو' });
     expect(within(deleteDialog).getByText('سيُحذف ملف العضو نهائيًا مع جميع سجلاته المرتبطة وسجلات التدقيق الخاصة به، ولا يمكن التراجع عن ذلك.')).toBeInTheDocument();
-    expect(within(deleteDialog).getByRole('button', { name: 'إلغاء' })).toHaveAttribute('data-variant', 'danger');
-    expect(invokeMock).not.toHaveBeenCalledWith('members.delete', expect.anything());
+    expect(within(deleteDialog).getByRole('button', { name: 'إلغاء' })).toHaveAttribute('data-variant', 'outline');
+    expect(invokeMock).not.toHaveBeenCalledWith('members.delete', expect.objectContaining({ id: 'member-created-ui' }));
     expect(browserConfirmation).not.toHaveBeenCalled();
     await user.click(within(deleteDialog).getByRole('button', { name: 'حذف' }));
     expect(invokeMock).toHaveBeenCalledWith('members.delete', expect.objectContaining({ id: 'member-created-ui' }));
-    expect(await screen.findByText('لا توجد سجلات مطابقة للفلاتر الحالية.')).toBeInTheDocument();
+    expect(await screen.findByText('لا يوجد أعضاء حتى الآن.')).toBeInTheDocument();
     browserConfirmation.mockRestore();
   }, 30_000);
 });

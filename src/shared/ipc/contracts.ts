@@ -8,6 +8,25 @@ import type { BackupTrigger } from './types';
 
 export const GYM_CMD_CHANNEL = 'gym:cmd';
 export const GYM_EVENT_CHANNEL = 'gym:event';
+export const GYM_UPDATE_CHANNEL = 'gym:update';
+export const GYM_UPDATE_EVENT_CHANNEL = 'gym:update-state';
+
+export type AppUpdateStatus = 'unsupported' | 'idle' | 'checking' | 'available' | 'not-available' | 'downloading' | 'downloaded' | 'installing' | 'error';
+export type AppUpdateAction = 'state' | 'check' | 'download' | 'install';
+export interface AppUpdateState {
+  status: AppUpdateStatus;
+  currentVersion: string;
+  availableVersion: string | null;
+  percent: number | null;
+  message: string | null;
+}
+export interface AppUpdateBridge {
+  getState(): Promise<AppUpdateState>;
+  check(): Promise<AppUpdateState>;
+  download(): Promise<AppUpdateState>;
+  install(): Promise<AppUpdateState>;
+  onState(listener: (state: AppUpdateState) => void): () => void;
+}
 export const IPC_PAYLOAD_MAX_CHARS = 1_000_000;
 
 const emptyInput = z.object({}).strict();
@@ -91,6 +110,7 @@ export const IPC_COMMANDS = {
     sessionToken: sessionTokenInput, direction: z.enum(['in', 'out']), cashboxId: z.string().min(1).max(80), categoryId: z.string().min(1).max(80),
     paymentMethodId: z.string().min(1).max(80), amountMinor: z.number().int().positive().max(100_000_000_000), description: z.string().trim().min(3).max(240),
     businessDate: z.iso.date(), reference: z.string().trim().max(120).nullable().optional(), reason: z.string().trim().max(300).nullable().optional(),
+    sourceType: z.enum(['manual', 'class']).optional(),
   }).strict(),
   'finance.collectInvoice': z.object({ sessionToken: sessionTokenInput, invoiceId: z.string().min(1).max(80), cashboxId: z.string().min(1).max(80),
     paymentMethodId: z.string().min(1).max(80), amountMinor: z.number().int().positive().max(100_000_000_000), paidAtDate: z.iso.date(), reference: z.string().trim().max(120).nullable().optional() }).strict(),
@@ -172,6 +192,7 @@ export const IPC_COMMANDS = {
   'memberships.create': z.object({
     sessionToken: sessionTokenInput, memberId: z.string().uuid(), planId: z.string().uuid(), startDate: z.iso.date().nullable().optional(),
     discountMinor: z.number().int().min(0).max(100_000_000).optional(), discountReason: z.string().trim().min(5).max(300).nullable().optional(),
+    changeTiming: z.enum(['immediate', 'after_current']).optional(),
   }).strict(),
   'memberships.qr.reissue': z.object({ sessionToken: sessionTokenInput, membershipId: z.string().uuid() }).strict(),
   'memberships.barcode.reissue': z.object({ sessionToken: sessionTokenInput, membershipId: z.string().uuid() }).strict(),
@@ -546,7 +567,7 @@ export interface FinanceTransactionDto {
 }
 export interface FinanceOverviewDto {
   range: { fromDate: string; toDate: string };
-  summary: { cashInMinor: number; cashOutMinor: number; netCashMovementMinor: number; transactionCount: number };
+  summary: { cashInMinor: number; cashOutMinor: number; netCashMovementMinor: number; transactionCount: number; walkInIncomeByCurrency: Array<{ currencyCode: string; amountMinor: number }> };
   cashboxes: Array<{ id: string; code: string; name: string; nameEn: string | null; currencyCode: string; balanceMinor: number; isDefault: boolean; allowNegative: boolean }>;
   incomeCategories: Array<{ id: string; code: string; name: string; nameEn: string; sourceType: string }>;
   expenseCategories: Array<{ id: string; code: string; name: string; nameEn: string; kind: string }>;
@@ -557,6 +578,8 @@ export interface FinanceOverviewDto {
 export interface AttendanceScanDetailsDto {
   memberName: string; memberNo: string; planName: string | null; startDate: string | null; endDate: string | null;
   daysRemaining: number | null; visitsRemaining: number | null; status: 'active' | 'expiring_soon' | 'expired' | 'frozen' | 'none'; lastAttendanceAt: string | null;
+  paymentStatus: 'paid' | 'partial' | 'unpaid' | 'unknown'; totalAmountMinor: number | null; paidAmountMinor: number | null; outstandingAmountMinor: number | null;
+  paymentMethods: Array<{ name: string; nameEn: string; amountMinor: number }>;
 }
 export type AttendanceCheckInDto =
   | { allowed: true; entry: AttendanceEntryDto; warnings: string[]; scanDetails?: AttendanceScanDetailsDto }
@@ -644,6 +667,7 @@ export interface GymBridge {
   readonly platform: string;
   invoke<K extends IpcCommandKey>(command: K, payload: IpcCommandInput<K>): Promise<Result<IpcCommandOutputs[K]>>;
   onEvent(event: GymEventName, listener: (data: unknown) => void): () => void;
+  readonly updates?: AppUpdateBridge;
 }
 
 export function isAllowedCommand(command: string): command is IpcCommandKey {

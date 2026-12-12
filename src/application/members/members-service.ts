@@ -2,7 +2,7 @@ import { and, asc, count, desc, eq, like, or, sql } from 'drizzle-orm';
 import type { ServiceRuntime } from '../context';
 import type { Actor } from '../../security/rbac';
 import { requirePermission } from '../../security/rbac';
-import { members } from '../../db/schema';
+import { auditLogs, members } from '../../db/schema';
 import type { AttendanceEntryDto, MemberDto, MemberListDto, MemberProfileDto, MembershipDto } from '../../shared/ipc/contracts';
 import { deriveMembershipStatus } from '../../domain/memberships/engine';
 import { AppError } from '../../shared/errors';
@@ -250,7 +250,24 @@ export class MembersService {
     const phoneAlt = fields.phoneAlt ? normalizePhoneForEgypt(fields.phoneAlt)?.national ?? fields.phoneAlt.trim() : null;
     const id = newId();
     return this.runtime.db.tx((tx) => {
-      const memberNo = this.runtime.nextNumber(tx, 'member_no');
+      const occupiedMemberNumbers = new Set(tx.select({ memberNo: members.memberNo }).from(members).all().map((row) => row.memberNo));
+      const deletedMemberAudits = tx.select({ beforeJson: auditLogs.beforeJson }).from(auditLogs)
+        .where(and(eq(auditLogs.action, 'members.delete'), eq(auditLogs.entityType, 'member')))
+        .orderBy(asc(auditLogs.seq)).all();
+      let memberNo: string | null = null;
+      for (const audit of deletedMemberAudits) {
+        if (!audit.beforeJson) continue;
+        try {
+          const previousMember = JSON.parse(audit.beforeJson) as { memberNo?: unknown };
+          if (typeof previousMember.memberNo === 'string' && !occupiedMemberNumbers.has(previousMember.memberNo)) {
+            memberNo = previousMember.memberNo;
+            break;
+          }
+        } catch {
+          // Ignore malformed legacy audit snapshots; normal sequence allocation remains available.
+        }
+      }
+      memberNo ??= this.runtime.nextNumber(tx, 'member_no');
       const now = this.runtime.nowIso();
       const values = {
         id, memberNo, fullName: fields.fullName.trim(), fullNameEn: fields.fullNameEn?.trim() || null,

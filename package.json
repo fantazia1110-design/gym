@@ -39,6 +39,7 @@
     "verify:migrations": "tsx scripts/verify-migrations.ts",
     "audit:dead-code": "knip --config knip.json",
     "dist:win": "npm run build && electron-builder --win nsis --x64",
+    "release:win": "npm run build && electron-builder --win nsis --x64 --publish always",
     "dist:dir": "npm run build && electron-builder --dir"
   },
   "dependencies": {
@@ -58,6 +59,7 @@
     "clsx": "^2.1.1",
     "date-fns": "^4.4.0",
     "drizzle-orm": "^0.45.4",
+    "electron-updater": "^6.8.11",
     "exceljs": "^4.4.0",
     "jsbarcode": "^3.12.3",
     "lucide-react": "^1.89.0",
@@ -91,5 +93,13 @@
     "typescript": "^5.9.3",
     "vite": "^8.4.2",
     "vitest": "^5.1.2"
+  },
+  "build": {
+    "appId": "com.fantazia1110.gym",
+    "productName": "Gym Management System",
+    "directories": { "output": "release" },
+    "publish": [{ "provider": "github", "owner": "fantazia1110-design", "repo": "gym", "releaseType": "release" }],
+    "win": { "target": [{ "target": "nsis", "arch": ["x64"] }] },
+    "nsis": { "oneClick": false, "perMachine": false, "allowToChangeInstallationDirectory": true }
   }
 }

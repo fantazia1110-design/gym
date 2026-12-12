@@ -49,5 +49,9 @@ describe('FinanceService', () => {
     expect(overview.transactions.length).toBe(6);
     const audit = handle.db.orm.select().from(auditLogs).orderBy(asc(auditLogs.seq)).all();
     expect(verifyAuditChain(audit).valid).toBe(true);
+
+    service.record(actor, { direction: 'in', cashboxId: 'cashbox-test-main', categoryId: 'inc-class', paymentMethodId: 'pm-cash', amountMinor: 2000, description: 'دخول منفرد', businessDate: '2026-12-10', sourceType: 'class' });
+    expect(service.overview(actor, { fromDate: '2026-12-10', toDate: '2026-12-10' }).summary.walkInIncomeByCurrency).toEqual([{ currencyCode: 'EGP', amountMinor: 2000 }]);
+    expect(() => service.record(actor, { direction: 'in', cashboxId: 'cashbox-test-main', categoryId: 'inc-other', paymentMethodId: 'pm-cash', amountMinor: 2000, description: 'دخول منفرد', businessDate: '2026-12-10', sourceType: 'class' })).toThrowError(expect.objectContaining({ code: 'VALIDATION_ERROR' }));
   });
 });

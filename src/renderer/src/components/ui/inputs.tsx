@@ -108,7 +108,7 @@ function popupPosition(anchor: HTMLElement, optionCount: number, direction?: 'lt
   const gap = 6;
   const availableBelow = Math.max(0, window.innerHeight - rect.bottom - margin - gap);
   const availableAbove = Math.max(0, rect.top - margin - gap);
-  const preferredHeight = Math.min(320, Math.max(48, optionCount * 40 + 12));
+  const preferredHeight = Math.min(360, Math.max(120, optionCount * 40 + 62));
   const placement: PopupPosition['placement'] =
     availableBelow >= Math.min(preferredHeight, 180) || availableBelow >= availableAbove ? 'below' : 'above';
   const maxHeight = Math.max(56, Math.min(320, placement === 'below' ? availableBelow : availableAbove));
@@ -163,7 +163,14 @@ export const SelectInput = forwardRef<HTMLSelectElement, SelectInputProps>(funct
   const selectedOption = options.find((option) => option.value === selectedValue) ?? options[selectedIndex];
   const [open, setOpen] = useState(false);
   const [activeIndex, setActiveIndex] = useState(selectedIndex);
+  const [searchTerm, setSearchTerm] = useState('');
   const [position, setPosition] = useState<PopupPosition | null>(null);
+  const searchInputRef = useRef<HTMLInputElement>(null);
+  const normalizedSearchTerm = searchTerm.trim().toLocaleLowerCase();
+  const filteredOptions = useMemo(() => options
+    .map((option, index) => ({ option, index }))
+    .filter(({ option }) => !normalizedSearchTerm || option.searchText.toLocaleLowerCase().includes(normalizedSearchTerm)),
+  [normalizedSearchTerm, options]);
 
   useImperativeHandle(forwardedRef, () => nativeSelectRef.current as HTMLSelectElement, []);
 
@@ -173,6 +180,7 @@ export const SelectInput = forwardRef<HTMLSelectElement, SelectInputProps>(funct
 
   const openMenu = () => {
     if (disabled) return;
+    setSearchTerm('');
     setActiveIndex(selectedIndex);
     refreshPosition();
     setOpen(true);
@@ -186,6 +194,7 @@ export const SelectInput = forwardRef<HTMLSelectElement, SelectInputProps>(funct
   useEffect(() => {
     if (!open) return;
     refreshPosition();
+    searchInputRef.current?.focus();
     const onOutsidePointer = (event: PointerEvent) => {
       const target = event.target as Node | null;
       if (target && (triggerRef.current?.contains(target) || popupRef.current?.contains(target))) return;
@@ -219,6 +228,7 @@ export const SelectInput = forwardRef<HTMLSelectElement, SelectInputProps>(funct
   };
 
   const onTriggerBlur = (event: React.FocusEvent<HTMLButtonElement>) => {
+    if (event.relatedTarget instanceof Node && popupRef.current?.contains(event.relatedTarget)) return;
     onBlur?.(event);
     closeMenu();
   };
@@ -226,7 +236,7 @@ export const SelectInput = forwardRef<HTMLSelectElement, SelectInputProps>(funct
   const onTriggerKeyDown = (event: KeyboardEvent<HTMLButtonElement>) => {
     onKeyDown?.(event);
     if (event.defaultPrevented) return;
-    const enabled = options.map((option, index) => option.disabled ? -1 : index).filter((index) => index >= 0);
+    const enabled = filteredOptions.filter(({ option }) => !option.disabled).map(({ index }) => index);
     if (event.key === 'Escape' && open) {
       event.preventDefault();
       closeMenu(true);
@@ -239,8 +249,11 @@ export const SelectInput = forwardRef<HTMLSelectElement, SelectInputProps>(funct
         return;
       }
       const direction = event.key === 'ArrowDown' ? 1 : -1;
+      if (enabled.length === 0) return;
       const currentPosition = enabled.indexOf(activeIndex);
-      const nextPosition = (currentPosition + direction + enabled.length) % enabled.length;
+      const nextPosition = currentPosition < 0
+        ? (direction > 0 ? 0 : enabled.length - 1)
+        : (currentPosition + direction + enabled.length) % enabled.length;
       setActiveIndex(enabled[nextPosition] ?? selectedIndex);
       return;
     }
@@ -267,42 +280,83 @@ export const SelectInput = forwardRef<HTMLSelectElement, SelectInputProps>(funct
       : (window.getComputedStyle(triggerRef.current!).direction || document.documentElement.dir || (document.documentElement.lang.startsWith('ar') ? 'rtl' : 'ltr')) as 'ltr' | 'rtl')
     : undefined;
   let previousGroup: string | undefined;
+  const searchLabel = typeof document !== 'undefined' && document.documentElement.lang.startsWith('ar') ? 'بحث في الخيارات' : 'Search options';
+  const noOptionsLabel = typeof document !== 'undefined' && document.documentElement.lang.startsWith('ar') ? 'لا توجد خيارات مطابقة' : 'No matching options';
   const popup = open && position && typeof document !== 'undefined'
     ? createPortal(
         <div
           ref={popupRef}
-          id={listboxId}
-          role="listbox"
-          aria-label={ariaLabel}
-          aria-labelledby={ariaLabelledBy}
           dir={popupDirection}
           className="gym-select-popup"
           data-placement={position.placement}
           style={{ top: position.top, left: position.left, width: position.width, maxHeight: position.maxHeight }}
         >
-          {options.map((option, index) => {
-            const showGroup = option.group && option.group !== previousGroup;
-            previousGroup = option.group;
-            return (
-              <div key={`${option.value}-${index}`}>
-                {showGroup ? <div className="gym-select-group-label">{option.group}</div> : null}
-                <div
-                  id={`${optionIdPrefix}-${index}`}
-                  role="option"
-                  aria-selected={option.value === selectedValue}
-                  aria-disabled={option.disabled || undefined}
-                  data-active={index === activeIndex || undefined}
-                  className={cn('gym-select-option', option.value === selectedValue && 'is-selected', option.disabled && 'is-disabled')}
-                  onPointerMove={() => { if (!option.disabled) setActiveIndex(index); }}
-                  onMouseDown={(event) => event.preventDefault()}
-                  onClick={() => chooseOption(option)}
-                >
-                  <span className="min-w-0 flex-1 whitespace-normal break-words">{option.label}</span>
-                  {option.value === selectedValue ? <Check aria-hidden="true" className="size-4 shrink-0" /> : null}
+          <input
+            ref={searchInputRef}
+            type="search"
+            role="searchbox"
+            aria-label={searchLabel}
+            autoComplete="off"
+            className="gym-select-search control-base"
+            placeholder={searchLabel}
+            value={searchTerm}
+            onChange={(event) => {
+              const nextSearch = event.currentTarget.value;
+              setSearchTerm(nextSearch);
+              const normalized = nextSearch.trim().toLocaleLowerCase();
+              const firstMatch = options.findIndex((option) => !option.disabled && (!normalized || option.searchText.toLocaleLowerCase().includes(normalized)));
+              setActiveIndex(firstMatch >= 0 ? firstMatch : selectedIndex);
+            }}
+            onKeyDown={(event) => {
+              if (event.key === 'Escape') {
+                event.preventDefault();
+                closeMenu(true);
+                return;
+              }
+              if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+                event.preventDefault();
+                const enabled = filteredOptions.filter(({ option }) => !option.disabled).map(({ index }) => index);
+                if (!enabled.length) return;
+                const direction = event.key === 'ArrowDown' ? 1 : -1;
+                const currentPosition = enabled.indexOf(activeIndex);
+                const nextPosition = currentPosition < 0
+                  ? (direction > 0 ? 0 : enabled.length - 1)
+                  : (currentPosition + direction + enabled.length) % enabled.length;
+                setActiveIndex(enabled[nextPosition] ?? selectedIndex);
+                return;
+              }
+              if (event.key === 'Enter') {
+                event.preventDefault();
+                const option = options[activeIndex];
+                if (option && filteredOptions.some(({ index }) => index === activeIndex)) chooseOption(option);
+              }
+            }}
+          />
+          <div id={listboxId} role="listbox" aria-label={ariaLabel} aria-labelledby={ariaLabelledBy} dir={popupDirection}>
+            {filteredOptions.length > 0 ? filteredOptions.map(({ option, index }) => {
+              const showGroup = option.group && option.group !== previousGroup;
+              previousGroup = option.group;
+              return (
+                <div key={`${option.value}-${index}`}>
+                  {showGroup ? <div className="gym-select-group-label">{option.group}</div> : null}
+                  <div
+                    id={`${optionIdPrefix}-${index}`}
+                    role="option"
+                    aria-selected={option.value === selectedValue}
+                    aria-disabled={option.disabled || undefined}
+                    data-active={index === activeIndex || undefined}
+                    className={cn('gym-select-option', option.value === selectedValue && 'is-selected', option.disabled && 'is-disabled')}
+                    onPointerMove={() => { if (!option.disabled) setActiveIndex(index); }}
+                    onMouseDown={(event) => event.preventDefault()}
+                    onClick={() => chooseOption(option)}
+                  >
+                    <span className="min-w-0 flex-1 whitespace-normal break-words">{option.label}</span>
+                    {option.value === selectedValue ? <Check aria-hidden="true" className="size-4 shrink-0" /> : null}
+                  </div>
                 </div>
-              </div>
-            );
-          })}
+              );
+            }) : <div className="gym-select-no-results" role="status">{noOptionsLabel}</div>}
+          </div>
         </div>,
         document.body,
       )

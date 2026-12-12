@@ -8,6 +8,8 @@ import { toErrorPayload } from '../shared/errors';
 import { registerIpcMain } from './ipc/router';
 import { resolveRuntimePaths } from './runtime-paths';
 import { createMainServices, createResilientCommandHandlers, type MainServices } from './service-container';
+import { AppUpdateController } from './app-updater';
+import { GYM_UPDATE_CHANNEL, GYM_UPDATE_EVENT_CHANNEL, type AppUpdateAction, type AppUpdateState } from '../shared/ipc/contracts';
 import { applyContentSecurityPolicy, hardenWebContents, isTrustedRendererUrl } from './window-security';
 
 const devServerUrl = process.env['GYM_DEV_SERVER_URL'] || undefined;
@@ -108,6 +110,23 @@ function bootstrapMain(): void {
     (url) => isTrustedRendererUrl(url, rendererFilePath, devServerUrl),
     (url) => logSafe('ipc.rejected_untrusted_sender', { origin: url.slice(0, 80) }),
   );
+  const updates = new AppUpdateController();
+  updates.subscribe((state) => {
+    for (const win of BrowserWindow.getAllWindows()) {
+      if (!win.isDestroyed()) win.webContents.send(GYM_UPDATE_EVENT_CHANNEL, state);
+    }
+  });
+  ipcMain.handle(GYM_UPDATE_CHANNEL, async (event, action: unknown): Promise<AppUpdateState> => {
+    const senderUrl = event.senderFrame?.url ?? '';
+    if (!isTrustedRendererUrl(senderUrl, rendererFilePath, devServerUrl)) {
+      logSafe('update.ipc.rejected_untrusted_sender', { origin: senderUrl.slice(0, 80) });
+      return { status: 'error', currentVersion: app.getVersion(), availableVersion: null, percent: null, message: 'Update request rejected.' };
+    }
+    if (action !== 'state' && action !== 'check' && action !== 'download' && action !== 'install') {
+      return { status: 'error', currentVersion: app.getVersion(), availableVersion: null, percent: null, message: 'Unknown update action.' };
+    }
+    return action === 'state' ? updates.getState() : updates.run(action as AppUpdateAction);
+  });
 }
 
 const gotLock = app.requestSingleInstanceLock();

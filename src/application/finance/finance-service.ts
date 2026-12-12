@@ -33,9 +33,13 @@ export class FinanceService {
       cashInMinor: sql<number>`coalesce(sum(case when ${cashTransactions.direction} = 'in' then ${cashTransactions.amountMinor} else 0 end), 0)`,
       cashOutMinor: sql<number>`coalesce(sum(case when ${cashTransactions.direction} = 'out' then ${cashTransactions.amountMinor} else 0 end), 0)`,
     }).from(cashTransactions).where(and(gte(cashTransactions.businessDate, range.fromDate), lte(cashTransactions.businessDate, range.toDate), eq(cashTransactions.status, 'posted'))).get();
+    const walkInTotals = db.select({ currencyCode: cashTransactions.currencyCode, amountMinor: sql<number>`coalesce(sum(${cashTransactions.amountMinor}), 0)` })
+      .from(cashTransactions).where(and(gte(cashTransactions.businessDate, range.fromDate), lte(cashTransactions.businessDate, range.toDate),
+        eq(cashTransactions.status, 'posted'), eq(cashTransactions.direction, 'in'), eq(cashTransactions.sourceType, 'class')))
+      .groupBy(cashTransactions.currencyCode).all();
     return {
       range,
-      summary: { cashInMinor: totals?.cashInMinor ?? 0, cashOutMinor: totals?.cashOutMinor ?? 0, netCashMovementMinor: (totals?.cashInMinor ?? 0) - (totals?.cashOutMinor ?? 0), transactionCount: totals?.count ?? 0 },
+      summary: { cashInMinor: totals?.cashInMinor ?? 0, cashOutMinor: totals?.cashOutMinor ?? 0, netCashMovementMinor: (totals?.cashInMinor ?? 0) - (totals?.cashOutMinor ?? 0), transactionCount: totals?.count ?? 0, walkInIncomeByCurrency: walkInTotals.map((row) => ({ currencyCode: row.currencyCode, amountMinor: row.amountMinor })) },
       cashboxes: boxes.map((box) => ({ id: box.id, code: box.code, name: box.name, nameEn: box.nameEn, currencyCode: box.currencyCode, balanceMinor: box.currentBalanceMinor, isDefault: box.isDefault, allowNegative: box.allowNegative })),
       incomeCategories: categoriesIn.map((c) => ({ id: c.id, code: c.code, name: c.name, nameEn: c.nameEn, sourceType: c.sourceType })),
       expenseCategories: categoriesOut.map((c) => ({ id: c.id, code: c.code, name: c.name, nameEn: c.nameEn, kind: c.kind })),
@@ -44,7 +48,7 @@ export class FinanceService {
     };
   }
 
-  record(actor: Actor, input: { direction: 'in' | 'out'; cashboxId: string; categoryId: string; paymentMethodId: string; amountMinor: number; description: string; businessDate: string; reference?: string | null; reason?: string | null }): FinanceTransactionDto {
+  record(actor: Actor, input: { direction: 'in' | 'out'; cashboxId: string; categoryId: string; paymentMethodId: string; amountMinor: number; description: string; businessDate: string; reference?: string | null; reason?: string | null; sourceType?: 'manual' | 'class' }): FinanceTransactionDto {
     requirePermission(actor, 'finance:create'); this.runtime.assertModuleEnabled('finance');
     const description = normalizeDescription(input.description);
     if (!Number.isSafeInteger(input.amountMinor) || input.amountMinor < 1 || input.amountMinor > 100_000_000_000 || description.length < 3 || description.length > 240 || !validDate(input.businessDate)) throw new AppError('VALIDATION_ERROR', 'Financial entry is invalid.');
@@ -57,6 +61,9 @@ export class FinanceService {
         ? tx.select().from(incomeCategories).where(and(eq(incomeCategories.id, input.categoryId), eq(incomeCategories.isActive, true))).get()
         : tx.select().from(expenseCategories).where(and(eq(expenseCategories.id, input.categoryId), eq(expenseCategories.isActive, true))).get();
       if (!category) throw new AppError('NOT_FOUND', 'Active category was not found.');
+      if (input.sourceType === 'class' && (input.direction !== 'in' || !('sourceType' in category) || category.sourceType !== 'class')) {
+        throw new AppError('VALIDATION_ERROR', 'Walk-in income must use an active class income category.');
+      }
       const signed = input.direction === 'in' ? input.amountMinor : -input.amountMinor;
       const balance = box.currentBalanceMinor + signed;
       if (balance < 0 && !box.allowNegative) throw new AppError('STATE_CONFLICT', 'Cashbox does not allow a negative balance.');
@@ -66,7 +73,7 @@ export class FinanceService {
       tx.insert(cashTransactions).values({ id, entryNo, cashboxId: box.id, paymentMethodId: method.id, direction: input.direction,
         entryKind: input.direction === 'in' ? 'receipt' : 'expense', amountMinor: input.amountMinor, signedAmountMinor: signed,
         balanceAfterMinor: balance, currencyCode: box.currencyCode, incomeCategoryId: input.direction === 'in' ? input.categoryId : null,
-        expenseCategoryId: input.direction === 'out' ? input.categoryId : null, isOperational: true, sourceType: input.direction === 'in' ? 'manual' : 'expense',
+        expenseCategoryId: input.direction === 'out' ? input.categoryId : null, isOperational: true, sourceType: input.direction === 'in' ? (input.sourceType ?? 'manual') : 'expense',
         sourceId: expenseId ?? id, occurredAt: now, businessDate: input.businessDate, status: 'posted', reason: input.reason?.trim() || null,
         description, createdBy: actor.userId, createdAt: now }).run();
       if (input.direction === 'out') {

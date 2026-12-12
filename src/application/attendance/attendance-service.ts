@@ -2,7 +2,7 @@ import { and, desc, eq, like, or, sql } from 'drizzle-orm';
 import type { ServiceRuntime } from '../context';
 import type { Actor } from '../../security/rbac';
 import { requirePermission } from '../../security/rbac';
-import { attendance, attendanceAttempts, invoices, membershipBarcodes, membershipFreezes, membershipPlans, memberships, members } from '../../db/schema';
+import { attendance, attendanceAttempts, invoices, membershipBarcodes, membershipFreezes, membershipPlans, memberships, members, paymentMethods, payments } from '../../db/schema';
 import { newId } from '../../shared/ids';
 import { evaluateEntry } from '../../domain/attendance/policy';
 import { digitsOnly, normalizeSearchText } from '../../domain/text/normalize';
@@ -94,11 +94,32 @@ export class AttendanceService {
       const daysRemaining = selected ? Math.floor((Date.parse(`${selected.membership.endDate}T00:00:00Z`) - Date.parse(`${today}T00:00:00Z`)) / 86_400_000) : null;
       const scanStatus = !selected || (barcodeRecord && barcodeRecord.status !== 'active') || selected.membership.lifecycle === 'cancelled' || selected.membership.lifecycle === 'suspended'
         ? 'none' as const : frozen ? 'frozen' as const : selected.membership.startDate > today ? 'none' as const : daysRemaining! < 0 ? 'expired' as const : daysRemaining! <= 7 ? 'expiring_soon' as const : 'active' as const;
+      const membershipInvoiceId = selected?.membership.invoiceId ?? null;
+      const membershipInvoice = membershipInvoiceId ? tx.select({ totalMinor: invoices.totalMinor, paidMinor: invoices.paidMinor })
+        .from(invoices).where(eq(invoices.id, membershipInvoiceId)).get() : undefined;
+      const membershipPaymentLink = selected
+        ? membershipInvoiceId
+          ? or(eq(payments.membershipId, selected.membership.id), eq(payments.invoiceId, membershipInvoiceId))!
+          : eq(payments.membershipId, selected.membership.id)
+        : undefined;
+      const membershipPayments = membershipPaymentLink ? tx.select({
+        name: paymentMethods.name,
+        nameEn: paymentMethods.nameEn,
+        amountMinor: sql<number>`coalesce(sum(${payments.amountMinor}), 0)`,
+      }).from(payments).innerJoin(paymentMethods, eq(payments.paymentMethodId, paymentMethods.id))
+        .where(and(eq(payments.direction, 'in'), eq(payments.status, 'posted'), membershipPaymentLink))
+        .groupBy(paymentMethods.id, paymentMethods.name, paymentMethods.nameEn).all() : [];
+      const totalAmountMinor = membershipInvoice?.totalMinor ?? selected?.membership.totalAmountMinor ?? null;
+      const paidAmountMinor = membershipInvoice?.paidMinor ?? selected?.membership.paidAmountMinor ?? null;
+      const paymentStatus = totalAmountMinor == null || paidAmountMinor == null ? 'unknown' as const
+        : paidAmountMinor >= totalAmountMinor ? 'paid' as const : paidAmountMinor > 0 ? 'partial' as const : 'unpaid' as const;
       const scanDetails = member ? { memberName: member.fullName, memberNo: member.memberNo, planName: selected?.plan.name ?? null,
         startDate: selected?.membership.startDate ?? null, endDate: selected?.membership.endDate ?? null,
         daysRemaining: daysRemaining == null ? null : Math.max(0, daysRemaining),
         visitsRemaining: selected?.membership.totalVisits == null ? null : Math.max(0, selected.membership.totalVisits - selected.membership.usedVisits),
-        status: scanStatus, lastAttendanceAt: last?.checkInAt ?? null } : undefined;
+        status: scanStatus, lastAttendanceAt: last?.checkInAt ?? null, paymentStatus, totalAmountMinor, paidAmountMinor,
+        outstandingAmountMinor: totalAmountMinor == null || paidAmountMinor == null ? null : Math.max(0, totalAmountMinor - paidAmountMinor),
+        paymentMethods: membershipPayments } : undefined;
       const debt = member ? tx.select({ amount: sql<number>`coalesce(sum(${invoices.totalMinor} - ${invoices.paidMinor}), 0)` })
         .from(invoices).where(and(eq(invoices.memberId, member.id), eq(invoices.direction, 'receivable'), sql`${invoices.status} in ('posted','partially_paid') and ${invoices.dueDate} is not null and ${invoices.dueDate} <= ${today}`)).get()?.amount ?? 0 : 0;
       const evaluatedDecision = evaluateEntry({

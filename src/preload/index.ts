@@ -2,6 +2,10 @@ import { contextBridge, ipcRenderer } from 'electron';
 import {
   GYM_CMD_CHANNEL,
   GYM_EVENT_CHANNEL,
+  GYM_UPDATE_CHANNEL,
+  GYM_UPDATE_EVENT_CHANNEL,
+  type AppUpdateAction,
+  type AppUpdateState,
   type GymBridge,
   type GymEventName,
   type IpcCommandInput,
@@ -12,8 +16,33 @@ import {
 } from '../shared/ipc/contracts';
 import { fail, type Result } from '../shared/errors';
 
+function isAppUpdateState(value: unknown): value is AppUpdateState {
+  if (!value || typeof value !== 'object') return false;
+  const state = value as Partial<AppUpdateState>;
+  return typeof state.status === 'string'
+    && typeof state.currentVersion === 'string'
+    && (state.availableVersion === null || typeof state.availableVersion === 'string')
+    && (state.percent === null || typeof state.percent === 'number')
+    && (state.message === null || typeof state.message === 'string');
+}
+
+function invokeUpdate(action: AppUpdateAction): Promise<AppUpdateState> {
+  return ipcRenderer.invoke(GYM_UPDATE_CHANNEL, action) as Promise<AppUpdateState>;
+}
+
 const bridge: GymBridge = {
   platform: process.platform,
+  updates: Object.freeze({
+    getState: () => invokeUpdate('state'),
+    check: () => invokeUpdate('check'),
+    download: () => invokeUpdate('download'),
+    install: () => invokeUpdate('install'),
+    onState(listener: (state: AppUpdateState) => void) {
+      const wrapped = (_event: unknown, payload: unknown) => { if (isAppUpdateState(payload)) listener(payload); };
+      ipcRenderer.on(GYM_UPDATE_EVENT_CHANNEL, wrapped);
+      return () => ipcRenderer.removeListener(GYM_UPDATE_EVENT_CHANNEL, wrapped);
+    },
+  }),
   async invoke<K extends IpcCommandKey>(
     command: K,
     payload: IpcCommandInput<K>,

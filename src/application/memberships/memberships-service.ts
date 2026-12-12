@@ -8,6 +8,7 @@ import type { MembershipDto, MembershipPlanDto } from '../../shared/ipc/contract
 import { AppError } from '../../shared/errors';
 import { newId } from '../../shared/ids';
 import { calculateMembershipPricing, computeTermEnd, decideStartDate, deriveMembershipStatus, type PlanTermInput } from '../../domain/memberships/engine';
+import { addDaysYmd, compareYmd } from '../../domain/dates/gym-date';
 
 type MemberCodeMode = 'barcode' | 'qr';
 
@@ -132,7 +133,7 @@ export class MembershipsService {
     return { rows: result, total, limit, offset };
   }
 
-  create(actor: Actor, input: { memberId: string; planId: string; startDate?: string | null; discountMinor?: number; discountReason?: string | null }): MembershipDto {
+  create(actor: Actor, input: { memberId: string; planId: string; startDate?: string | null; discountMinor?: number; discountReason?: string | null; changeTiming?: 'immediate' | 'after_current' }): MembershipDto {
     requirePermission(actor, 'memberships:create');
     this.runtime.assertModuleEnabled('memberships');
     const result = this.runtime.db.tx((tx) => {
@@ -148,9 +149,30 @@ export class MembershipsService {
         totalVisits: row.totalVisits, usedVisits: row.usedVisits,
         timeBound: priorPlan.durationDays != null || priorPlan.durationMonths != null,
       }));
+      const today = this.runtime.today(tx);
+      const liveMemberships = existing.filter((row) => row.lifecycle === 'active'
+        && (row.totalVisits == null || row.usedVisits < row.totalVisits)
+        && (row.timeBound === false || compareYmd(row.endDate, today) >= 0));
+      let requestedStartYmd = input.startDate;
+      if (input.changeTiming === 'immediate' && liveMemberships.length) {
+        for (const prior of liveMemberships) {
+          const oldEndDate = prior.endDate;
+          tx.update(memberships).set({ lifecycle: 'cancelled', updatedBy: actor.userId, updatedAt: this.runtime.nowIso() }).where(eq(memberships.id, prior.id)).run();
+          prior.lifecycle = 'cancelled';
+          tx.insert(membershipEvents).values({ id: newId(), membershipId: prior.id, memberId: member.id, eventType: 'cancelled',
+            beforeJson: JSON.stringify({ lifecycle: 'active', endDate: oldEndDate }), afterJson: JSON.stringify({ lifecycle: 'cancelled', endDate: oldEndDate, changeTiming: 'immediate' }),
+            reason: 'Replaced immediately by a new membership; prior invoice and payments remain unchanged.', actorUserId: actor.userId, createdAt: this.runtime.nowIso() }).run();
+        }
+      } else if (input.changeTiming === 'after_current' && liveMemberships.length) {
+        const openEnded = liveMemberships.some((row) => row.timeBound === false);
+        if (openEnded) throw new AppError('STATE_CONFLICT', 'An active visits-only membership has no end date; use immediate change or finish its visits first.');
+        const latestEnd = liveMemberships.map((row) => row.endDate).sort(compareYmd).at(-1)!;
+        const queuedStart = addDaysYmd(latestEnd, 1);
+        requestedStartYmd = requestedStartYmd && compareYmd(requestedStartYmd, queuedStart) > 0 ? requestedStartYmd : queuedStart;
+      }
       const policy = this.runtime.rule('membership.general', tx);
       const term = decideStartDate({
-        todayYmd: this.runtime.today(tx), requestedStartYmd: input.startDate, operation: 'new',
+        todayYmd: today, requestedStartYmd, operation: 'new',
         plan: { kind: plan.kind, durationDays: plan.durationDays, durationMonths: plan.durationMonths, visitCount: plan.visitCount },
         policy, existing,
       });

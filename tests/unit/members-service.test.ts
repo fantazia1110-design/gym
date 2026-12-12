@@ -1,10 +1,14 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { MembersService } from '../../src/application/members/members-service';
+import { MembershipsService } from '../../src/application/memberships/memberships-service';
 import { ServiceRuntime } from '../../src/application/context';
 import { createTestDatabase, type TestDatabaseHandle } from '../helpers/test-db';
 import { verifyAuditChain } from '../../src/security/audit';
 import { SYSTEM_ACTOR } from '../../src/security/rbac';
-import { auditLogs } from '../../src/db/schema';
+import { auditLogs, cashboxes, paymentMethods } from '../../src/db/schema';
+import { FinanceService } from '../../src/application/finance/finance-service';
+import { TrainersService } from '../../src/application/trainers/trainers-service';
+import { PTService } from '../../src/application/pt/pt-service';
 import { asc } from 'drizzle-orm';
 
 let handle: TestDatabaseHandle | null = null;
@@ -64,6 +68,63 @@ describe('MembersService', () => {
     expect(deletionAudit).toMatchObject({ action: 'members.delete', entityId: created.id });
     const audit = handle.db.orm.select().from(auditLogs).orderBy(asc(auditLogs.seq)).all();
     expect(verifyAuditChain(audit)).toMatchObject({ valid: true, checked: 1 });
+  });
+
+  it('reuses a permanently deleted member number before advancing the sequence', () => {
+    handle = createTestDatabase();
+    const service = new MembersService(new ServiceRuntime(handle.db));
+    const first = service.create(SYSTEM_ACTOR, fields);
+    const second = service.create(SYSTEM_ACTOR, { ...fields, fullName: 'أحمد حسن', phone: '01002223344' });
+
+    expect(first.memberNo).toBe('MEM-000001');
+    expect(second.memberNo).toBe('MEM-000002');
+    expect(service.delete(SYSTEM_ACTOR, second.id)).toEqual({ deleted: true });
+
+    const replacement = service.create(SYSTEM_ACTOR, { ...fields, fullName: 'عضو بديل', phone: '01003334455' });
+    expect(replacement.memberNo).toBe(second.memberNo);
+    expect(handle.db.raw.prepare('SELECT next_value AS nextValue FROM sequences WHERE name = ?').get('member_no')).toMatchObject({ nextValue: 3 });
+  });
+
+  it('deletes a member with a sold membership, invoice, barcode and audit history', () => {
+    handle = createTestDatabase();
+    const runtime = new ServiceRuntime(handle.db);
+    const members = new MembersService(runtime);
+    const memberships = new MembershipsService(runtime);
+    const member = members.create(SYSTEM_ACTOR, fields);
+    const plan = memberships.createPlan(SYSTEM_ACTOR, {
+      code: 'DELETE-PLAN', name: 'Deletion regression plan', nameEn: null, kind: 'monthly', durationDays: null,
+      durationMonths: 1, visitCount: null, priceMinor: 25000, taxRateBps: 0, maxFreezeDays: 0,
+      maxFreezesPerTerm: 0, minFreezeDays: 1,
+    });
+    const membership = memberships.create(SYSTEM_ACTOR, { memberId: member.id, planId: plan.id });
+    handle.db.orm.insert(cashboxes).values({ id: 'delete-member-cashbox', code: 'delete-member', name: 'Delete test cashbox', currencyCode: 'EGP' }).run();
+    const paymentMethod = handle.db.orm.select().from(paymentMethods).get()!;
+    new FinanceService(runtime).collectInvoice(SYSTEM_ACTOR, { invoiceId: membership.invoiceId, cashboxId: 'delete-member-cashbox', paymentMethodId: paymentMethod.id, amountMinor: 5000, paidAtDate: '2026-12-10' });
+    const trainer = new TrainersService(runtime).create(SYSTEM_ACTOR, { fullName: 'مدرب الحذف', fullNameEn: null, phone: '01008887776', email: null, hireDate: '2026-12-10', employmentType: 'full_time', specialties: [], certifications: null, notes: null, status: 'active' });
+    const ptService = new PTService(runtime);
+    const ptPackage = ptService.createPackage(SYSTEM_ACTOR, { memberId: member.id, trainerId: trainer.id, name: 'باقة مرتبطة بالعضو', totalSessions: 2, priceMinor: 40000, startDate: '2026-12-10' });
+    const ptSession = ptService.schedule(SYSTEM_ACTOR, { packageId: ptPackage.id, scheduledStart: '2026-12-20T10:00:00.000Z', durationMinutes: 60 });
+    handle.db.raw.exec(`CREATE TABLE a_dependent_member_records (
+      id TEXT PRIMARY KEY, member_id TEXT NOT NULL REFERENCES members, parent_record_id TEXT NOT NULL REFERENCES z_parent_member_records(id)
+    )`);
+    handle.db.raw.exec('CREATE TABLE z_parent_member_records (id TEXT PRIMARY KEY, member_id TEXT NOT NULL REFERENCES members)');
+    handle.db.raw.exec('CREATE TABLE legacy_member_links (id TEXT PRIMARY KEY, member_id TEXT NOT NULL REFERENCES members)');
+    handle.db.raw.prepare('INSERT INTO legacy_member_links (id, member_id) VALUES (?, ?)').run('legacy-link-1', member.id);
+    handle.db.raw.prepare('INSERT INTO z_parent_member_records (id, member_id) VALUES (?, ?)').run('parent-link-1', member.id);
+    handle.db.raw.prepare('INSERT INTO a_dependent_member_records (id, member_id, parent_record_id) VALUES (?, ?, ?)').run('dependent-link-1', member.id, 'parent-link-1');
+
+    expect(() => members.delete(SYSTEM_ACTOR, member.id)).not.toThrow();
+    expect(handle.db.raw.prepare('SELECT count(*) AS count FROM members WHERE id = ?').get(member.id)).toMatchObject({ count: 0 });
+    expect(handle.db.raw.prepare('SELECT count(*) AS count FROM memberships WHERE member_id = ?').get(member.id)).toMatchObject({ count: 0 });
+    expect(handle.db.raw.prepare('SELECT count(*) AS count FROM invoices WHERE id = ?').get(membership.invoiceId)).toMatchObject({ count: 0 });
+    expect(handle.db.raw.prepare('SELECT count(*) AS count FROM pt_sessions WHERE id = ?').get(ptSession.id)).toMatchObject({ count: 0 });
+    expect(handle.db.raw.prepare('SELECT count(*) AS count FROM pt_packages WHERE id = ?').get(ptPackage.id)).toMatchObject({ count: 0 });
+    expect(handle.db.raw.prepare('SELECT count(*) AS count FROM legacy_member_links WHERE member_id = ?').get(member.id)).toMatchObject({ count: 0 });
+    expect(handle.db.raw.prepare('SELECT count(*) AS count FROM a_dependent_member_records').get()).toMatchObject({ count: 0 });
+    expect(handle.db.raw.prepare('SELECT count(*) AS count FROM z_parent_member_records').get()).toMatchObject({ count: 0 });
+    expect(handle.db.raw.prepare("SELECT count(*) AS count FROM audit_logs WHERE entity_id = ? AND action <> 'members.delete'").get(member.id)).toMatchObject({ count: 0 });
+    const audit = handle.db.orm.select().from(auditLogs).orderBy(asc(auditLogs.seq)).all();
+    expect(verifyAuditChain(audit).valid).toBe(true);
   });
 
   it('deletes linked records but preserves independent member profiles that referred to the deleted member', () => {

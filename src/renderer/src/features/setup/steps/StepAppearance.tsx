@@ -3,14 +3,14 @@ import { CheckCircle2, Contrast, Moon, Sun } from 'lucide-react';
 import { getBuiltInTheme, type DensityKey } from '@shared/design-tokens';
 import type { Locale } from '@shared/i18n/messages';
 import type { ThemeOptionDto } from '@shared/ipc/contracts';
-import { Field, FormSection, SelectInput } from '@renderer/components/ui';
+import { Checkbox, Field, FormSection, SelectInput } from '@renderer/components/ui';
 import { useI18n } from '@renderer/i18n/I18nProvider';
 import { cn } from '@renderer/lib/cn';
 import { useTheme } from '@renderer/theme/ThemeProvider';
 
 export function StepAppearance({ themes }: { themes: ThemeOptionDto[] }) {
   const { t, locale, setLocale } = useI18n();
-  const { themeKey, density, setThemeKey, setDensity } = useTheme();
+  const { themeKey, density, setThemeKey, setDensity, mouseEffectsEnabled, setMouseEffectsEnabled } = useTheme();
 
   return (
     <div className="space-y-5">
@@ -87,6 +87,14 @@ export function StepAppearance({ themes }: { themes: ThemeOptionDto[] }) {
             );
           })}
         </div>
+
+        <Checkbox
+          framed
+          checked={mouseEffectsEnabled}
+          label={t('home.mouseEffects')}
+          description={t('home.mouseEffectsHint')}
+          onChange={(event) => setMouseEffectsEnabled(event.currentTarget.checked)}
+        />
       </div>
     </div>
   );

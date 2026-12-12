@@ -5,7 +5,8 @@ import { MembersService } from '../../src/application/members/members-service';
 import { ServiceRuntime } from '../../src/application/context';
 import { createTestDatabase, type TestDatabaseHandle } from '../helpers/test-db';
 import { SYSTEM_ACTOR } from '../../src/security/rbac';
-import { appSettings, auditLogs, membershipBarcodes, membershipFreezes } from '../../src/db/schema';
+import { appSettings, auditLogs, cashboxes, membershipBarcodes, membershipFreezes, paymentMethods } from '../../src/db/schema';
+import { FinanceService } from '../../src/application/finance/finance-service';
 import { asc, eq } from 'drizzle-orm';
 import { verifyAuditChain } from '../../src/security/audit';
 
@@ -53,9 +54,12 @@ describe('MembershipsService', () => {
     expect(reissued.qrPayload).not.toBe(first.qrPayload);
     expect(attendanceService.checkIn(SYSTEM_ACTOR, { lookup: first.qrPayload!, method: 'qr' })).toMatchObject({ allowed: false, reasonCode: 'MEMBER_NOT_FOUND' });
     const checkedIn = attendanceService.checkIn(SYSTEM_ACTOR, { lookup: reissued.qrPayload, method: 'qr' });
-    expect(checkedIn).toMatchObject({ allowed: true, entry: { memberId: member.id, memberNo: member.memberNo, checkOutAt: null }, scanDetails: { planName: 'باقة شهرية', status: 'active', endDate: '2027-01-09' } });
+    expect(checkedIn).toMatchObject({ allowed: true, entry: { memberId: member.id, memberNo: member.memberNo, checkOutAt: null }, scanDetails: { planName: 'باقة شهرية', status: 'active', endDate: '2027-01-09', paymentStatus: 'unpaid', totalAmountMinor: 57000, paidAmountMinor: 0, outstandingAmountMinor: 57000, paymentMethods: [] } });
+    handle.db.orm.insert(cashboxes).values({ id: 'cashbox-scan-test', code: 'scan-test', name: 'خزينة الاختبار', currencyCode: 'EGP' }).run();
+    const wallet = handle.db.orm.select().from(paymentMethods).where(eq(paymentMethods.code, 'wallet')).get()!;
+    new FinanceService(runtime).collectInvoice(SYSTEM_ACTOR, { invoiceId: first.invoiceId, cashboxId: 'cashbox-scan-test', paymentMethodId: wallet.id, amountMinor: 20000, paidAtDate: '2026-12-10', reference: 'WALLET-REF-001' });
     const duplicate = attendanceService.checkIn(SYSTEM_ACTOR, { lookup: reissued.qrPayload, method: 'qr' });
-    expect(duplicate).toMatchObject({ allowed: false, reasonCode: 'ALREADY_INSIDE' });
+    expect(duplicate).toMatchObject({ allowed: false, reasonCode: 'ALREADY_INSIDE', scanDetails: { paymentStatus: 'partial', totalAmountMinor: 57000, paidAmountMinor: 20000, outstandingAmountMinor: 37000, paymentMethods: [{ name: 'محفظة إلكترونية', nameEn: 'Mobile wallet', amountMinor: 20000 }] } });
     now = new Date('2026-12-10T13:00:00.000Z');
     const checkedOut = attendanceService.checkOut(SYSTEM_ACTOR, { attendanceId: checkedIn.allowed ? checkedIn.entry.id : '' });
     expect(checkedOut).toMatchObject({ memberId: member.id, durationMinutes: 60, checkOutAt: '2026-12-10T13:00:00.000Z' });
@@ -100,6 +104,31 @@ describe('MembershipsService', () => {
 
     const audit = handle.db.orm.select().from(auditLogs).orderBy(asc(auditLogs.seq)).all();
     expect(verifyAuditChain(audit).valid).toBe(true);
+  });
+
+  it('supports explicit immediate and after-current membership changes and retains the old invoice', () => {
+    handle = createTestDatabase();
+    const runtime = new ServiceRuntime(handle.db, { now: () => new Date('2026-12-10T12:00:00.000Z') });
+    const members = new MembersService(runtime);
+    const service = new MembershipsService(runtime);
+    const member = members.create(SYSTEM_ACTOR, {
+      fullName: 'ليلى سالم', fullNameEn: null, phone: '01003334444', phoneAlt: null, email: null,
+      birthDate: null, gender: null, address: null, joinDate: '2026-12-10', status: 'active',
+      emergencyContactName: null, emergencyContactPhone: null, emergencyContactRelation: null, notes: null,
+    });
+    const plan = service.createPlan(SYSTEM_ACTOR, {
+      code: 'CHANGE-PLAN', name: 'باقة التغيير', nameEn: null, kind: 'monthly', durationDays: null, durationMonths: 1,
+      visitCount: null, priceMinor: 30000, taxRateBps: 0, maxFreezeDays: 0, maxFreezesPerTerm: 0, minFreezeDays: 1,
+    });
+    const first = service.create(SYSTEM_ACTOR, { memberId: member.id, planId: plan.id });
+    const queued = service.create(SYSTEM_ACTOR, { memberId: member.id, planId: plan.id, changeTiming: 'after_current' });
+    expect(queued.startDate).toBe('2027-01-10');
+    const immediate = service.create(SYSTEM_ACTOR, { memberId: member.id, planId: plan.id, changeTiming: 'immediate' });
+    expect(immediate.startDate).toBe('2026-12-10');
+    expect(handle.db.raw.prepare('SELECT lifecycle,end_date FROM memberships WHERE id = ?').get(queued.id)).toMatchObject({ lifecycle: 'cancelled', end_date: '2027-02-09' });
+    expect(handle.db.raw.prepare('SELECT lifecycle,end_date FROM memberships WHERE id = ?').get(first.id)).toMatchObject({ lifecycle: 'cancelled', end_date: '2027-01-09' });
+    expect(handle.db.raw.prepare('SELECT status,total_minor FROM invoices WHERE id = ?').get(queued.invoiceId)).toMatchObject({ status: 'posted', total_minor: 30000 });
+    expect(handle.db.raw.prepare('SELECT count(*) AS n FROM membership_events WHERE membership_id = ? AND event_type = ?').get(queued.id, 'cancelled')).toMatchObject({ n: 1 });
   });
 
   it('applies the main member-code setting uniformly across members and new memberships', () => {
