@@ -64,8 +64,10 @@ describe('IPC allowlist, Zod validation, size guard & secret-safe errors', () =>
     }
   });
 
-  it('keeps member profile available through the shared IPC allowlist', () => {
+  it('keeps member profile and code settings available through the shared IPC allowlist', () => {
     expect(isAllowedCommand('members.profile')).toBe(true);
+    expect(isAllowedCommand('members.codeSettings.get')).toBe(true);
+    expect(isAllowedCommand('members.codeSettings.update')).toBe(true);
   });
 
   it('includes backup policy read and update commands in the shared application allowlist', async () => {
