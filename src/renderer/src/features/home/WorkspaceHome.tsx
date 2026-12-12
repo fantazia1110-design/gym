@@ -39,6 +39,7 @@ import {
   Plus,
   Printer,
   RefreshCw,
+  QrCode,
   Settings2,
   Type,
   ShoppingCart,
@@ -52,7 +53,7 @@ import type { ErrorPayload } from '@shared/errors';
 import type { DensityKey } from '@shared/design-tokens';
 import type { MessageKey } from '@shared/i18n/messages';
 import type { BackupTrigger } from '@shared/ipc/types';
-import type { AuthResultDto, BackupPolicySettingsDto, BackupRecordDto, BootstrapInfoDto, ClubProfileSettingsDto, DashboardSummaryDto, MemberDto, MemberProfileDto, MembershipDto, MembershipPlanDto, AttendanceEntryDto, TrainerDto, PTPackageDto, PTSessionDto, GroupClassDto, ClassScheduleDto, ClassBookingDto, PaymentsOverviewDto, ReportsOverviewDto, AttendanceCheckInDto, VerifiedBackupDto } from '@shared/ipc/contracts';
+import type { AuthResultDto, BackupPolicySettingsDto, BackupRecordDto, BootstrapInfoDto, ClubProfileSettingsDto, DashboardSummaryDto, MemberCodeMode, MemberDto, MemberProfileDto, MembershipDto, MembershipPlanDto, AttendanceEntryDto, TrainerDto, PTPackageDto, PTSessionDto, GroupClassDto, ClassScheduleDto, ClassBookingDto, PaymentsOverviewDto, ReportsOverviewDto, AttendanceCheckInDto, VerifiedBackupDto } from '@shared/ipc/contracts';
 import {
   Alert,
   Badge,
@@ -113,7 +114,7 @@ function memberProfileLabel(value: string, locale: 'ar' | 'en'): string {
 }
 
 type HomeSection = 'overview' | 'members' | 'memberships' | 'attendance' | 'trainers' | 'pt' | 'classes' | 'finance' | 'payments' | 'reports' | 'backups' | 'session' | 'settings';
-type SettingsTab = 'profile' | 'design' | 'backups' | 'language';
+type SettingsTab = 'profile' | 'design' | 'backups' | 'language' | 'codes';
 const DEFAULT_CLUB_HOURS: ClubProfileSettingsDto['workingHours'] = Object.fromEntries(
   Array.from({ length: 7 }, (_, day) => [String(day), { closed: false, open: '08:00', close: '23:00' }]),
 ) as ClubProfileSettingsDto['workingHours'];
@@ -238,7 +239,9 @@ export function WorkspaceHome({
   const [memberProfileLoading, setMemberProfileLoading] = useState(false);
   const [memberProfileLoadingMore, setMemberProfileLoadingMore] = useState(false);
   const [memberProfileError, setMemberProfileError] = useState<string | null>(null);
-  const [memberQrCard, setMemberQrCard] = useState<{ memberId: string; memberName: string; memberNo: string } | null>(null);
+  const [memberQrCard, setMemberQrCard] = useState<{ memberId: string; memberName: string; memberNo: string; codeMode: MemberCodeMode } | null>(null);
+  const [memberCodeMode, setMemberCodeMode] = useState<MemberCodeMode>('both');
+  const [memberCodeModeSaving, setMemberCodeModeSaving] = useState(false);
   const [membershipPlans, setMembershipPlans] = useState<MembershipPlanDto[]>([]);
   const [membershipRows, setMembershipRows] = useState<MembershipDto[]>([]);
   const [membershipLoading, setMembershipLoading] = useState(false);
@@ -483,6 +486,32 @@ export function WorkspaceHome({
       setBackupPolicyLoading(false);
     }
   }, [auth.token, handleAuthFailure, t]);
+
+  useEffect(() => {
+    if (activeSection !== 'settings' || settingsTab !== 'codes') return;
+    let cancelled = false;
+    void callIpc('members.codeSettings.get', { sessionToken: auth.token }).then((settings) => {
+      if (!cancelled) setMemberCodeMode(settings.mode);
+    }).catch((err) => {
+      const payload = errorPayloadOf(err);
+      if (!cancelled && !handleAuthFailure(payload)) setNotice({ tone: 'danger', title: payload.code, body: describeError(payload, t) });
+    });
+    return () => { cancelled = true; };
+  }, [activeSection, settingsTab, auth.token, handleAuthFailure, t]);
+
+  const saveMemberCodeMode = async () => {
+    setMemberCodeModeSaving(true);
+    try {
+      const settings = await callIpc('members.codeSettings.update', { sessionToken: auth.token, mode: memberCodeMode });
+      setMemberCodeMode(settings.mode);
+      setNotice({ tone: 'success', title: t('home.codeSettingsSaved'), body: t('home.codeSettingsHint') });
+    } catch (err) {
+      const payload = errorPayloadOf(err);
+      if (!handleAuthFailure(payload)) setNotice({ tone: 'danger', title: payload.code, body: describeError(payload, t) });
+    } finally {
+      setMemberCodeModeSaving(false);
+    }
+  };
 
   const saveClubLogo = (file: File | undefined) => {
     if (!file) return;
@@ -953,6 +982,7 @@ export function WorkspaceHome({
       if (membership.barcodeValue && membership.activeBarcodeId) setMembershipBarcodeCard({ memberName: membership.memberName, membershipNo: membership.membershipNo,
         planName: membership.planName, startDate: membership.startDate, endDate: membership.endDate,
         barcodeId: membership.activeBarcodeId, barcodeValue: membership.barcodeValue });
+      else if (membership.qrPayload) setMembershipQr({ memberName: membership.memberName, membershipNo: membership.membershipNo, qrPayload: membership.qrPayload });
       setMembershipDialogOpen(false);
       setMembershipSelectedMember(null);
       await loadMembershipWorkspace();
@@ -1058,6 +1088,7 @@ export function WorkspaceHome({
         : await callIpc('members.create', { sessionToken: auth.token, fields: memberForm });
       setNotice({ tone: 'success', title: t('members.saved'), body: `${saved.memberNo} · ${saved.fullName}` });
       setMemberDialogOpen(false);
+      if (!editingMember) setMemberQrCard({ memberId: saved.id, memberName: saved.fullName, memberNo: saved.memberNo, codeMode: memberCodeMode });
       await loadMembers();
     } catch (err) {
       const payload = errorPayloadOf(err);
@@ -1424,7 +1455,7 @@ export function WorkspaceHome({
                               <td dir="ltr" className="px-3 py-3 text-start font-mono">{formatDigits(member.joinDate, digitStyle)}</td>
                               <td className="px-3 py-3"><Badge tone={member.archivedAt ? 'warning' : member.status === 'active' || member.status === 'vip' ? 'success' : 'neutral'}>{member.archivedAt ? t('members.archivedLabel') : t(MEMBER_STATUS_KEYS[member.status])}</Badge></td>
                               <td className="px-3 py-3 text-center"><div className="flex flex-wrap justify-center gap-1.5">
-                                <Button type="button" variant="outline" size="sm" onClick={() => setMemberQrCard({ memberId: member.id, memberName: member.fullName, memberNo: member.memberNo })}>{t('members.card')}</Button>
+                                <Button type="button" variant="outline" size="sm" onClick={() => setMemberQrCard({ memberId: member.id, memberName: member.fullName, memberNo: member.memberNo, codeMode: memberCodeMode })}>{t('members.card')}</Button>
                                 <Button type="button" variant="primary" size="sm" onClick={() => openEditMember(member)}>{t('members.edit')}</Button>
                                 <Button type="button" variant="danger" size="sm" aria-label={`${t('members.delete')} ${member.fullName}`} onClick={() => { setMemberDeleteError(null); setMemberDeleteTarget(member); }}><Trash2 aria-hidden="true" className="size-3.5" />{t('members.delete')}</Button>
                               </div></td>
@@ -1572,11 +1603,11 @@ export function WorkspaceHome({
                         <p className="mt-1 text-base font-semibold">{memberQrCard.memberName}</p>
                         <bdi dir="ltr" className="font-mono text-sm text-[var(--gym-text-muted)]">{memberQrCard.memberNo}</bdi>
                       </div>
-                      <div className="grid gap-4 rounded-xl border border-[var(--gym-border)] p-4 sm:grid-cols-2">
-                        <div className="space-y-2 text-center"><h4 className="text-sm font-bold">QR</h4><QRCodeDisplay value={`gym-member:${memberQrCard.memberId}`} alt={`${t('members.memberQrAlt')} ${memberQrCard.memberNo}`} size={170} /></div>
-                        <div className="space-y-2 text-center"><h4 className="text-sm font-bold">{t('members.memberBarcode')}</h4><BarcodeDisplay value={memberQrCard.memberNo} alt={`${t('members.memberBarcodeAlt')} ${memberQrCard.memberNo}`} height={64} /></div>
+                      <div className={`mx-auto grid w-full gap-4 rounded-xl border border-[var(--gym-border)] p-4 ${memberQrCard.codeMode === 'both' ? 'sm:grid-cols-2' : 'max-w-xs'}`}>
+                        {memberQrCard.codeMode !== 'barcode' ? <div className="space-y-2 text-center"><h4 className="text-sm font-bold">QR</h4><QRCodeDisplay value={`gym-member:${memberQrCard.memberId}`} alt={`${t('members.memberQrAlt')} ${memberQrCard.memberNo}`} size={170} /></div> : null}
+                        {memberQrCard.codeMode !== 'qr' ? <div className="space-y-2 text-center"><h4 className="text-sm font-bold">{t('members.memberBarcode')}</h4><BarcodeDisplay value={memberQrCard.memberNo} alt={`${t('members.memberBarcodeAlt')} ${memberQrCard.memberNo}`} height={64} /></div> : null}
                       </div>
-                      <p className="text-sm text-[var(--gym-text-muted)]">{t('members.cardHint')}</p>
+                      <p className="text-sm text-[var(--gym-text-muted)]">{memberQrCard.codeMode === 'qr' ? (locale === 'ar' ? 'امسح رمز QR للعثور على العضو واشتراكه الساري.' : 'Scan the QR code to find the member and their active membership.') : memberQrCard.codeMode === 'barcode' ? (locale === 'ar' ? 'امسح باركود رقم العضو للعثور عليه والتحقق من اشتراكه الساري.' : 'Scan the member-number barcode to find them and check their active membership.') : t('members.cardHint')}</p>
                       <div dir={locale === 'ar' ? 'rtl' : 'ltr'} className={`member-id-card-controls flex flex-col-reverse gap-2 border-t border-[var(--gym-border)] pt-4 sm:flex-row ${locale === 'ar' ? 'sm:justify-start' : 'sm:justify-end'} print:hidden`}>
                         {locale === 'ar' ? <>
                           <Button type="button" variant="primary" size="lg" className="w-full sm:w-auto" onClick={() => window.print()}><Printer aria-hidden="true" className="size-4" />{t('members.printCard')}</Button>
@@ -1905,6 +1936,7 @@ export function WorkspaceHome({
                       { key: 'profile', label: t('home.settingsProfile'), Icon: Building2 },
                       { key: 'design', label: t('home.settingsDesign'), Icon: Palette },
                       { key: 'backups', label: t('home.settingsBackups'), Icon: Archive },
+                      { key: 'codes', label: t('home.settingsCodes'), Icon: QrCode },
                       { key: 'language', label: t('home.settingsLanguage'), Icon: Languages },
                     ] as const).map(({ key, label, Icon }) => (
                       <Button key={key} type="button" variant={settingsTab === key ? 'primary' : 'ghost'} className="shrink-0 justify-start lg:w-full" aria-pressed={settingsTab === key} onClick={() => setSettingsTab(key)}>
@@ -1913,6 +1945,20 @@ export function WorkspaceHome({
                     ))}
                   </nav>
                   <div className="min-w-0 space-y-4">
+                  {settingsTab === 'codes' ? <Card className="space-y-4 p-4 sm:p-5">
+                    <div className="flex items-center gap-3"><span className="icon-tile size-10"><QrCode aria-hidden="true" className="size-5" /></span><div><h3 className="text-sm font-bold">{t('home.settingsCodes')}</h3><p className="mt-1 text-xs text-[var(--gym-text-muted)]">{t('home.codeSettingsHint')}</p></div></div>
+                    <Field label={t('home.memberCodeMode')} htmlFor="member-code-mode">
+                      <SelectInput id="member-code-mode" value={memberCodeMode} disabled={!canManageProfile || memberCodeModeSaving} onChange={(event) => setMemberCodeMode(event.currentTarget.value as MemberCodeMode)}>
+                        <option value="barcode">{t('home.memberCodeBarcode')}</option>
+                        <option value="qr">{t('home.memberCodeQr')}</option>
+                        <option value="both">{t('home.memberCodeBoth')}</option>
+                      </SelectInput>
+                    </Field>
+                    <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[var(--gym-border)] pt-3">
+                      <p className="text-xs text-[var(--gym-text-muted)]">{canManageProfile ? t('home.clubProfilePermission') : t('home.clubProfileReadOnly')}</p>
+                      {canManageProfile ? <Button type="button" size="sm" loading={memberCodeModeSaving} onClick={() => void saveMemberCodeMode()}><Check aria-hidden="true" className="size-4" />{t('common.save')}</Button> : null}
+                    </div>
+                  </Card> : null}
                   {settingsTab === 'backups' ? <Card className="backup-schedule-card space-y-4 p-4 sm:p-5">
                     <div className="flex flex-wrap items-start justify-between gap-3">
                       <div className="flex min-w-0 items-center gap-3">

@@ -3,7 +3,7 @@ import { and, asc, desc, eq, inArray, sql } from 'drizzle-orm';
 import type { ServiceRuntime } from '../context';
 import type { Actor } from '../../security/rbac';
 import { requirePermission } from '../../security/rbac';
-import { gymProfile, invoiceItems, invoices, membershipBarcodeEvents, membershipBarcodes, membershipEvents, membershipPlans, memberships, members } from '../../db/schema';
+import { appSettings, gymProfile, invoiceItems, invoices, membershipBarcodeEvents, membershipBarcodes, membershipEvents, membershipPlans, memberships, members } from '../../db/schema';
 import type { MembershipDto, MembershipPlanDto } from '../../shared/ipc/contracts';
 import { AppError } from '../../shared/errors';
 import { newId } from '../../shared/ids';
@@ -165,10 +165,18 @@ export class MembershipsService {
         }
       }
       const prices = calculateMembershipPricing({ listPriceMinor: plan.priceMinor, discountMinor, taxRateBps: plan.taxRateBps });
+      const codeModeRow = tx.select({ valueJson: appSettings.valueJson }).from(appSettings).where(eq(appSettings.key, 'members.code_mode')).get();
+      let codeMode: 'barcode' | 'qr' | 'both' = 'both';
+      if (codeModeRow) {
+        try {
+          const configured = JSON.parse(codeModeRow.valueJson) as unknown;
+          if (configured === 'barcode' || configured === 'qr' || configured === 'both') codeMode = configured;
+        } catch { /* Use the secure-compatible default for malformed legacy settings. */ }
+      }
       const id = newId();
-      const qrCode = randomBytes(32).toString('base64url');
-      const barcodeId = newId();
-      const barcodeValue = `GMB-${randomBytes(24).toString('hex').toUpperCase()}`;
+      const qrCode = codeMode === 'barcode' ? null : randomBytes(32).toString('base64url');
+      const barcodeId = codeMode === 'qr' ? null : newId();
+      const barcodeValue = barcodeId ? `GMB-${randomBytes(24).toString('hex').toUpperCase()}` : null;
       const now = this.runtime.nowIso();
       const membershipNo = this.runtime.nextNumber(tx, 'membership_no');
       const invoiceId = newId();
@@ -184,8 +192,10 @@ export class MembershipsService {
         paidAmountMinor: 0, refundedMinor: 0, currencyCode: plan.currencyCode, lifecycle: 'active',
         invoiceId, qrCode, notes: null, createdBy: actor.userId, updatedBy: actor.userId, createdAt: now, updatedAt: now,
       }).run();
-      tx.insert(membershipBarcodes).values({ id: barcodeId, membershipId: id, barcodeValue, status: 'active', issuedAt: now, issuedBy: actor.userId, createdAt: now }).run();
-      tx.insert(membershipBarcodeEvents).values({ id: newId(), barcodeId, membershipId: id, eventType: 'issued', detail: 'Issued with new membership', actorUserId: actor.userId, createdAt: now }).run();
+      if (barcodeId && barcodeValue) {
+        tx.insert(membershipBarcodes).values({ id: barcodeId, membershipId: id, barcodeValue, status: 'active', issuedAt: now, issuedBy: actor.userId, createdAt: now }).run();
+        tx.insert(membershipBarcodeEvents).values({ id: newId(), barcodeId, membershipId: id, eventType: 'issued', detail: 'Issued with new membership', actorUserId: actor.userId, createdAt: now }).run();
+      }
       tx.insert(invoices).values({
         id: invoiceId, invoiceNo, kind: 'membership', direction: 'receivable', memberId: member.id,
         referenceType: 'membership', referenceId: id, issueDate: this.runtime.today(tx), dueDate: null,
@@ -205,7 +215,7 @@ export class MembershipsService {
         amountMinor: prices.totalAmountMinor, actorUserId: actor.userId, createdAt: now,
       }).run();
       this.runtime.audit(tx, actor, { action: 'membership.created', entityType: 'membership', entityId: id, after: { membershipNo, memberId: member.id, planId: plan.id, startDate: term.startDate, endDate: term.endDate, totalAmountMinor: prices.totalAmountMinor, invoiceId } });
-      return { id, membershipNo, memberId: member.id, memberName: member.fullName, planId: plan.id, planName: plan.name, startDate: term.startDate, endDate: term.endDate, totalVisits: plan.visitCount, usedVisits: 0, lifecycle: 'active' as const, totalAmountMinor: prices.totalAmountMinor, paidAmountMinor: 0, invoiceId, createdAt: now, qrPayload: `gym-membership:v1:${qrCode}`, barcodeValue, activeBarcodeId: barcodeId, today: this.runtime.today(tx) };
+      return { id, membershipNo, memberId: member.id, memberName: member.fullName, planId: plan.id, planName: plan.name, startDate: term.startDate, endDate: term.endDate, totalVisits: plan.visitCount, usedVisits: 0, lifecycle: 'active' as const, totalAmountMinor: prices.totalAmountMinor, paidAmountMinor: 0, invoiceId, createdAt: now, qrPayload: qrCode ? `gym-membership:v1:${qrCode}` : null, barcodeValue, activeBarcodeId: barcodeId, today: this.runtime.today(tx) };
     });
     return { ...result, status: deriveMembershipStatus({ lifecycle: result.lifecycle, startDate: result.startDate, endDate: result.endDate, totalVisits: result.totalVisits, usedVisits: result.usedVisits }, { todayYmd: result.today, expiringSoonDays: 7 }) };
   }

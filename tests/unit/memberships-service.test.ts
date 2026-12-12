@@ -5,7 +5,7 @@ import { MembersService } from '../../src/application/members/members-service';
 import { ServiceRuntime } from '../../src/application/context';
 import { createTestDatabase, type TestDatabaseHandle } from '../helpers/test-db';
 import { SYSTEM_ACTOR } from '../../src/security/rbac';
-import { auditLogs, membershipBarcodes, membershipFreezes } from '../../src/db/schema';
+import { appSettings, auditLogs, membershipBarcodes, membershipFreezes } from '../../src/db/schema';
 import { asc, eq } from 'drizzle-orm';
 import { verifyAuditChain } from '../../src/security/audit';
 
@@ -93,6 +93,37 @@ describe('MembershipsService', () => {
 
     const audit = handle.db.orm.select().from(auditLogs).orderBy(asc(auditLogs.seq)).all();
     expect(verifyAuditChain(audit).valid).toBe(true);
+  });
+
+  it('issues only the code types selected in member code settings for new memberships', () => {
+    handle = createTestDatabase();
+    const runtime = new ServiceRuntime(handle.db, { now: () => new Date('2026-12-10T12:00:00.000Z') });
+    const membersService = new MembersService(runtime);
+    const service = new MembershipsService(runtime);
+    const member = membersService.create(SYSTEM_ACTOR, {
+      fullName: 'رموز العضو', fullNameEn: null, phone: '01001234567', phoneAlt: null, email: null,
+      birthDate: null, gender: null, address: null, joinDate: '2026-12-10', status: 'active',
+      emergencyContactName: null, emergencyContactPhone: null, emergencyContactRelation: null, notes: null,
+    });
+    const plan = service.createPlan(SYSTEM_ACTOR, {
+      code: 'CODES', name: 'رموز', nameEn: 'Codes', kind: 'monthly', durationDays: null, durationMonths: 1,
+      visitCount: null, priceMinor: 1000, taxRateBps: 0, maxFreezeDays: 0, maxFreezesPerTerm: 0, minFreezeDays: 1,
+    });
+    const setMode = (mode: 'barcode' | 'qr' | 'both') => handle!.db.orm.insert(appSettings)
+      .values({ key: 'members.code_mode', valueJson: JSON.stringify(mode), valueType: 'string', scope: 'printing' })
+      .onConflictDoUpdate({ target: appSettings.key, set: { valueJson: JSON.stringify(mode) } }).run();
+
+    setMode('qr');
+    const qrOnly = service.create(SYSTEM_ACTOR, { memberId: member.id, planId: plan.id });
+    expect(qrOnly.qrPayload).toMatch(/^gym-membership:v1:/);
+    expect(qrOnly.barcodeValue).toBeNull();
+    expect(qrOnly.activeBarcodeId).toBeNull();
+
+    setMode('barcode');
+    const barcodeOnly = service.create(SYSTEM_ACTOR, { memberId: member.id, planId: plan.id });
+    expect(barcodeOnly.qrPayload).toBeNull();
+    expect(barcodeOnly.barcodeValue).toMatch(/^GMB-[A-F0-9]{48}$/);
+    expect(barcodeOnly.activeBarcodeId).toEqual(expect.any(String));
   });
 
   it('rejects expired, frozen, and unknown barcodes without recording attendance and persists each failed scan', () => {

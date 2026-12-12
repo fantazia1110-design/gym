@@ -442,6 +442,21 @@ export async function createMainServices(paths: RuntimePaths, options: MainServi
       await backupScheduler.runDue();
       return getBackupPolicySettings();
     },
+    'members.codeSettings.get': ({ sessionToken }) => {
+      requireSessionActor(sessionToken, 'settings:view');
+      const mode = readJsonSetting(db, 'members.code_mode');
+      return { mode: mode === 'barcode' || mode === 'qr' || mode === 'both' ? mode : 'both' };
+    },
+    'members.codeSettings.update': ({ sessionToken, mode }) => {
+      const actor = requireSessionActor(sessionToken, 'settings:update');
+      db.tx((tx) => {
+        const previous = readJsonSetting(db, 'members.code_mode') ?? 'both';
+        tx.insert(appSettings).values({ key: 'members.code_mode', valueJson: JSON.stringify(mode), valueType: 'string', scope: 'printing', updatedBy: actor.userId, updatedAt: runtime.nowIso() })
+          .onConflictDoUpdate({ target: appSettings.key, set: { valueJson: JSON.stringify(mode), valueType: 'string', scope: 'printing', updatedBy: actor.userId, updatedAt: runtime.nowIso() } }).run();
+        runtime.audit(tx, actor, { action: 'members.code_settings_updated', entityType: 'setting', entityId: 'members.code_mode', summaryAr: 'تعديل إعداد رموز الأعضاء', summaryEn: 'Update member code settings', before: { mode: previous }, after: { mode } });
+      });
+      return { mode };
+    },
     'club.profile.update': (input) => {
       const { sessionToken, logoImageDataUrl, ...draft } = input;
       const actor = requireSessionActor(sessionToken, 'settings:update');
@@ -637,6 +652,8 @@ export function createResilientCommandHandlers(deps: ResilientHandlersDeps): Com
     'backups.verify': (p) => requireServices().handlers['backups.verify'](p),
     'backups.policy.get': (p) => requireServices().handlers['backups.policy.get'](p),
     'backups.policy.update': (p) => requireServices().handlers['backups.policy.update'](p),
+    'members.codeSettings.get': (p) => requireServices().handlers['members.codeSettings.get'](p),
+    'members.codeSettings.update': (p) => requireServices().handlers['members.codeSettings.update'](p),
     'club.profile.update': (p) => requireServices().handlers['club.profile.update'](p),
     'dashboard.summary': (p) => requireServices().handlers['dashboard.summary'](p),
     'finance.overview': (p) => requireServices().handlers['finance.overview'](p),

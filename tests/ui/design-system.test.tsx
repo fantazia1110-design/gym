@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { BUILT_IN_THEMES } from '@shared/design-tokens';
 import { ok } from '@shared/errors';
-import type { AuthResultDto, BackupRecordDto, BootstrapInfoDto, ClubProfileSettingsDto, GymBridge, MemberDto, MemberProfileDto, MembershipDto, MembershipPlanDto, AttendanceEntryDto, TrainerDto, PTPackageDto, PTSessionDto, GroupClassDto, ClassScheduleDto, ClassBookingDto } from '@shared/ipc/contracts';
+import type { AuthResultDto, BackupRecordDto, BootstrapInfoDto, ClubProfileSettingsDto, GymBridge, MemberCodeMode, MemberDto, MemberProfileDto, MembershipDto, MembershipPlanDto, AttendanceEntryDto, TrainerDto, PTPackageDto, PTSessionDto, GroupClassDto, ClassScheduleDto, ClassBookingDto } from '@shared/ipc/contracts';
 import {
   BrandLockup,
   BrandMark,
@@ -193,6 +193,7 @@ describe('Modern design system primitives & shell integrity', () => {
     const classScheduleRecords: ClassScheduleDto[] = [];
     const classBookingRecords: ClassBookingDto[] = [];
     let backupPolicyMock = { dailyEnabled: true, dailyTime: '23:30', lastScheduledBackup: null };
+    let memberCodeModeMock: MemberCodeMode = 'both';
     let clubProfileMock: Record<string, unknown> = {
       name: 'نادي القوة', nameEn: 'Strength Club', legalName: null, logoRelativePath: null, address: '', city: null,
       country: 'EG', phone: '+201000000000', phoneAlt: null, email: null, website: null, taxRegistrationNo: null,
@@ -203,6 +204,8 @@ describe('Modern design system primitives & shell integrity', () => {
     };
     const invokeMock = vi.fn(async (cmd: string, payload?: Record<string, unknown>) => {
         if (cmd === 'backups.list') return ok(BACKUPS);
+        if (cmd === 'members.codeSettings.get') return ok({ mode: memberCodeModeMock });
+        if (cmd === 'members.codeSettings.update') { memberCodeModeMock = payload?.['mode'] as MemberCodeMode; return ok({ mode: memberCodeModeMock }); }
         if (cmd === 'backups.policy.get') return ok(backupPolicyMock);
         if (cmd === 'backups.policy.update') {
           backupPolicyMock = { ...backupPolicyMock, dailyEnabled: Boolean(payload?.['dailyEnabled']), dailyTime: String(payload?.['dailyTime']) };
@@ -431,6 +434,10 @@ describe('Modern design system primitives & shell integrity', () => {
     await user.type(screen.getByLabelText('الاسم الكامل'), 'مريم صلاح');
     await user.type(screen.getByLabelText('الهاتف'), '01001234567');
     await user.click(screen.getByRole('button', { name: 'حفظ' }));
+    const generatedMemberCard = await screen.findByRole('dialog', { name: 'بطاقة العضو' });
+    expect(await within(generatedMemberCard).findByRole('img', { name: 'رمز QR للعضو MEM-000001' })).toBeInTheDocument();
+    expect(within(generatedMemberCard).getByRole('img', { name: 'باركود العضو MEM-000001' })).toBeInTheDocument();
+    await user.click(within(generatedMemberCard).getByRole('button', { name: 'إلغاء' }));
     expect(await screen.findByText('مريم صلاح')).toBeInTheDocument();
     expect(screen.getByText('MEM-000001')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'بطاقة العضو' }));
@@ -608,6 +615,16 @@ describe('Modern design system primitives & shell integrity', () => {
     await user.click(screen.getByRole('button', { name: 'حفظ إعدادات النسخ' }));
     expect(invokeMock).toHaveBeenCalledWith('backups.policy.update', expect.objectContaining({ dailyEnabled: false, dailyTime: '23:30' }));
     expect(await screen.findByText('تم حفظ إعدادات النسخ الاحتياطي')).toBeInTheDocument();
+
+    await user.click(within(settingsNav).getByRole('button', { name: 'رموز الأعضاء' }));
+    const memberCodeModeSelect = await screen.findByLabelText('الرمز الذي يُنشأ ويُطبع');
+    expect(memberCodeModeSelect).toHaveTextContent('باركود وQR معًا');
+    await user.click(memberCodeModeSelect);
+    expect(screen.getAllByRole('option').map((option) => option.textContent)).toEqual(['باركود فقط', 'QR فقط', 'باركود وQR معًا']);
+    await user.click(screen.getByRole('option', { name: 'QR فقط' }));
+    await user.click(screen.getByRole('button', { name: 'حفظ' }));
+    expect(invokeMock).toHaveBeenCalledWith('members.codeSettings.update', { sessionToken: 'tok-design-system', mode: 'qr' });
+    expect(await screen.findByText('تم حفظ إعدادات الرموز')).toBeInTheDocument();
 
     await user.click(within(settingsNav).getByRole('button', { name: 'اللغة' }));
     expect(screen.getByText('لغة الواجهة')).toBeInTheDocument();

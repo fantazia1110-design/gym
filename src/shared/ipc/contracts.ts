@@ -59,6 +59,8 @@ export const IPC_COMMANDS = {
     dailyEnabled: z.boolean(),
     dailyTime: z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/),
   }).strict(),
+  'members.codeSettings.get': z.object({ sessionToken: sessionTokenInput }).strict(),
+  'members.codeSettings.update': z.object({ sessionToken: sessionTokenInput, mode: z.enum(['barcode', 'qr', 'both']) }).strict(),
   'club.profile.update': z.object({
     sessionToken: sessionTokenInput,
     name: z.string().trim().min(2).max(120),
@@ -340,6 +342,8 @@ export interface BackupRecordDto {
   existsOnDisk: boolean;
 }
 
+export type MemberCodeMode = 'barcode' | 'qr' | 'both';
+
 export interface BackupPolicySettingsDto {
   dailyEnabled: boolean;
   dailyTime: string;
@@ -575,6 +579,8 @@ export interface IpcCommandOutputs {
   'backups.verify': BackupVerifyResultDto;
   'backups.policy.get': BackupPolicySettingsDto;
   'backups.policy.update': BackupPolicySettingsDto;
+  'members.codeSettings.get': { mode: MemberCodeMode };
+  'members.codeSettings.update': { mode: MemberCodeMode };
   'club.profile.update': ClubProfileSettingsDto;
   'dashboard.summary': DashboardSummaryDto;
   'finance.overview': FinanceOverviewDto;
