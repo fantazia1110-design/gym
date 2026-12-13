@@ -4,6 +4,18 @@
 @import './typography-overrides.css';
 @import './table-actions.css';
 
+@keyframes notice-enter {
+  from { opacity: 0; transform: translateY(-0.5rem) scale(0.985); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+.notice-toast { animation: notice-enter 180ms ease-out both; }
+
+@media (prefers-reduced-motion: reduce) {
+  .notice-toast,
+  :root[data-motion='none'] .notice-toast { animation: none; }
+}
+
 @layer base {
   :root {
     --gym-font-size-large: 16px;

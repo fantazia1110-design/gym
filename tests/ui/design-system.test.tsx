@@ -502,6 +502,11 @@ describe('Modern design system primitives & shell integrity', () => {
     expect(within(addMemberDialog).queryByLabelText('اختر الرمز لبطاقة هذا العضو')).not.toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'حفظ' }));
     const generatedMemberCard = await screen.findByRole('dialog', { name: 'بطاقة العضو' });
+    const notificationRegion = await screen.findByRole('region', { name: 'الإشعارات' });
+    expect(notificationRegion.parentElement).toHaveClass('fixed', 'z-[2147483000]');
+    expect(within(notificationRegion).getByRole('status')).toHaveTextContent('تم حفظ ملف العضو');
+    await user.click(within(notificationRegion).getByRole('button', { name: 'إغلاق الإشعار' }));
+    expect(screen.queryByRole('region', { name: 'الإشعارات' })).not.toBeInTheDocument();
     expect(await within(generatedMemberCard).findByRole('img', { name: 'باركود العضو MEM-000001' })).toBeInTheDocument();
     expect(within(generatedMemberCard).queryByRole('img', { name: 'رمز QR للعضو MEM-000001' })).not.toBeInTheDocument();
     await user.click(within(generatedMemberCard).getByRole('button', { name: 'إلغاء' }));

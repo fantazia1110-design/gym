@@ -215,7 +215,8 @@ export const IPC_COMMANDS = {
     limit: z.number().int().min(1).max(100).optional(), offset: z.number().int().min(0).max(10_000_000).optional(),
   }).strict(),
   'memberships.create': z.object({
-    sessionToken: sessionTokenInput, memberId: z.string().uuid(), planId: z.string().uuid(), startDate: z.iso.date().nullable().optional(),
+    // Bootstrap-created plans use stable IDs like `plan-init-monthly`; don't require UUIDs here.
+    sessionToken: sessionTokenInput, memberId: z.string().uuid(), planId: z.string().trim().min(1).max(80), startDate: z.iso.date().nullable().optional(),
     discountMinor: z.number().int().min(0).max(100_000_000).optional(), discountReason: z.string().trim().min(5).max(300).nullable().optional(),
     changeTiming: z.enum(['immediate', 'after_current']).optional(),
   }).strict(),

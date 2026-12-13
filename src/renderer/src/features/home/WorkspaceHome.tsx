@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import {
   Activity,
   Archive,
@@ -443,6 +444,11 @@ export function WorkspaceHome({
     try { return window.localStorage.getItem('gym.profile.logo') ?? ''; } catch { return ''; }
   });
   const [notice, setNotice] = useState<Notice>(null);
+  useEffect(() => {
+    if (!notice) return;
+    const timeout = window.setTimeout(() => setNotice(null), notice.tone === 'danger' ? 12_000 : 5_000);
+    return () => window.clearTimeout(timeout);
+  }, [notice]);
   const [created, setCreated] = useState<VerifiedBackupDto | null>(null);
   const [copiedHash, setCopiedHash] = useState<string | null>(null);
 
@@ -1607,10 +1613,18 @@ export function WorkspaceHome({
               </div>
             </section> : null}
 
-            {notice ? (
-              <Alert tone={notice.tone} title={<span dir="auto">{notice.title}</span>}>
-                <div dir="auto" className="break-words">{notice.body}</div>
-              </Alert>
+            {notice && typeof document !== 'undefined' ? createPortal(
+              <div className="pointer-events-none fixed inset-x-0 top-[max(1rem,env(safe-area-inset-top))] z-[2147483000] flex justify-center px-3">
+                <div className="pointer-events-auto relative w-full max-w-xl" role="region" aria-label={locale === 'ar' ? 'الإشعارات' : 'Notifications'}>
+                  <Alert tone={notice.tone} title={<span dir="auto">{notice.title}</span>} className="notice-toast pe-11 shadow-2xl ring-1 ring-black/10 backdrop-blur-xl">
+                    <div dir="auto" className="break-words">{notice.body}</div>
+                  </Alert>
+                  <button type="button" onClick={() => setNotice(null)} aria-label={locale === 'ar' ? 'إغلاق الإشعار' : 'Dismiss notification'} className="absolute end-2 top-2 inline-flex size-7 items-center justify-center rounded-lg text-current opacity-70 transition hover:bg-black/10 hover:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-current">
+                    <X aria-hidden="true" className="size-4" />
+                  </button>
+                </div>
+              </div>,
+              document.body,
             ) : null}
 
             {activeSection === 'overview' ? <section id="home-overview" aria-label={t('home.overview')} className="scroll-mt-24">
