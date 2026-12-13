@@ -4,6 +4,9 @@ import {
   GYM_EVENT_CHANNEL,
   GYM_UPDATE_CHANNEL,
   GYM_UPDATE_EVENT_CHANNEL,
+  GYM_LICENSE_CHANNEL,
+  GYM_LICENSE_EVENT_CHANNEL,
+  type LicenseStatusDto,
   type AppUpdateAction,
   type AppUpdateState,
   type GymBridge,
@@ -30,8 +33,23 @@ function invokeUpdate(action: AppUpdateAction): Promise<AppUpdateState> {
   return ipcRenderer.invoke(GYM_UPDATE_CHANNEL, action) as Promise<AppUpdateState>;
 }
 
+function isLicenseStatus(value: unknown): value is LicenseStatusDto {
+  if (!value || typeof value !== 'object') return false;
+  const state = value as Partial<LicenseStatusDto>;
+  return typeof state.enforced === 'boolean' && typeof state.canUse === 'boolean' && typeof state.status === 'string';
+}
+
 const bridge: GymBridge = {
   platform: process.platform,
+  license: Object.freeze({
+    getState: () => ipcRenderer.invoke(GYM_LICENSE_CHANNEL, { action: 'state' }) as Promise<LicenseStatusDto>,
+    activate: (activationCode: string) => ipcRenderer.invoke(GYM_LICENSE_CHANNEL, { action: 'activate', activationCode }) as Promise<LicenseStatusDto>,
+    onState(listener: (state: LicenseStatusDto) => void) {
+      const wrapped = (_event: unknown, payload: unknown) => { if (isLicenseStatus(payload)) listener(payload); };
+      ipcRenderer.on(GYM_LICENSE_EVENT_CHANNEL, wrapped);
+      return () => ipcRenderer.removeListener(GYM_LICENSE_EVENT_CHANNEL, wrapped);
+    },
+  }),
   updates: Object.freeze({
     getState: () => invokeUpdate('state'),
     check: () => invokeUpdate('check'),

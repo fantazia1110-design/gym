@@ -63,8 +63,9 @@ export function FirstRunWizard({ info, onCompleted }: Props) {
   const { themeKey, density } = useTheme();
   const rootRef = useRef<HTMLDivElement>(null);
   const revealAfterStepRef = useRef(false);
-  const [step, setStep] = useState<WizardStepNumber>(1);
+  const [step, setStep] = useState<WizardStepNumber>(() => info.setup.pendingFirstBackup ? 4 : info.setup.nextStep === 'complete' ? 1 : info.setup.nextStep);
   const [form, setForm] = useState<WizardFormState>(() => createInitialWizardForm(info));
+  const [resumePassword, setResumePassword] = useState('');
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [globalError, setGlobalError] = useState<ErrorPayload | null>(null);
   const [busy, setBusy] = useState(false);
@@ -75,6 +76,17 @@ export function FirstRunWizard({ info, onCompleted }: Props) {
 
   const resuming = info.setup.pendingFirstBackup;
   const patch = (p: Partial<WizardFormState>) => setForm((prev) => ({ ...prev, ...p }));
+  const patchResumePassword = (password: string) => {
+    setResumePassword(password);
+    if (errors.ownerPassword) {
+      setErrors((current) => {
+        const next = { ...current };
+        delete next.ownerPassword;
+        return next;
+      });
+      setGlobalError(null);
+    }
+  };
   const appearance = useMemo(() => ({ themeKey, locale, density }), [themeKey, locale, density]);
   const progressPct = Math.round((step / WIZARD_STEPS.length) * 100);
 
@@ -207,6 +219,35 @@ export function FirstRunWizard({ info, onCompleted }: Props) {
     setBusy(true);
     setGlobalError(null);
     try {
+      if (resuming) {
+        const database = buildStepData(4, form, info, appearance);
+        if (Object.keys(database.errors).length > 0) {
+          setErrors(database.errors);
+          setGlobalError({ code: 'VALIDATION_ERROR', message: t('setup.validationFailed') });
+          return;
+        }
+        if (!resumePassword.trim()) {
+          setErrors({ ownerPassword: t('setup.resumePasswordRequired') });
+          setGlobalError({ code: 'VALIDATION_ERROR', message: t('setup.validationFailed') });
+          return;
+        }
+        const validation = await callIpc('setup.validateStep', { step: 4, data: database.data });
+        if (!validation.valid) {
+          setErrors(friendlyServerFields(4, validation.fields));
+          setGlobalError({ code: 'VALIDATION_ERROR', message: t('setup.validationFailed'), fields: validation.fields });
+          return;
+        }
+        if (!(await runPreflight())) return;
+        const result = await callIpc('setup.resumeFirstBackup', {
+          password: resumePassword,
+          ...(form.backupDirectory.trim() ? { backupDirectory: form.backupDirectory.trim() } : {}),
+          confirmedLocalOnlyDatabase: true,
+        });
+        resetAppScroll(rootRef.current);
+        setCompleted(result);
+        return;
+      }
+
       for (const s of [1, 2, 3, 4, 5] as const) {
         const built = buildStepData(s, form, info, appearance);
         if (Object.keys(built.errors).length > 0) {
@@ -263,13 +304,19 @@ export function FirstRunWizard({ info, onCompleted }: Props) {
           ? friendlyServerFields(2, payload.fields)
           : { password: t('setup.passwordWeak') };
       } else if (payload.code === 'INVALID_CREDENTIALS') {
-        targetStep = 2;
-        fieldErrors = { password: payload.message };
+        targetStep = resuming ? 4 : 2;
+        fieldErrors = resuming
+          ? { ownerPassword: t('setup.resumePasswordMismatch') }
+          : { password: payload.message };
       } else if (payload.code === 'BACKUP_FAILED' || payload.code === 'BACKUP_VERIFICATION_FAILED') {
         targetStep = 4;
       }
-      if (targetStep) jumpToIssue(targetStep, fieldErrors, payload);
-      else {
+      if (targetStep) {
+        const shownPayload: ErrorPayload = resuming && payload.code === 'INVALID_CREDENTIALS'
+          ? { code: 'VALIDATION_ERROR', message: t('setup.validationFailed') }
+          : payload;
+        jumpToIssue(targetStep, fieldErrors, shownPayload);
+      } else {
         setGlobalError(payload);
         revealValidationIssue(rootRef);
       }
@@ -309,9 +356,9 @@ export function FirstRunWizard({ info, onCompleted }: Props) {
                 <li key={s.key} className="min-w-0">
                   <button
                     type="button"
-                    disabled={s.step > step || busy}
+                    disabled={resuming || s.step > step || busy}
                     onClick={() => {
-                      if (s.step <= step) goToStep(s.step);
+                      if (!resuming && s.step <= step) goToStep(s.step);
                     }}
                     aria-current={active ? 'step' : undefined}
                     aria-label={t(STEP_TITLE_KEYS[s.step])}
@@ -379,6 +426,9 @@ export function FirstRunWizard({ info, onCompleted }: Props) {
                 {step === 4 ? (
                   <StepDatabase
                     form={form}
+                    resuming={resuming}
+                    resumePassword={resumePassword}
+                    onResumePasswordChange={patchResumePassword}
                     patch={patch}
                     errors={errors}
                     defaultBackupDir={info.defaultBackupDir}
@@ -400,7 +450,7 @@ export function FirstRunWizard({ info, onCompleted }: Props) {
               type="button"
               variant="ghost"
               size="sm"
-              disabled={step === 1 || busy}
+              disabled={resuming || step === 1 || busy}
               onClick={() => {
                 if (step > 1) goToStep((step - 1) as WizardStepNumber);
               }}
@@ -415,7 +465,7 @@ export function FirstRunWizard({ info, onCompleted }: Props) {
                   {step === 5 && busy ? t('common.saving') : t('common.loading')}
                 </span>
               ) : null}
-              {step < 5 ? (
+              {step < 5 && !resuming ? (
                 <Button type="button" loading={busy || preflightBusy} onClick={() => void handleNext()}>
                   <span>{t('common.next')}</span>
                   <NextArrow className="size-4" />

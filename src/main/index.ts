@@ -9,8 +9,11 @@ import { registerIpcMain } from './ipc/router';
 import { resolveRuntimePaths } from './runtime-paths';
 import { createMainServices, createResilientCommandHandlers, type MainServices } from './service-container';
 import { AppUpdateController } from './app-updater';
-import { GYM_UPDATE_CHANNEL, GYM_UPDATE_EVENT_CHANNEL, type AppUpdateAction, type AppUpdateState } from '../shared/ipc/contracts';
+import { LicenseController } from './license-controller';
+import { GYM_LICENSE_CHANNEL, GYM_LICENSE_EVENT_CHANNEL, GYM_UPDATE_CHANNEL, GYM_UPDATE_EVENT_CHANNEL, type AppUpdateAction, type AppUpdateState } from '../shared/ipc/contracts';
 import { applyContentSecurityPolicy, hardenWebContents, isTrustedRendererUrl } from './window-security';
+import { todayInTimezone } from '../domain/dates/gym-date';
+import { gymProfile } from '../db/schema/core';
 
 const devServerUrl = process.env['GYM_DEV_SERVER_URL'] || undefined;
 const rendererFilePath = path.resolve(app.getAppPath(), 'dist/renderer/index.html');
@@ -20,6 +23,7 @@ const preloadPath = path.resolve(__dirname, '../../preload.cjs');
 let mainWindow: BrowserWindow | null = null;
 let services: MainServices | null = null;
 let startupError: ReturnType<typeof toErrorPayload> | null = null;
+let licenseController: LicenseController | null = null;
 
 function logSafe(line: string, detail?: unknown): void {
   try {
@@ -83,6 +87,22 @@ function createWindow(): BrowserWindow {
   return win;
 }
 
+function setLicenseMetricsProvider(svc: MainServices): void {
+  licenseController?.setMetricsProvider(async () => {
+    const database = svc.db.raw;
+    const profile = svc.db.orm.select({ timezone: gymProfile.timezone }).from(gymProfile).get();
+    const timezone = profile?.timezone || 'Africa/Cairo';
+    const businessDate = todayInTimezone(timezone);
+    const count = (sql: string, ...params: string[]) => Number((database.prepare(sql).get(...params) as { count: number }).count);
+    return {
+      membersTotal: count('SELECT COUNT(*) AS count FROM members WHERE archived_at IS NULL'),
+      membersActive: count("SELECT COUNT(*) AS count FROM members WHERE archived_at IS NULL AND status IN ('active', 'vip')"),
+      attendanceToday: count('SELECT COUNT(*) AS count FROM attendance WHERE business_date = ?', businessDate),
+      subscriptionsActive: count("SELECT COUNT(*) AS count FROM memberships WHERE lifecycle = 'active' AND start_date <= ? AND end_date >= ?", businessDate, businessDate),
+    };
+  });
+}
+
 async function initServices(): Promise<MainServices> {
   try {
     const paths = resolveRuntimePaths({
@@ -109,6 +129,7 @@ async function initServices(): Promise<MainServices> {
       },
     });
     services = svc;
+    setLicenseMetricsProvider(svc);
     startupError = null;
     return svc;
   } catch (error) {
@@ -150,7 +171,46 @@ function bootstrapMain(): void {
     }),
     (url) => isTrustedRendererUrl(url, rendererFilePath, devServerUrl),
     (url) => logSafe('ipc.rejected_untrusted_sender', { origin: url.slice(0, 80) }),
+    (envelope) => {
+      const license = licenseController?.getState();
+      if (!license?.enforced || license.canUse) return true;
+      if (!envelope || typeof envelope !== 'object' || Array.isArray(envelope)) return false;
+      const command = (envelope as { command?: unknown }).command;
+      if (command === 'app.getBootstrap' || command === 'app.retryStartup') return true;
+      if (typeof command !== 'string' || !command.startsWith('setup.')) return false;
+      if (!services) return true;
+      const setup = services.db.orm.select({ completedAt: gymProfile.setupCompletedAt }).from(gymProfile).get();
+      return !setup?.completedAt;
+    },
   );
+  licenseController ??= new LicenseController();
+  if (services) setLicenseMetricsProvider(services);
+  licenseController.subscribe((state) => {
+    for (const win of BrowserWindow.getAllWindows()) {
+      if (!win.isDestroyed()) win.webContents.send(GYM_LICENSE_EVENT_CHANNEL, state);
+    }
+  });
+  ipcMain.handle(GYM_LICENSE_CHANNEL, async (event, request: unknown) => {
+    const senderUrl = event.senderFrame?.url ?? '';
+    if (!isTrustedRendererUrl(senderUrl, rendererFilePath, devServerUrl) || !request || typeof request !== 'object') {
+      return { enforced: true, canUse: false, status: 'blocked', licenseId: null, licenseType: null, validUntil: null, message: 'طلب ترخيص غير صالح.' };
+    }
+    const action = (request as { action?: unknown }).action;
+    if (action === 'state') return licenseController?.getState();
+    if (action === 'activate') {
+      const activationCode = (request as { activationCode?: unknown }).activationCode;
+      if (typeof activationCode !== 'string' || activationCode.length > 100) {
+        return { ...licenseController?.getState(), canUse: false, status: 'activation-required', message: 'رمز التفعيل غير صالح.' };
+      }
+      try {
+        return await licenseController?.activate(activationCode);
+      } catch (error) {
+        return { ...licenseController?.getState(), message: error instanceof Error ? error.message : 'تعذّر تفعيل الترخيص.' };
+      }
+    }
+    return { ...licenseController?.getState(), message: 'إجراء ترخيص غير معروف.' };
+  });
+  void licenseController.start();
   const updates = new AppUpdateController();
   updates.subscribe((state) => {
     for (const win of BrowserWindow.getAllWindows()) {

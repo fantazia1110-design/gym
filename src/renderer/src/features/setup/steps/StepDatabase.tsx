@@ -18,6 +18,9 @@ interface Props {
   form: WizardFormState;
   patch: (p: Partial<WizardFormState>) => void;
   errors: Record<string, string>;
+  resuming: boolean;
+  resumePassword: string;
+  onResumePasswordChange: (password: string) => void;
   defaultBackupDir: string;
   preflight: SetupPreflightDto | null;
   preflightBusy: boolean;
@@ -26,7 +29,7 @@ interface Props {
   onRunPreflight: () => void;
 }
 
-export function StepDatabase({ form, patch, errors, defaultBackupDir, preflight, preflightBusy, backupPickerBusy, onChooseBackupDirectory, onRunPreflight }: Props) {
+export function StepDatabase({ form, patch, errors, resuming, resumePassword, onResumePasswordChange, defaultBackupDir, preflight, preflightBusy, backupPickerBusy, onChooseBackupDirectory, onRunPreflight }: Props) {
   const { t } = useI18n();
   const allOk = Boolean(preflight?.integrity.integrityOk && preflight.integrity.foreignKeysOk && preflight.upToDate);
   const customDir = form.backupDirectory.trim();
@@ -86,6 +89,20 @@ export function StepDatabase({ form, patch, errors, defaultBackupDir, preflight,
           </div>
         )}
       </FormSection>
+
+      {resuming ? (
+        <Field label={t('setup.password')} htmlFor="resume-owner-password" required error={errors['ownerPassword']}>
+          <TextInput
+            id="resume-owner-password"
+            dir="ltr"
+            type="password"
+            autoComplete="current-password"
+            value={resumePassword}
+            onChange={(event) => onResumePasswordChange(event.target.value)}
+            aria-invalid={Boolean(errors['ownerPassword'])}
+          />
+        </Field>
+      ) : null}
 
       <div className="space-y-3 border-t border-[var(--gym-border)] pt-4">
         <h3 className="text-[0.85rem] font-bold">{t('setup.backupDirSection')}</h3>

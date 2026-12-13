@@ -15,7 +15,7 @@ import { cn } from '@renderer/lib/cn';
 import { COMMON_TIMEZONES, selectedCurrencyNeedsRate, type WeekdayKey, type WizardFormState } from '../wizard-form';
 
 const WEEKDAYS: readonly WeekdayKey[] = ['6', '0', '1', '2', '3', '4', '5'];
-const CONTACT_ERROR_KEYS = ['nameEn', 'email', 'address', 'city', 'taxRegistrationNo'] as const;
+const CONTACT_ERROR_KEYS = ['nameEn', 'email', 'address', 'taxRegistrationNo'] as const;
 const REGIONAL_ERROR_KEYS = ['defaultCurrencyCode', 'nonBaseExchangeRateMicros', 'timezone', 'dateFormat', 'weekStartsOn'] as const;
 const SCHEDULE_ERROR_KEYS = ['workingHours', 'holidays'] as const;
 
@@ -34,7 +34,7 @@ export function StepProfile({ form, patch, errors, info }: Props) {
     : [form.timezone, ...COMMON_TIMEZONES];
   const optional = t('common.optional');
 
-  const contactFilled = [form.nameEn, form.email, form.address, form.city, form.taxRegistrationNo].some((v) => v.trim() !== '');
+  const contactFilled = [form.nameEn, form.email, form.address, form.taxRegistrationNo].some((v) => v.trim() !== '');
   const contactErrors = countGroupErrors(errors, CONTACT_ERROR_KEYS);
 
   const regionalChanged =
@@ -122,14 +122,6 @@ export function StepProfile({ form, patch, errors, info }: Props) {
                 onChange={(e) => patch({ address: e.target.value })}
                 aria-invalid={Boolean(errors['address'])}
                 autoComplete="street-address"
-              />
-            </Field>
-            <Field label={t('setup.city')} htmlFor="gym-city" optionalBadge={optional} error={errors['city']}>
-              <TextInput
-                id="gym-city"
-                value={form.city}
-                onChange={(e) => patch({ city: e.target.value })}
-                aria-invalid={Boolean(errors['city'])}
               />
             </Field>
             <Field label={t('setup.taxNo')} htmlFor="gym-tax" optionalBadge={optional} error={errors['taxRegistrationNo']}>

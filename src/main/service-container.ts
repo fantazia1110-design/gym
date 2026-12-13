@@ -410,6 +410,19 @@ export async function createMainServices(paths: RuntimePaths, options: MainServi
         backup: toVerifiedBackupDto(r.backup),
       };
     },
+    'setup.resumeFirstBackup': async (payload): Promise<FirstRunResultDto> => {
+      const r = await bootstrap.resumeFirstBackup(payload);
+      paths.backupDir = path.dirname(r.backup.filePath);
+      return {
+        ownerUserId: r.ownerUserId,
+        ownerUsername: r.ownerUsername,
+        recoveryKey: null,
+        recoveryKeyAlreadyIssued: true,
+        setupCompletedAt: r.setupCompletedAt,
+        preflight: toPreflightDto(r.preflight),
+        backup: toVerifiedBackupDto(r.backup),
+      };
+    },
     'auth.login': async (p) => toAuthDto(await auth.login(p)),
     'auth.me': ({ sessionToken }) => {
       const r = auth.resolveSession(sessionToken);
@@ -660,6 +673,7 @@ export function createResilientCommandHandlers(deps: ResilientHandlersDeps): Com
     'setup.chooseBackupDirectory': () => requireServices().handlers['setup.chooseBackupDirectory']({}),
     'setup.preflight': () => requireServices().handlers['setup.preflight']({}),
     'setup.complete': (p) => requireServices().handlers['setup.complete'](p),
+    'setup.resumeFirstBackup': (p) => requireServices().handlers['setup.resumeFirstBackup'](p),
     'auth.login': (p) => requireServices().handlers['auth.login'](p),
     'auth.me': (p) => requireServices().handlers['auth.me'](p),
     'auth.logout': (p) => requireServices().handlers['auth.logout'](p),

@@ -69,7 +69,7 @@ function makeInfo(overrides: Partial<BootstrapInfoDto['setup']> = {}): Bootstrap
   };
 }
 
-function installBridge(options: { failBackup?: boolean; onComplete?: (payload: unknown) => void; backupDirectory?: string | null } = {}) {
+function installBridge(options: { failBackup?: boolean; invalidResumePassword?: string; onComplete?: (payload: unknown) => void; backupDirectory?: string | null } = {}) {
   const invoke = vi.fn(async (command: string, payload: unknown) => {
     if (command === 'setup.validateStep') {
       const { step, data } = payload as { step: 1 | 2 | 3 | 4 | 5; data: unknown };
@@ -82,6 +82,14 @@ function installBridge(options: { failBackup?: boolean; onComplete?: (payload: u
     }
     if (command === 'setup.chooseBackupDirectory') return ok(options.backupDirectory ?? 'D:\\GymBackups');
     if (command === 'setup.preflight') return ok(PREFLIGHT);
+    if (command === 'setup.resumeFirstBackup') {
+      const resumePayload = payload as { password: string };
+      if (resumePayload.password === options.invalidResumePassword) {
+        return fail({ code: 'INVALID_CREDENTIALS', message: 'Owner password does not match the pending setup account.' });
+      }
+      options.onComplete?.(payload);
+      return ok({ ...COMPLETE_RESULT, recoveryKey: null, recoveryKeyAlreadyIssued: true });
+    }
     if (command === 'setup.complete') {
       options.onComplete?.(payload);
       if (options.failBackup) {
@@ -223,7 +231,7 @@ describe('FirstRunWizard UI', () => {
     expect(screen.queryByTestId('backup-sha256')).not.toBeInTheDocument();
   });
 
-  it('shows pending first-backup resume notice and locks committed Owner identity fields', () => {
+  it('resumes pending first-backup setup directly on step 4 without validating empty owner identity fields', () => {
     installBridge();
     render(
       <I18nProvider initialLocale="ar">
@@ -235,6 +243,32 @@ describe('FirstRunWizard UI', () => {
         </ThemeProvider>
       </I18nProvider>,
     );
+    expect(screen.getByRole('heading', { name: 'حماية البيانات والنسخة الأولى', level: 2 })).toBeInTheDocument();
     expect(screen.getAllByText('يوجد إعداد محفوظ بانتظار إتمام النسخة الاحتياطية الأولى. أدخل كلمة مرور المالك نفسها وأكمل الخطوة الرابعة.').length).toBeGreaterThan(0);
+    expect(screen.queryByLabelText('اسم المستخدم')).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('الاسم المعروض')).not.toBeInTheDocument();
+    expect(screen.getByLabelText('كلمة مرور المالك')).toHaveAttribute('id', 'resume-owner-password');
+  });
+
+  it('validates the saved Owner password and resumes only the pending backup', async () => {
+    const user = userEvent.setup();
+    const onComplete = vi.fn();
+    const { invoke } = installBridge({ invalidResumePassword: 'wrong-password', onComplete });
+    renderWizard(makeInfo({ hasOwner: true, pendingFirstBackup: true, nextStep: 4 }));
+
+    await user.type(screen.getByLabelText('كلمة مرور المالك'), 'wrong-password');
+    await user.click(screen.getByRole('checkbox', { name: /أؤكد أن قاعدة البيانات تعمل/ }));
+    await user.click(screen.getByRole('button', { name: 'إتمام الإعداد' }));
+    expect(await screen.findByText('كلمة المرور لا تطابق حساب المالك المحفوظ.')).toBeInTheDocument();
+
+    await user.clear(screen.getByLabelText('كلمة مرور المالك'));
+    await user.type(screen.getByLabelText('كلمة مرور المالك'), 'the-saved-owner-password');
+    await user.click(screen.getByRole('button', { name: 'إتمام الإعداد' }));
+    await waitFor(() => expect(onComplete).toHaveBeenCalledWith(expect.objectContaining({
+      password: 'the-saved-owner-password',
+      confirmedLocalOnlyDatabase: true,
+    })));
+    expect(invoke).toHaveBeenCalledWith('setup.resumeFirstBackup', expect.anything());
+    expect(await screen.findByRole('heading', { name: 'اكتمل الإعداد بنجاح' })).toBeInTheDocument();
   });
 });

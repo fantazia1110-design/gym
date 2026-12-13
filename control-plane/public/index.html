@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>HERO GYM · لوحة التحكم</title>
+  <style>
+    :root{font-family:system-ui,"Segoe UI",sans-serif;color:#f2f5e8;background:#090b08;font-synthesis:none}
+    *{box-sizing:border-box}body{margin:0;min-width:320px}.wrap{max-width:1180px;margin:auto;padding:28px 18px 60px}
+    header{display:flex;align-items:center;justify-content:space-between;gap:18px;margin-bottom:22px}.brand{display:flex;align-items:center;gap:12px}.mark{display:grid;place-items:center;width:42px;height:42px;border-radius:12px;background:#c7f500;color:#080a06;font-weight:900}.muted{color:#9aa292}.small{font-size:.85rem}
+    .card{background:#11150f;border:1px solid #283026;border-radius:16px;padding:18px;margin:14px 0}.grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}.stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}.stat{background:#171c14;border-radius:12px;padding:14px}.stat strong{display:block;font-size:1.3rem;margin-top:4px;color:#c7f500}
+    .row{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}.formgrid{display:grid;grid-template-columns:2fr 1fr 2fr auto;gap:10px;align-items:end;margin-top:14px}
+    label{display:grid;gap:6px;font-size:.82rem;font-weight:650}input,select{width:100%;border:1px solid #343c30;background:#0c100b;color:#f2f5e8;border-radius:9px;min-height:42px;padding:9px 11px;font:inherit}input:focus,select:focus,button:focus-visible{outline:2px solid #c7f500;outline-offset:2px}
+    button{border:1px solid #c7f500;background:#c7f500;color:#0a0c07;border-radius:9px;padding:10px 14px;min-height:40px;font:inherit;font-weight:800;cursor:pointer;transition:filter .15s,transform .15s}button:hover{filter:brightness(1.13);transform:translateY(-1px)}button.secondary{background:transparent;color:#c7f500}button.danger{border-color:#ff7070;color:#ff9b9b;background:#251211}button:disabled{opacity:.55;cursor:not-allowed;transform:none}
+    .tablewrap{overflow:auto}table{width:100%;border-collapse:collapse;min-width:880px}th,td{text-align:right;padding:11px 9px;border-bottom:1px solid #283026;vertical-align:middle}th{font-size:.78rem;color:#a6b09f}td{font-size:.88rem}.actions{display:flex;gap:6px;flex-wrap:wrap}.actions button{min-height:32px;padding:5px 8px;font-size:.75rem}
+    .badge{display:inline-flex;border:1px solid #36412f;border-radius:999px;padding:4px 8px;font-size:.74rem;white-space:nowrap}.active{color:#c7f500;border-color:#697d13}.suspended{color:#ffc85c;border-color:#76551b}.revoked,.expired{color:#ff8c8c;border-color:#773333}.key{direction:ltr;text-align:left;word-break:break-all;background:#080b07;border:1px dashed #60751a;border-radius:10px;padding:12px;font-family:ui-monospace,monospace}.notice{padding:12px 14px;border-radius:10px;margin:10px 0;background:#171c14;border:1px solid #333d2c}.notice.error{border-color:#883f3f;color:#ffaaaa}.notice.success{border-color:#667b18;color:#d9f595}.hidden{display:none!important}
+    @media(max-width:850px){.grid,.stats{grid-template-columns:repeat(2,minmax(0,1fr))}.formgrid{grid-template-columns:1fr 1fr}.formgrid button{grid-column:1/-1}}
+    @media(max-width:520px){.grid,.stats,.formgrid{grid-template-columns:1fr}.wrap{padding:18px 12px 40px}.card{padding:14px}header{align-items:flex-start}}
+  </style>
+</head>
+<body>
+  <main class="wrap">
+    <header>
+      <div class="brand"><div class="mark">HG</div><div><strong>HERO GYM</strong><div class="muted small">لوحة إدارة الاشتراكات والتراخيص</div></div></div>
+      <button id="logout" class="secondary hidden" type="button">تسجيل الخروج</button>
+    </header>
+
+    <section id="login" class="card">
+      <h1>دخول لوحة التحكم</h1>
+      <p class="muted">أدخل رمز الإدارة السري. لا تحفظه الصفحة بعد إغلاقها.</p>
+      <form id="login-form" class="formgrid" style="grid-template-columns:1fr auto">
+        <label>رمز الإدارة<input id="admin-token" type="password" autocomplete="current-password" required minlength="32"></label>
+        <button type="submit">دخول</button>
+      </form>
+    </section>
+
+    <div id="notice" class="notice hidden" role="status"></div>
+    <div id="app" class="hidden">
+      <section class="card">
+        <div class="row"><div><h1 style="margin:0">ملخص العملاء</h1><p class="muted small">لا تُعرض بيانات الأعضاء أو تفاصيل المعاملات المالية.</p></div><button id="refresh" class="secondary" type="button">تحديث القائمة</button></div>
+        <div class="stats" style="margin-top:16px">
+          <div class="stat"><span class="muted small">كل التراخيص</span><strong id="stat-total">0</strong></div>
+          <div class="stat"><span class="muted small">فعالة</span><strong id="stat-active">0</strong></div>
+          <div class="stat"><span class="muted small">اشتراكات شهرية</span><strong id="stat-monthly">0</strong></div>
+          <div class="stat"><span class="muted small">أجهزة متصلة مؤخرًا</span><strong id="stat-online">0</strong></div>
+        </div>
+      </section>
+
+      <section class="card">
+        <h2 style="margin-top:0">إضافة جيم / إصدار ترخيص</h2>
+        <form id="create-form" class="formgrid">
+          <label>اسم الجيم<input id="gym-name" maxlength="120" required placeholder="مثال: نادي القوة"></label>
+          <label>نوع الترخيص<select id="license-type"><option value="monthly">اشتراك شهري</option><option value="lifetime">دائم</option></select></label>
+          <label id="expiry-field">ينتهي في<input id="expiry-date" type="datetime-local" required></label>
+          <button type="submit">إصدار مفتاح</button>
+        </form>
+        <div id="issued-key" class="notice hidden" role="status"></div>
+      </section>
+
+      <section class="card">
+        <div class="row"><h2 style="margin:0">الجيمات والتراخيص</h2><span class="muted small">آخر اتصال خلال دقيقتين = متصل</span></div>
+        <div class="tablewrap"><table>
+          <thead><tr><th>الجيم</th><th>الخطة / الحالة</th><th>الأجهزة والاتصال</th><th>مؤشرات مجمّعة</th><th>إجراءات</th></tr></thead>
+          <tbody id="licenses"><tr><td colspan="5" class="muted">سجّل الدخول لعرض البيانات.</td></tr></tbody>
+        </table></div>
+      </section>
+      <p class="muted small">الترخيص الموقّع يسمح بالعمل دون اتصال لمدة أقصاها 72 ساعة. الإيقاف يصل للجهاز فور اتصاله؛ لا يمكن إيصال أمر لجهاز مفصول عن الشبكة.</p>
+    </div>
+  </main>
+  <script>
+    let adminToken = '';
+    const $ = (id) => document.getElementById(id);
+    const escapeText = (value) => String(value ?? '');
+    function notice(message, kind = '') { const node=$('notice'); node.textContent=message; node.className=`notice ${kind}`; node.classList.remove('hidden'); }
+    function showApp(visible) { $('login').classList.toggle('hidden',visible); $('app').classList.toggle('hidden',!visible); $('logout').classList.toggle('hidden',!visible); }
+    async function api(path, options={}) {
+      const response=await fetch(path,{...options,headers:{'content-type':'application/json','authorization':`Bearer ${adminToken}`,...options.headers}});
+      const body=await response.json().catch(()=>({}));
+      if(!response.ok||!body.ok) throw new Error(body.error?.message||`HTTP ${response.status}`);
+      return body;
+    }
+    function fmtDate(value) { if(!value)return '—'; return new Intl.DateTimeFormat('ar-EG',{dateStyle:'medium',timeStyle:'short'}).format(new Date(value)); }
+    function badge(text,kind) { const el=document.createElement('span');el.className=`badge ${kind}`;el.textContent=text;return el; }
+    function button(label,kind,action) { const el=document.createElement('button');el.type='button';el.className=kind;el.textContent=label;el.addEventListener('click',action);return el; }
+    async function action(id, verb, date) {
+      const body={action:verb}; if(date)body.subscriptionEndsAt=date;
+      const result=await api(`/api/admin/licenses/${encodeURIComponent(id)}/actions`,{method:'POST',body:JSON.stringify(body)});
+      if(result.activationCode) showActivationCode(result.license,result.activationCode);
+      notice('تم تحديث الترخيص. سيصل التغيير للجهاز عند اتصاله بالخادم.','success'); await loadLicenses();
+    }
+    function showActivationCode(license, code) {
+      const box=$('issued-key');box.replaceChildren();
+      const title=document.createElement('strong');title.textContent=`مفتاح تفعيل لمرة واحدة — ${license.gymName}`;
+      const help=document.createElement('p');help.textContent='انسخه وسلّمه للجيم. لن يظهر مرة أخرى بعد إغلاق هذه الرسالة.';
+      const value=document.createElement('div');value.className='key';value.textContent=code;
+      const copy=button('نسخ المفتاح','secondary',async()=>{await navigator.clipboard.writeText(code);copy.textContent='تم النسخ';});
+      const hide=button('إخفاء','secondary',()=>{box.classList.add('hidden');box.replaceChildren();});
+      box.append(title,help,value,document.createElement('br'),copy,hide);box.className='notice success';
+    }
+    async function loadLicenses() {
+      const {licenses}=await api('/api/admin/licenses'); const tbody=$('licenses');tbody.replaceChildren();
+      const active=licenses.filter(x=>x.status==='active').length;
+      const monthly=licenses.filter(x=>x.licenseType==='monthly').length;
+      const online=licenses.filter(x=>x.lastSeenAt&&Date.now()-Date.parse(x.lastSeenAt)<120000).length;
+      $('stat-total').textContent=licenses.length;$('stat-active').textContent=active;$('stat-monthly').textContent=monthly;$('stat-online').textContent=online;
+      if(!licenses.length){const row=tbody.insertRow();const cell=row.insertCell();cell.colSpan=5;cell.className='muted';cell.textContent='لم تضف أي جيم بعد.';return;}
+      for(const license of licenses){
+        const row=tbody.insertRow();
+        row.insertCell().textContent=license.gymName;
+        const plan=row.insertCell();plan.append(license.licenseType==='lifetime'?badge('دائم','active'):badge(`شهري · ${fmtDate(license.subscriptionEndsAt)}`,'active'),document.createTextNode(' '),badge(license.status==='active'?'فعال':license.status==='suspended'?'موقوف مؤقتًا':'ملغى',license.status));
+        const device=row.insertCell();device.textContent=license.activated?`${Date.now()-Date.parse(license.lastSeenAt||0)<120000?'متصل الآن':'آخر اتصال: '+fmtDate(license.lastSeenAt)}`:'لم يُفعّل بعد';
+        const metrics=row.insertCell();const m=license.metrics;metrics.textContent=m?`الأعضاء ${m.membersTotal} · النشطون ${m.membersActive} · حضور اليوم ${m.attendanceToday} · اشتراكات نشطة ${m.subscriptionsActive}`:'لا توجد مزامنة مؤشرات بعد';
+        const actions=row.insertCell();actions.className='actions';
+        if(license.status==='active')actions.append(button('إيقاف','danger',()=>action(license.id,'suspend')));
+        if(license.activated&&license.status!=='revoked')actions.append(button('نقل التفعيل لجهاز آخر','secondary',()=>{if(confirm(`سيُلغى التفعيل الحالي لنادي ${license.gymName}، ولن يعمل على الجهاز القديم بعد اتصاله بالخادم. متابعة؟`))void action(license.id,'reset-activation');}));
+        if(license.status==='suspended')actions.append(button('إعادة تفعيل','secondary',()=>action(license.id,'reactivate')));
+        if(license.status!=='revoked')actions.append(button('إلغاء نهائي','danger',()=>{if(confirm(`إلغاء ترخيص ${license.gymName} نهائيًا؟`))void action(license.id,'revoke');}));
+        if(license.licenseType==='monthly'&&license.status!=='revoked')actions.append(button('تجديد','secondary',async()=>{const input=prompt('تاريخ ووقت الانتهاء الجديد (مثال 2027-06-30T23:59):');if(input){const date=new Date(input);if(Number.isNaN(date.getTime()))return notice('صيغة التاريخ غير صحيحة.','error');await action(license.id,'renew',date.toISOString());}}));
+        if(license.status!=='revoked'&&license.activated)actions.append(button('نقل/إعادة تفعيل','secondary',()=>{if(confirm('سيُفصل الجهاز الحالي ويصدر مفتاح تفعيل جديد لهذا الجيم.'))void action(license.id,'reset-activation');}));
+      }
+    }
+    $('login-form').addEventListener('submit',async(event)=>{event.preventDefault();adminToken=$('admin-token').value.trim();try{await loadLicenses();showApp(true);notice('تم تسجيل الدخول إلى لوحة التحكم.','success');$('admin-token').value='';}catch(error){adminToken='';notice(error.message,'error');}});
+    $('logout').addEventListener('click',()=>{adminToken='';showApp(false);notice('تم تسجيل الخروج.');});
+    $('refresh').addEventListener('click',()=>void loadLicenses().then(()=>notice('تم تحديث المؤشرات.','success')).catch(e=>notice(e.message,'error')));
+    $('license-type').addEventListener('change',()=>{$('expiry-field').classList.toggle('hidden',$('license-type').value==='lifetime');$('expiry-date').required=$('license-type').value==='monthly';});
+    $('create-form').addEventListener('submit',async(event)=>{event.preventDefault();try{const type=$('license-type').value;const date=type==='monthly'?new Date($('expiry-date').value).toISOString():undefined;const result=await api('/api/admin/licenses',{method:'POST',body:JSON.stringify({gymName:$('gym-name').value,licenseType:type,...(date?{subscriptionEndsAt:date}:{})})});showActivationCode(result.license,result.activationCode);$('create-form').reset();$('license-type').dispatchEvent(new Event('change'));await loadLicenses();notice('تم إنشاء الترخيص. احفظ مفتاح التفعيل الآن.','success');}catch(error){notice(error.message,'error');}});
+  </script>
+</body>
+</html>

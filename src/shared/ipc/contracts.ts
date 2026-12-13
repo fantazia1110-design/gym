@@ -10,6 +10,25 @@ export const GYM_CMD_CHANNEL = 'gym:cmd';
 export const GYM_EVENT_CHANNEL = 'gym:event';
 export const GYM_UPDATE_CHANNEL = 'gym:update';
 export const GYM_UPDATE_EVENT_CHANNEL = 'gym:update-state';
+export const GYM_LICENSE_CHANNEL = 'gym:license';
+export const GYM_LICENSE_EVENT_CHANNEL = 'gym:license-state';
+
+export interface LicenseStatusDto {
+  enforced: boolean;
+  canUse: boolean;
+  status: 'unmanaged' | 'activation-required' | 'active' | 'offline' | 'offline-expired' | 'subscription-expired' | 'blocked' | 'clock-error' | 'service-error';
+  licenseId: string | null;
+  licenseType: 'lifetime' | 'monthly' | null;
+  validUntil: string | null;
+  message: string | null;
+}
+
+export type LicenseAction = 'state' | 'activate';
+export interface LicenseBridge {
+  getState(): Promise<LicenseStatusDto>;
+  activate(activationCode: string): Promise<LicenseStatusDto>;
+  onState(listener: (state: LicenseStatusDto) => void): () => void;
+}
 
 export type AppUpdateStatus = 'unsupported' | 'idle' | 'checking' | 'available' | 'not-available' | 'downloading' | 'downloaded' | 'installing' | 'error';
 export type AppUpdateAction = 'state' | 'check' | 'download' | 'install';
@@ -43,6 +62,11 @@ export const IPC_COMMANDS = {
   'setup.chooseBackupDirectory': emptyInput,
   'setup.preflight': emptyInput,
   'setup.complete': firstRunPayloadSchema,
+  'setup.resumeFirstBackup': z.object({
+    password: z.string().min(1).max(256),
+    backupDirectory: z.string().trim().max(500).optional(),
+    confirmedLocalOnlyDatabase: z.literal(true),
+  }).strict(),
   'auth.login': z.object({
     username: z.string().trim().min(1).max(80),
     password: z.string().min(1).max(256),
@@ -593,6 +617,7 @@ export interface IpcCommandOutputs {
   'setup.chooseBackupDirectory': string | null;
   'setup.preflight': SetupPreflightDto;
   'setup.complete': FirstRunResultDto;
+  'setup.resumeFirstBackup': FirstRunResultDto;
   'auth.login': AuthResultDto;
   'auth.me': AuthResultDto;
   'auth.logout': { loggedOut: true };
@@ -670,6 +695,7 @@ export interface GymBridge {
   invoke<K extends IpcCommandKey>(command: K, payload: IpcCommandInput<K>): Promise<Result<IpcCommandOutputs[K]>>;
   onEvent(event: GymEventName, listener: (data: unknown) => void): () => void;
   readonly updates?: AppUpdateBridge;
+  readonly license?: LicenseBridge;
 }
 
 export function isAllowedCommand(command: string): command is IpcCommandKey {

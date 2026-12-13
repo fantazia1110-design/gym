@@ -90,6 +90,7 @@ export function registerIpcMain(
   handlers: CommandHandlers,
   isTrustedRendererUrl: (url: string) => boolean,
   onRejectedSender?: (url: string) => void,
+  isCommandAllowed?: (envelope: unknown) => boolean,
 ): void {
   ipcMain.handle(GYM_CMD_CHANNEL, async (event, envelope) => {
     const url = event.senderFrame?.url ?? '';
@@ -98,6 +99,9 @@ export function registerIpcMain(
       return fail(
         new AppError('FORBIDDEN', 'Rejected IPC call from an untrusted renderer origin.', { messageKey: 'errors.forbidden' }).toPayload(),
       );
+    }
+    if (isCommandAllowed && !isCommandAllowed(envelope)) {
+      return fail(new AppError('FORBIDDEN', 'License verification is required before using the club workspace.', { messageKey: 'errors.forbidden' }).toPayload());
     }
     return dispatchIpcCommand(handlers, envelope);
   });

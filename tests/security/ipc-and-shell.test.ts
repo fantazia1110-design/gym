@@ -150,6 +150,21 @@ describe('IPC allowlist, Zod validation, size guard & secret-safe errors', () =>
     expect(good).toEqual({ ok: true, data: { appVersion: '1.0.0-test' } });
   });
 
+  it('enforces the license gate at the main-process IPC boundary while permitting setup recovery', async () => {
+    let listener: ((event: { senderFrame: { url: string } }, env: unknown) => Promise<unknown>) | undefined;
+    registerIpcMain(
+      { handle: (_channel, fn) => { listener = fn; } },
+      stubHandlers(),
+      () => true,
+      undefined,
+      (envelope) => Boolean(envelope && typeof envelope === 'object' && ['app.getBootstrap', 'setup.validateStep'].includes(String((envelope as { command?: unknown }).command))),
+    );
+    const denied = await listener!({ senderFrame: { url: 'file:///app/index.html' } }, { command: 'auth.login', payload: {} });
+    expect(denied).toMatchObject({ ok: false, error: { code: 'FORBIDDEN' } });
+    const allowed = await listener!({ senderFrame: { url: 'file:///app/index.html' } }, { command: 'setup.validateStep', payload: { step: 1, data: {} } });
+    expect(allowed).toMatchObject({ ok: true });
+  });
+
   it('rejects untrusted renderer origins at the ipcMain boundary before dispatch', async () => {
     let listener: ((event: { senderFrame: { url: string } }, env: unknown) => Promise<unknown>) | undefined;
     const rejected: string[] = [];

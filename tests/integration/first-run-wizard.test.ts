@@ -221,13 +221,18 @@ describe('Phase 04 — First-Run Wizard, Owner bootstrap & first verified backup
     expect(handle.db.orm.select().from(gymProfile).get()?.setupCompletedAt).toBeNull();
 
     await expect(
-      bootstrap.completeFirstRun({
-        ...validPayload(backupDir),
-        owner: { ...validPayload().owner, password: 'Wr0ng!Passw0rd#99' },
+      bootstrap.resumeFirstBackup({
+        password: 'Wr0ng!Passw0rd#99',
+        backupDirectory: backupDir,
+        confirmedLocalOnlyDatabase: true,
       }),
     ).rejects.toThrowError(/does not match the pending setup/);
 
-    const resumed = await bootstrap.completeFirstRun(validPayload(backupDir));
+    const resumed = await bootstrap.resumeFirstBackup({
+      password: validPayload().owner.password,
+      backupDirectory: backupDir,
+      confirmedLocalOnlyDatabase: true,
+    });
     expect(resumed.recoveryKey).toBeNull();
     expect(resumed.recoveryKeyAlreadyIssued).toBe(true);
     expect(handle.db.orm.select().from(users).all()).toHaveLength(1);

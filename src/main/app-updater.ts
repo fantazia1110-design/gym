@@ -15,8 +15,8 @@ export class AppUpdateController {
   private readonly listeners = new Set<(state: AppUpdateState) => void>();
 
   constructor() {
-    autoUpdater.autoDownload = false;
-    autoUpdater.autoInstallOnAppQuit = false;
+    autoUpdater.autoDownload = true;
+    autoUpdater.autoInstallOnAppQuit = true;
     autoUpdater.allowDowngrade = false;
     autoUpdater.allowPrerelease = false;
 
@@ -26,6 +26,15 @@ export class AppUpdateController {
     autoUpdater.on('download-progress', (progress) => this.setState({ status: 'downloading', percent: Math.max(0, Math.min(100, progress.percent)), message: null }));
     autoUpdater.on('update-downloaded', (info) => this.setState({ status: 'downloaded', availableVersion: info.version, percent: 100, message: null }));
     autoUpdater.on('error', (error) => this.setState({ status: 'error', percent: null, message: error.message.slice(0, 240) || 'Update check failed.' }));
+
+    if (app.isPackaged) {
+      const startupCheck = setTimeout(() => { void this.run('check'); }, 12_000);
+      startupCheck.unref?.();
+      const periodicCheck = setInterval(() => {
+        if (!['checking', 'downloading', 'downloaded', 'installing'].includes(this.state.status)) void this.run('check');
+      }, 6 * 60 * 60 * 1_000);
+      periodicCheck.unref?.();
+    }
   }
 
   getState(): AppUpdateState {

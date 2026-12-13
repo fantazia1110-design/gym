@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { MonitorX, RefreshCw } from 'lucide-react';
 import type { ErrorPayload } from '@shared/errors';
-import type { AuthResultDto, BootstrapInfoDto, FirstRunResultDto } from '@shared/ipc/contracts';
+import type { AuthResultDto, BootstrapInfoDto, FirstRunResultDto, LicenseStatusDto } from '@shared/ipc/contracts';
 import { Alert, BrandLockup, BrandMark, Button, Card, Spinner } from '@renderer/components/ui';
 import { SignInScreen } from '@renderer/features/auth/SignInScreen';
 import { WorkspaceHome } from '@renderer/features/home/WorkspaceHome';
 import { FirstRunWizard } from '@renderer/features/setup/FirstRunWizard';
+import { LicenseActivation } from '@renderer/features/licensing/LicenseActivation';
 import { I18nProvider, useI18n } from '@renderer/i18n/I18nProvider';
 import { callIpc, errorPayloadOf, hasBridge } from '@renderer/lib/bridge';
 import { resetAppScroll } from '@renderer/lib/scroll-reset';
@@ -30,9 +31,22 @@ function AppInner() {
   const [completed, setCompleted] = useState<FirstRunResultDto | null>(null);
   // Bearer token lives only in renderer memory (never localStorage/URL/logs); reload requires sign-in.
   const [auth, setAuth] = useState<AuthResultDto | null>(null);
+  const [licenseStatus, setLicenseStatus] = useState<LicenseStatusDto | null>(null);
   const [previewLoginFailed, setPreviewLoginFailed] = useState(false);
   const previewLoginRequested = useRef(false);
   const appliedPersistedDefaults = useRef(false);
+
+  useEffect(() => {
+    const license = window.gym?.license;
+    if (!license) {
+      setLicenseStatus({ enforced: false, canUse: true, status: 'unmanaged', licenseId: null, licenseType: null, validUntil: null, message: null });
+      return;
+    }
+    let mounted = true;
+    const unsubscribe = license.onState((status) => { if (mounted) setLicenseStatus(status); });
+    void license.getState().then((status) => { if (mounted) setLicenseStatus(status); }).catch(() => undefined);
+    return () => { mounted = false; unsubscribe(); };
+  }, []);
 
   useEffect(() => {
     if (!mouseEffectsEnabled) return;
@@ -232,6 +246,10 @@ function AppInner() {
         }}
       />
     );
+  }
+
+  if (licenseStatus?.enforced && !licenseStatus.canUse) {
+    return <LicenseActivation status={licenseStatus} onStatus={setLicenseStatus} />;
   }
 
   const switchUser = async () => {
