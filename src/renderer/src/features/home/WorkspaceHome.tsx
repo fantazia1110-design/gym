@@ -265,6 +265,7 @@ export function WorkspaceHome({
   const [appUpdateBusy, setAppUpdateBusy] = useState(false);
   const [dashboardSummary, setDashboardSummary] = useState<DashboardSummaryDto | null>(null);
   const [dashboardLoading, setDashboardLoading] = useState(true);
+  const dashboardRefreshRequestRef = useRef(0);
   const [memberRows, setMemberRows] = useState<MemberDto[]>([]);
   const [memberTotal, setMemberTotal] = useState(0);
   const [memberLoading, setMemberLoading] = useState(false);
@@ -710,23 +711,40 @@ export function WorkspaceHome({
     if (activeSection === 'settings') void loadBackupPolicy();
   }, [activeSection, loadBackupPolicy]);
 
-  const refreshDashboardSummary = useCallback(async () => {
-    setDashboardLoading(true);
+  const refreshDashboardSummary = useCallback(async (showLoading = false) => {
+    const requestId = ++dashboardRefreshRequestRef.current;
+    if (showLoading) setDashboardLoading(true);
     try {
-      setDashboardSummary(await callIpc('dashboard.summary', {
+      const summary = await callIpc('dashboard.summary', {
         sessionToken: auth.token,
         fromDate: dashboardRange.fromDate,
         toDate: dashboardRange.toDate,
-      }));
+      });
+      if (requestId === dashboardRefreshRequestRef.current) setDashboardSummary(summary);
     } catch (err) {
+      if (requestId !== dashboardRefreshRequestRef.current) return;
       const payload = errorPayloadOf(err);
       if (!handleAuthFailure(payload)) setNotice({ tone: 'danger', title: payload.code, body: describeError(payload, t) });
     } finally {
-      setDashboardLoading(false);
+      if (requestId === dashboardRefreshRequestRef.current) setDashboardLoading(false);
     }
   }, [auth.token, dashboardRange.fromDate, dashboardRange.toDate, handleAuthFailure, t]);
 
-  useEffect(() => { void refreshDashboardSummary(); }, [refreshDashboardSummary]);
+  useEffect(() => {
+    if (activeSection !== 'overview') return;
+    void refreshDashboardSummary(true);
+    const refreshIfVisible = () => {
+      if (document.visibilityState === 'visible') void refreshDashboardSummary();
+    };
+    const timer = window.setInterval(refreshIfVisible, 15_000);
+    window.addEventListener('focus', refreshIfVisible);
+    document.addEventListener('visibilitychange', refreshIfVisible);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener('focus', refreshIfVisible);
+      document.removeEventListener('visibilitychange', refreshIfVisible);
+    };
+  }, [activeSection, refreshDashboardSummary]);
 
   const loadMembers = useCallback(async () => {
     setMemberLoading(true);
@@ -1073,10 +1091,7 @@ export function WorkspaceHome({
         setNotice({ tone: 'success', title: t('attendance.checkedIn'), body: `${result.entry.memberName} · ${result.entry.memberNo}` });
       } else setNotice({ tone: 'warning', title: t('attendance.denied'), body: locale === 'ar' ? result.messageAr : result.messageEn });
       await loadAttendance();
-      if (result.allowed) {
-        try { setDashboardSummary(await callIpc('dashboard.summary', { sessionToken: auth.token, fromDate: dashboardRange.fromDate, toDate: dashboardRange.toDate })); }
-        catch { /* Attendance is already committed; the dashboard refresh can retry on the next view. */ }
-      }
+      if (result.allowed) void refreshDashboardSummary();
     } catch (err) { const payload = errorPayloadOf(err); if (!handleAuthFailure(payload)) setNotice({ tone: 'danger', title: payload.code, body: describeError(payload, t) }); }
     finally {
       setAttendanceLookup('');
@@ -1084,7 +1099,7 @@ export function WorkspaceHome({
       setAttendanceSaving(false);
       window.setTimeout(() => attendanceInputRef.current?.focus(), 0);
     }
-  }, [auth.token, handleAuthFailure, loadAttendance, locale, t]);
+  }, [auth.token, handleAuthFailure, loadAttendance, locale, refreshDashboardSummary, t]);
 
   const submitCheckIn = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();

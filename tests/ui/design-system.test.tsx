@@ -412,6 +412,7 @@ describe('Modern design system primitives & shell integrity', () => {
         });
         return ok({});
       });
+    const dashboardIntervalSpy = vi.spyOn(window, 'setInterval');
     window.gym = { platform: 'browser-preview', invoke: invokeMock, onEvent: () => () => undefined } as unknown as GymBridge;
     const { container } = render(
       <I18nProvider initialLocale="ar">
@@ -432,6 +433,8 @@ describe('Modern design system primitives & shell integrity', () => {
     expect(screen.queryByRole('button', { name: 'النسخ الاحتياطية الموثّقة' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'الجلسة والأمان' })).not.toBeInTheDocument();
     expect(await screen.findByText('إجمالي الأعضاء')).toBeInTheDocument();
+    expect(dashboardIntervalSpy).toHaveBeenCalledWith(expect.any(Function), 15_000);
+    dashboardIntervalSpy.mockRestore();
     expect(screen.queryByText('UNKNOWN_COMMAND')).not.toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'مؤشرات الأعضاء والاشتراكات والحضور' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'المؤشرات المالية' })).toBeInTheDocument();
