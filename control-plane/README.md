@@ -1,4 +1,4 @@
-# HERO GYM control plane (initial implementation)
+# GYMORA | جيمورا — لوحة إدارة التراخيص
 
 This folder contains a Cloudflare Worker + D1 control service and a small Arabic admin panel. The service stores license/account metadata and aggregate counts only; it has no endpoint or table for member records, attendance details, cash transactions, or backups.
 
@@ -10,7 +10,9 @@ This folder contains a Cloudflare Worker + D1 control service and a small Arabic
 - One gym identity per license at a time. Activation codes and client tokens are stored only as SHA-256 hashes.
 - Client activation and heartbeat endpoints. Heartbeats accept only four integer aggregates: total members, active members, attendance today, and active subscriptions.
 - A P-256 signed offline lease valid for at most 72 hours. Monthly leases are additionally bounded by the subscription expiry. A connected client is denied on its next heartbeat after suspension/revocation; an offline client cannot receive an instant command and is expected to stop when its signed lease expires.
-- A basic single-operator Arabic admin panel served by the Worker Assets binding.
+- A responsive Arabic admin panel served by the Worker Assets binding, with searchable license rows, clear account/first-activation state, floating notices, and automatic refresh.
+- Normalized, database-enforced unique gym names; historical duplicate licenses remain intact and are flagged as legacy duplicates instead of being silently deleted or renamed.
+- Optional remember-me sessions use signed `HttpOnly; Secure; SameSite=None; Partitioned` cookies so they survive the embedded preview origin (12-hour session or 30 days when remembered); the admin token is never persisted in browser storage.
 - Desktop activation screen and main-process licensing controller: stores the client credential encrypted with Electron `safeStorage`, verifies signed leases, permits valid offline leases, gates club IPC after setup, and sends only four aggregate counts (no member/contact/financial rows). Online rechecks and metrics updates run at launch and hourly.
 
 ## Local setup
@@ -33,8 +35,10 @@ For deployment, configure `ADMIN_API_TOKEN` and `LICENSE_PRIVATE_JWK` using Wran
 
 ## API overview
 
-- `POST /api/admin/licenses` — create `{ gymName, licenseType: "lifetime" | "monthly", subscriptionEndsAt? }`; returns a one-time activation code.
-- `GET /api/admin/licenses` — account state, last contact and aggregate metrics.
+- `POST /api/admin/session` — exchange `{ token, remember }` for a short-lived, signed admin cookie; `GET` verifies the current cookie and `DELETE` logs out.
+- `POST /api/admin/licenses` — create `{ gymName, licenseType: "lifetime" | "monthly", subscriptionEndsAt? }`; returns a one-time activation code and rejects duplicate normalized gym names.
+- `GET /api/admin/licenses` — account/first-activation state, last contact, historical-duplicate flags and aggregate metrics.
+- `DELETE /api/admin/licenses/:id` — permanently delete one license after confirming the exact gym name; `DELETE /api/admin/licenses` requires the exact phrase `حذف الكل` and permanently deletes all license rows. Both actions retain a non-PII admin audit summary; disconnected devices may continue until their current offline lease expires (up to 72 hours).
 - `POST /api/admin/licenses/:id/actions` — `suspend`, `reactivate`, `revoke`, `renew`, or `reset-activation`.
 - `POST /api/client/activate` — `{ activationCode, gymId }`; returns a client token and signed lease.
 - `POST /api/client/heartbeat` — license ID and gym ID headers, bearer client token, optional strictly validated aggregate metrics; returns a renewed signed lease.

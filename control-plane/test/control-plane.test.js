@@ -5,7 +5,10 @@ import { readFileSync } from 'node:fs';
 import { describe, it } from 'node:test';
 import worker from '../src/index.js';
 
-const schema = readFileSync(new URL('../migrations/0001_initial.sql', import.meta.url), 'utf8');
+const initialSchema = readFileSync(new URL('../migrations/0001_initial.sql', import.meta.url), 'utf8');
+const migration2 = readFileSync(new URL('../migrations/0002_unique_gym_names_and_activation_history.sql', import.meta.url), 'utf8');
+const migration3 = readFileSync(new URL('../migrations/0003_control_audit.sql', import.meta.url), 'utf8');
+const schema = `${initialSchema}\n${migration2}\n${migration3}`;
 const ADMIN_TOKEN = 'test-control-token-'.padEnd(48, 'x');
 
 class D1Statement {
@@ -26,7 +29,23 @@ function setup() {
   const privateJwk = privateKey.export({ format: 'jwk' });
   const publicJwk = publicKey.export({ format: 'jwk' });
   const env = {
-    DB: { prepare: (sql) => new D1Statement(database, sql) },
+    DB: {
+      prepare: (sql) => new D1Statement(database, sql),
+      batch: async (statements) => {
+        database.exec('BEGIN');
+        try {
+          const results = statements.map((statement) => {
+            const result = database.prepare(statement.sql).run(...statement.values);
+            return { meta: { changes: Number(result.changes) } };
+          });
+          database.exec('COMMIT');
+          return results;
+        } catch (error) {
+          database.exec('ROLLBACK');
+          throw error;
+        }
+      },
+    },
     ADMIN_API_TOKEN: ADMIN_TOKEN,
     LICENSE_PRIVATE_JWK: JSON.stringify(privateJwk),
     LICENSE_PUBLIC_JWK: JSON.stringify(publicJwk),
@@ -65,6 +84,8 @@ describe('Cloudflare control-plane worker', () => {
     const { call } = setup();
     const denied = await call('/api/admin/licenses', { token: '' });
     assert.equal(denied.response.status, 401);
+    const proxyFallback = await call('/api/admin/licenses', { token: '', headers: { 'x-hg-admin-token': ADMIN_TOKEN } });
+    assert.equal(proxyFallback.response.status, 200);
 
     const created = await call('/api/admin/licenses', {
       method: 'POST',
@@ -74,8 +95,89 @@ describe('Cloudflare control-plane worker', () => {
     assert.equal(created.body.license.gymName, 'نادي القوة');
     assert.equal(created.body.license.licenseType, 'lifetime');
     assert.equal(created.body.license.activated, false);
+    assert.equal(created.body.license.everActivated, false);
     assert.equal(typeof created.body.activationCode, 'string');
     assert.equal('activation_code_hash' in created.body.license, false);
+  });
+
+  it('preserves legacy duplicate licenses while assigning safe unique keys', () => {
+    const database = new DatabaseSync(':memory:');
+    database.exec(initialSchema);
+    database.prepare(`INSERT INTO licenses (id, gym_name, license_type, created_at, updated_at) VALUES (?, ?, 'lifetime', ?, ?)`).run('11111111-1111-4111-8111-111111111111', 'HOSSAM', '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z');
+    database.prepare(`INSERT INTO licenses (id, gym_name, license_type, created_at, updated_at) VALUES (?, ?, 'lifetime', ?, ?)`).run('22222222-2222-4222-8222-222222222222', 'hossam', '2026-01-02T00:00:00.000Z', '2026-01-02T00:00:00.000Z');
+    database.exec(migration2);
+    assert.equal(database.prepare('SELECT COUNT(*) AS count FROM licenses').get().count, 2);
+    const keys = database.prepare('SELECT gym_name_key FROM licenses ORDER BY created_at').all().map((row) => row.gym_name_key);
+    assert.equal(keys[0], 'hossam');
+    assert.match(keys[1], /^hossam#legacy-/u);
+    database.close();
+  });
+
+  it('rejects duplicate gym names despite case and spacing, while flagging preserved historical duplicates', async () => {
+    const { database, call } = setup();
+    const first = await call('/api/admin/licenses', {
+      method: 'POST', body: { gymName: 'ATLAS  FITNESS', licenseType: 'lifetime' },
+    });
+    assert.equal(first.response.status, 201);
+    const duplicate = await call('/api/admin/licenses', {
+      method: 'POST', body: { gymName: '  atlas fitness  ', licenseType: 'lifetime' },
+    });
+    assert.equal(duplicate.response.status, 409);
+    assert.equal(duplicate.body.error.code, 'DUPLICATE_GYM_NAME');
+    assert.match(duplicate.body.error.message, /اسم الجيم مسجّل/u);
+    database.prepare(`INSERT INTO licenses (id, gym_name, gym_name_key, license_type, status, created_at, updated_at) VALUES (?, ?, ?, 'lifetime', 'revoked', ?, ?)`).run('22222222-2222-4222-8222-222222222222', 'atlas fitness', 'atlas fitness#legacy-22222222', '2026-01-02T00:00:00.000Z', '2026-01-02T00:00:00.000Z');
+    const list = await call('/api/admin/licenses');
+    assert.ok(list.body.licenses.every((license) => license.duplicateNameCount === 2));
+    database.prepare(`INSERT INTO licenses (id, gym_name, gym_name_key, license_type, status, created_at, updated_at) VALUES (?, ?, ?, 'lifetime', 'revoked', ?, ?)`).run('33333333-3333-4333-8333-333333333333', 'Gym   Legacy', 'gym   legacy#legacy-33333333', '2026-01-03T00:00:00.000Z', '2026-01-03T00:00:00.000Z');
+    const legacySpacingDuplicate = await call('/api/admin/licenses', {
+      method: 'POST', body: { gymName: 'gym legacy', licenseType: 'lifetime' },
+    });
+    assert.equal(legacySpacingDuplicate.response.status, 409);
+  });
+
+  it('requires explicit confirmation for per-license and bulk deletion, and records a non-PII audit', async () => {
+    const { database, call } = setup();
+    const first = await call('/api/admin/licenses', { method: 'POST', body: { gymName: 'Delete One', licenseType: 'lifetime' } });
+    const second = await call('/api/admin/licenses', { method: 'POST', body: { gymName: 'Delete Two', licenseType: 'lifetime' } });
+    const wrongSingle = await call(`/api/admin/licenses/${first.body.license.id}`, { method: 'DELETE', body: { confirmation: 'wrong' } });
+    assert.equal(wrongSingle.response.status, 400);
+    assert.equal((await call('/api/admin/licenses')).body.licenses.length, 2);
+
+    const single = await call(`/api/admin/licenses/${first.body.license.id}`, { method: 'DELETE', body: { confirmation: 'Delete One' } });
+    assert.equal(single.response.status, 200);
+    assert.equal(single.body.deleted, 1);
+    const wrongBulk = await call('/api/admin/licenses', { method: 'DELETE', body: { confirmation: 'yes' } });
+    assert.equal(wrongBulk.response.status, 400);
+    const bulk = await call('/api/admin/licenses', { method: 'DELETE', body: { confirmation: 'حذف الكل' } });
+    assert.equal(bulk.response.status, 200);
+    assert.equal(bulk.body.deleted, 1);
+    assert.equal((await call('/api/admin/licenses')).body.licenses.length, 0);
+    assert.deepEqual(database.prepare('SELECT action FROM control_audit ORDER BY action').all().map((row) => row.action), ['license_deleted', 'licenses_bulk_deleted']);
+    assert.equal(database.prepare('SELECT COUNT(*) AS count FROM license_audit').get().count, 0);
+  });
+
+  it('supports a secure remember-me session without persisting the admin token in browser storage', async () => {
+    const { call } = setup();
+    const login = await call('/api/admin/session', {
+      method: 'POST', token: '', body: { token: ADMIN_TOKEN, remember: true },
+    });
+    assert.equal(login.response.status, 200);
+    const setCookies = login.response.headers.getSetCookie();
+    const setCookie = setCookies.find((value) => value.includes('Partitioned')) || '';
+    assert.equal(setCookies.length, 2);
+    assert.match(setCookie, /HttpOnly/u);
+    assert.match(setCookie, /Secure/u);
+    assert.match(setCookie, /SameSite=None/u);
+    assert.match(setCookie, /Partitioned/u);
+    assert.match(setCookie, /Max-Age=2592000/u);
+    assert.ok(setCookies.some((value) => value.includes('SameSite=Strict') && value.includes('Max-Age=0')));
+    const cookie = setCookie.split(';', 1)[0];
+    const restored = await call('/api/admin/session', { token: '', headers: { cookie } });
+    assert.equal(restored.response.status, 200);
+    const licenses = await call('/api/admin/licenses', { token: '', headers: { cookie } });
+    assert.equal(licenses.response.status, 200);
+    const logout = await call('/api/admin/session', { method: 'DELETE', token: '', headers: { cookie } });
+    assert.match(logout.response.headers.get('set-cookie') || '', /Max-Age=0/u);
   });
 
   it('consumes activation codes once and issues a verifiable 72-hour signed lease', async () => {
@@ -92,6 +194,8 @@ describe('Cloudflare control-plane worker', () => {
     assert.equal(verifyLease(activation.body.lease, publicJwk), true);
     assert.equal(Date.parse(activation.body.lease.payload.validUntil) - Date.parse(activation.body.lease.payload.issuedAt), 72 * 60 * 60 * 1000);
     assert.equal(typeof activation.body.clientToken, 'string');
+    const licenses = await call('/api/admin/licenses');
+    assert.equal(licenses.body.licenses[0].everActivated, true);
 
     const secondUse = await call('/api/client/activate', {
       method: 'POST', token: '', body: { activationCode: created.body.activationCode, gymId: crypto.randomUUID() },

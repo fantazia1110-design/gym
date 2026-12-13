@@ -4,127 +4,641 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="color-scheme" content="dark">
-  <title>HERO GYM · لوحة التحكم</title>
+  <meta name="theme-color" content="#090b08">
+  <title>GYMORA | جيمورا · إدارة التراخيص</title>
   <style>
-    :root{font-family:system-ui,"Segoe UI",sans-serif;color:#f2f5e8;background:#090b08;font-synthesis:none}
-    *{box-sizing:border-box}body{margin:0;min-width:320px}.wrap{max-width:1180px;margin:auto;padding:28px 18px 60px}
-    header{display:flex;align-items:center;justify-content:space-between;gap:18px;margin-bottom:22px}.brand{display:flex;align-items:center;gap:12px}.mark{display:grid;place-items:center;width:42px;height:42px;border-radius:12px;background:#c7f500;color:#080a06;font-weight:900}.muted{color:#9aa292}.small{font-size:.85rem}
-    .card{background:#11150f;border:1px solid #283026;border-radius:16px;padding:18px;margin:14px 0}.grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}.stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}.stat{background:#171c14;border-radius:12px;padding:14px}.stat strong{display:block;font-size:1.3rem;margin-top:4px;color:#c7f500}
-    .row{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}.formgrid{display:grid;grid-template-columns:2fr 1fr 2fr auto;gap:10px;align-items:end;margin-top:14px}
-    label{display:grid;gap:6px;font-size:.82rem;font-weight:650}input,select{width:100%;border:1px solid #343c30;background:#0c100b;color:#f2f5e8;border-radius:9px;min-height:42px;padding:9px 11px;font:inherit}input:focus,select:focus,button:focus-visible{outline:2px solid #c7f500;outline-offset:2px}
-    button{border:1px solid #c7f500;background:#c7f500;color:#0a0c07;border-radius:9px;padding:10px 14px;min-height:40px;font:inherit;font-weight:800;cursor:pointer;transition:filter .15s,transform .15s}button:hover{filter:brightness(1.13);transform:translateY(-1px)}button.secondary{background:transparent;color:#c7f500}button.danger{border-color:#ff7070;color:#ff9b9b;background:#251211}button:disabled{opacity:.55;cursor:not-allowed;transform:none}
-    .tablewrap{overflow:auto}table{width:100%;border-collapse:collapse;min-width:880px}th,td{text-align:right;padding:11px 9px;border-bottom:1px solid #283026;vertical-align:middle}th{font-size:.78rem;color:#a6b09f}td{font-size:.88rem}.actions{display:flex;gap:6px;flex-wrap:wrap}.actions button{min-height:32px;padding:5px 8px;font-size:.75rem}
-    .badge{display:inline-flex;border:1px solid #36412f;border-radius:999px;padding:4px 8px;font-size:.74rem;white-space:nowrap}.active{color:#c7f500;border-color:#697d13}.suspended{color:#ffc85c;border-color:#76551b}.revoked,.expired{color:#ff8c8c;border-color:#773333}.key{direction:ltr;text-align:left;word-break:break-all;background:#080b07;border:1px dashed #60751a;border-radius:10px;padding:12px;font-family:ui-monospace,monospace}.notice{padding:12px 14px;border-radius:10px;margin:10px 0;background:#171c14;border:1px solid #333d2c}.notice.error{border-color:#883f3f;color:#ffaaaa}.notice.success{border-color:#667b18;color:#d9f595}.hidden{display:none!important}
-    @media(max-width:850px){.grid,.stats{grid-template-columns:repeat(2,minmax(0,1fr))}.formgrid{grid-template-columns:1fr 1fr}.formgrid button{grid-column:1/-1}}
-    @media(max-width:520px){.grid,.stats,.formgrid{grid-template-columns:1fr}.wrap{padding:18px 12px 40px}.card{padding:14px}header{align-items:flex-start}}
+    @font-face{font-family:Cairo;src:url('/fonts/cairo-arabic-400-normal.woff2') format('woff2');font-style:normal;font-weight:400;font-display:swap;unicode-range:U+0600-06FF,U+0750-077F,U+08A0-08FF,U+FB50-FDFF,U+FE70-FEFF}
+    @font-face{font-family:Cairo;src:url('/fonts/cairo-arabic-600-normal.woff2') format('woff2');font-style:normal;font-weight:600;font-display:swap;unicode-range:U+0600-06FF,U+0750-077F,U+08A0-08FF,U+FB50-FDFF,U+FE70-FEFF}
+    @font-face{font-family:Cairo;src:url('/fonts/cairo-arabic-700-normal.woff2') format('woff2');font-style:normal;font-weight:700;font-display:swap;unicode-range:U+0600-06FF,U+0750-077F,U+08A0-08FF,U+FB50-FDFF,U+FE70-FEFF}
+    @font-face{font-family:Cairo;src:url('/fonts/cairo-arabic-800-normal.woff2') format('woff2');font-style:normal;font-weight:800;font-display:swap;unicode-range:U+0600-06FF,U+0750-077F,U+08A0-08FF,U+FB50-FDFF,U+FE70-FEFF}
+    @font-face{font-family:Inter;src:url('/fonts/inter-latin-400-normal.woff2') format('woff2');font-style:normal;font-weight:400;font-display:swap;unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}
+    @font-face{font-family:Inter;src:url('/fonts/inter-latin-500-normal.woff2') format('woff2');font-style:normal;font-weight:500;font-display:swap;unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}
+    @font-face{font-family:Inter;src:url('/fonts/inter-latin-700-normal.woff2') format('woff2');font-style:normal;font-weight:700;font-display:swap;unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}
+    :root{font-family:Cairo,Inter,"Segoe UI",sans-serif;color:#f3f5ed;background:#090b08;font-synthesis:none;font-optical-sizing:auto;--bg:#090b08;--panel:#11140f;--panel2:#171a14;--line:#292d25;--muted:#a9ad9f;--lime:#c7f500;--lime-ink:#111507;--red:#f87171;--amber:#fcd34d;--success:#4ade80;--info:#7dd3fc;--radius:16px;--shadow:0 1px 2px rgb(0 0 0/.16),0 8px 20px rgb(0 0 0/.2);--duration-fast:140ms;--duration-normal:240ms}
+    :lang(en){font-family:Inter,"Segoe UI",Arial,sans-serif}
+    *{box-sizing:border-box}html{min-width:320px;min-height:100%;background:var(--bg)}body{position:relative;margin:0;min-width:320px;min-height:100vh;background:var(--bg);color:#f3f5ed;overflow-x:hidden}body:before{content:"";position:fixed;inset:0;z-index:0;pointer-events:none;background:radial-gradient(44rem 20rem at 50% -10%,rgb(199 245 0/.06),transparent 72%)}@media(hover:hover) and (pointer:fine){:root[data-pointer-follow-active='true'] body:after{content:"";position:fixed;z-index:9999;inset:0;background:radial-gradient(290px circle at var(--app-pointer-x,-1000px) var(--app-pointer-y,-1000px),rgb(199 245 0/.1),transparent 78%);pointer-events:none}}button,input,select{font:inherit}button{cursor:pointer}.wrap{position:relative;z-index:1;width:min(1700px,100%);margin:auto;padding:32px 30px 70px}
+    .topbar,.brand,.row,.actions,.heading-line,.form-footer,.filters,.metric-line{display:flex;align-items:center;gap:12px}.topbar,.row,.heading-line,.form-footer,.filters{justify-content:space-between}.topbar{margin-bottom:26px}.brand{gap:14px}.mark{display:block;width:48px;height:48px;flex:0 0 48px;border:1px solid rgb(199 245 0/.22);border-radius:15px;object-fit:cover;box-shadow:0 5px 16px rgb(0 0 0/.28),0 0 18px rgb(199 245 0/.08)}.brand-title{font-weight:900;letter-spacing:.06em;font-size:1rem}.muted,.helper{color:var(--muted)}.small{font-size:.82rem}.eyebrow{color:var(--lime);font-size:.75rem;font-weight:800;letter-spacing:.08em}.stack{display:grid;gap:5px}.card{position:relative;background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);padding:22px;margin:14px 0;box-shadow:var(--shadow);transition:border-color var(--duration-fast) ease,box-shadow var(--duration-fast) ease,transform var(--duration-fast) cubic-bezier(.2,.7,.2,1)}.card:hover{border-color:rgb(199 245 0/.24);box-shadow:var(--shadow),0 0 0 1px rgb(199 245 0/.055)}.hero{display:flex;align-items:center;gap:24px;min-height:250px;position:relative;overflow:hidden;padding:22px 26px;background:radial-gradient(32rem 16rem at 12% 100%,rgb(199 245 0/.09),transparent 72%),linear-gradient(135deg,#121711,#090b08 74%);border-color:rgb(199 245 0/.26);box-shadow:inset 0 0 0 1px rgb(255 255 255/.035);transition:transform var(--duration-fast) cubic-bezier(.2,.7,.2,1),border-color var(--duration-fast) ease,box-shadow var(--duration-fast) ease}.hero-copy{position:relative;z-index:1;flex:1;min-width:0}.hero .heading-line{margin-top:8px;align-items:flex-end}.hero-art{display:block;flex:0 1 43%;width:min(43%,560px);height:220px;object-fit:contain;object-position:center;filter:drop-shadow(0 14px 24px rgb(0 0 0/.42));transition:transform var(--duration-normal) cubic-bezier(.2,.7,.2,1),filter var(--duration-normal) ease}.hero:hover{transform:translateY(-2px);border-color:rgb(199 245 0/.58);box-shadow:inset 0 0 0 1px rgb(255 255 255/.1),0 18px 40px rgb(0 0 0/.3),0 0 24px rgb(199 245 0/.14)}.hero:hover .hero-art{transform:translateY(-3px) scale(1.015);filter:drop-shadow(0 18px 28px rgb(0 0 0/.5))}.hero h1{font-size:clamp(1.45rem,3vw,2.05rem);margin:6px 0 5px;text-shadow:0 2px 22px rgb(0 0 0/.65)}.hero p{max-width:720px;line-height:1.8;margin:0;color:#e2e7dc}
+    .stats{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:11px;margin:15px 0 20px}.stat{position:relative;overflow:hidden;min-height:100px;padding:15px 16px;border:1px solid var(--line);border-radius:15px;background:var(--panel);transition:transform var(--duration-fast) cubic-bezier(.2,.7,.2,1),border-color var(--duration-fast) ease,box-shadow var(--duration-fast) ease}.stat:hover{transform:translateY(-2px);border-color:rgb(199 245 0/.36);box-shadow:var(--shadow),0 0 18px rgb(199 245 0/.08)}.stat-label{font-size:.78rem;color:var(--muted)}.stat strong{display:block;margin-top:9px;color:var(--lime);font-size:1.65rem;line-height:1;font-variant-numeric:tabular-nums}.section-title{margin:0;font-size:1.08rem;letter-spacing:-.01em}.section-copy{margin:5px 0 0;color:var(--muted);font-size:.84rem;line-height:1.65}
+    .formgrid{display:grid;grid-template-columns:minmax(220px,1.8fr) minmax(160px,1fr) minmax(220px,1.3fr) auto;gap:12px;align-items:end;margin-top:18px}.field{display:grid;gap:7px;min-width:0}.field label{font-size:.82rem;font-weight:750}.input,.select{width:100%;min-height:45px;border:1px solid #292d25;background:#0b0d0a;color:#f3f5ed;border-radius:11px;padding:10px 12px;outline:none;transition:border-color .15s,box-shadow .15s}.input:focus,.select:focus,button:focus-visible{outline:2px solid var(--lime);outline-offset:2px;border-color:var(--lime)}.input::placeholder{color:#7d8578}.helper{font-size:.76rem;line-height:1.6}.field-error{min-height:1.1rem;font-size:.74rem;color:var(--red)}.checkbox{display:flex;align-items:center;gap:9px;color:#d8e2d3;font-size:.84rem;cursor:pointer}.checkbox input{width:17px;height:17px;accent-color:var(--lime)}
+    .btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:42px;padding:9px 14px;border:1px solid #292d25;border-radius:11px;background:#20241d;color:#f3f5ed;font-weight:700;transform:translateZ(0);transition:transform var(--duration-fast) cubic-bezier(.2,.7,.2,1),box-shadow var(--duration-fast) ease,background var(--duration-fast) ease,border-color var(--duration-fast) ease,filter var(--duration-fast) ease}.btn:hover{filter:brightness(1.045);background:#2b3027;border-color:#596050;transform:translateY(-1px);box-shadow:0 5px 14px rgb(0 0 0/.1)}.btn:active{transform:translateY(0) scale(.985);box-shadow:none}.btn.primary{background:var(--lime);border-color:var(--lime);color:var(--lime-ink)}.btn.primary:hover{background:#d6ff4d}.btn.ghost{background:transparent;color:var(--lime);border-color:#788d19}.btn.danger{color:#fca5a5;background:#211414;border-color:#7f1d1d}.btn.small{min-height:33px;padding:6px 9px;border-radius:9px;font-size:.75rem}.btn:disabled{opacity:.55;cursor:not-allowed;transform:none}.top-actions{display:flex;gap:9px;flex-wrap:wrap}
+    .table-card{padding:0;overflow:hidden}.table-head{padding:20px 22px;border-bottom:1px solid var(--line)}.filters{gap:16px}.table-tools{display:flex;align-items:center;gap:10px;flex:0 0 auto}.search{width:min(300px,100%)}.tablewrap{overflow:auto;scrollbar-color:#292d25 #11140f;scrollbar-width:thin}table{width:100%;min-width:1550px;table-layout:fixed;border-collapse:separate;border-spacing:0}th,td{text-align:right;padding:15px 16px;border-bottom:1px solid #292d25;vertical-align:middle}th{font-size:.84rem;color:#a9ad9f;font-weight:800;white-space:nowrap;background:var(--panel2)}td{font-size:.9rem;line-height:1.6}tbody tr:nth-child(even) td{background:#ffffff03}th:nth-child(1),td:nth-child(1){width:230px;position:sticky;right:0;z-index:1;background:var(--panel)}th:nth-child(1){z-index:3;background:var(--panel2)}th:nth-child(2),td:nth-child(2){width:195px}th:nth-child(3),td:nth-child(3){width:230px}th:nth-child(4),td:nth-child(4){width:210px}th:nth-child(5),td:nth-child(5){width:310px}th:nth-child(6),td:nth-child(6){width:375px}tbody tr:hover td{background:rgb(199 245 0/.045)}tbody tr:hover td:first-child{background:#171a14}tbody tr:last-child td{border-bottom:0}.gym-name{font-weight:850;color:#f3f5ed}.subline{font-size:.72rem;color:var(--muted);margin-top:3px;direction:ltr;text-align:right}.badge{display:inline-flex;align-items:center;gap:6px;border:1px solid #292d25;border-radius:999px;padding:5px 9px;font-size:.72rem;font-weight:750;white-space:nowrap}.badge:before{content:"";width:6px;height:6px;border-radius:50%;background:currentColor}.badge.active,.badge.account{color:var(--lime);border-color:#596b12;background:#c7f5000d}.badge.new{color:#7dd3fc;border-color:#334155;background:#7dd3fc0d}.badge.suspended{color:var(--amber);border-color:#7a5d0a;background:#fcd34d0c}.badge.duplicate{color:var(--amber);border-color:#7a5d0a;background:#fcd34d0c;font-size:.65rem}.badge.revoked,.badge.offline{color:#fca5a5;border-color:#714242;background:#f871710d}.badge.online{color:#4ade80;border-color:#166534;background:#4ade800a}.metric-line{gap:5px 9px;flex-wrap:wrap;font-size:.72rem;color:#cbd5c1}.metric-line span{white-space:nowrap}.actions{align-items:flex-start;flex-wrap:wrap;gap:6px;min-width:170px}.empty{text-align:center!important;padding:40px 16px!important;color:var(--muted)}.table-foot{padding:13px 20px;border-top:1px solid var(--line);color:var(--muted);font-size:.75rem}
+    .policy{display:flex;gap:12px;align-items:flex-start;padding:15px 17px;margin-top:18px;border:1px solid #292d25;border-radius:14px;background:#11140f;color:#a9ad9f;font-size:.79rem;line-height:1.8}.policy strong{color:#f3f5ed}.policy-icon{display:grid;place-items:center;flex:0 0 27px;height:27px;border-radius:9px;background:#c7f50014;color:var(--lime);font-weight:900}.hidden{display:none!important}
+    .toast-host{position:fixed;inset:14px 14px auto;z-index:2147483000;display:grid;justify-items:center;pointer-events:none}.toast{pointer-events:auto;display:flex;align-items:flex-start;gap:10px;width:min(600px,100%);padding:13px 14px;border:1px solid #292d25;border-radius:14px;background:#11140ff5;color:#f3f5ed;box-shadow:var(--shadow);backdrop-filter:blur(14px);animation:toast-in .18s ease-out}.toast.error{border-color:#7f1d1d;background:#211414f7;color:#fecaca}.toast.success{border-color:#52620b}.toast-message{flex:1;min-width:0;line-height:1.65;font-size:.88rem}.toast-close{border:0;background:transparent;color:inherit;padding:3px 7px;font-size:1.2rem;border-radius:7px}.toast-close:hover{background:#ffffff16}.toast-symbol{font-weight:900;color:var(--lime)}.toast.error .toast-symbol{color:#f87171}@keyframes toast-in{from{opacity:0;transform:translateY(-8px)}to{opacity:1;transform:none}}
+    .modal-backdrop{position:fixed;inset:0;z-index:1000;display:grid;place-items:center;padding:16px;background:#090b08d9;backdrop-filter:blur(7px)}.modal{width:min(560px,100%);padding:24px;border:1px solid #596b12;border-radius:20px;background:#11140f;box-shadow:0 24px 90px #000b}.modal h2{margin:0;font-size:1.12rem}.modal p{color:var(--muted);line-height:1.7;font-size:.86rem}.key{direction:ltr;text-align:left;word-break:break-all;padding:15px;border:1px dashed #687d10;border-radius:12px;background:#090b08;color:#f3f5ed;font-family:ui-monospace,monospace;font-size:1.05rem;letter-spacing:.025em}.modal-actions{display:flex;justify-content:flex-end;gap:9px;flex-wrap:wrap;margin-top:16px}.login-wrap{max-width:660px;margin:9vh auto 0}.login-form{display:grid;gap:15px;margin-top:20px}.login-form .btn{justify-self:start;min-width:130px}.account-hint{padding:12px 14px;border:1px solid #292d25;background:#11140f;border-radius:12px;color:#a9ad9f;font-size:.8rem;line-height:1.7}
+    @media(max-width:1000px){.stats{grid-template-columns:repeat(3,minmax(0,1fr))}.formgrid{grid-template-columns:repeat(2,minmax(0,1fr))}.formgrid .btn{min-height:45px}.hero{gap:14px}.hero-art{flex-basis:40%;width:40%;height:190px}}
+    @media(max-width:620px){.wrap{padding:18px 12px 42px}.topbar{align-items:flex-start;margin-bottom:18px}.mark{width:42px;height:42px}.card{padding:16px;margin:11px 0}.hero{display:grid;grid-template-columns:1fr;gap:10px;padding:18px}.hero-art{width:100%;height:175px;max-width:450px;justify-self:center;order:2}.hero-copy{order:1}.hero .heading-line{align-items:flex-start}.stats{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.stat{min-height:85px;padding:12px}.stat strong{font-size:1.4rem}.formgrid{grid-template-columns:1fr}.formgrid .btn{width:100%}.filters{align-items:stretch;flex-direction:column}.table-tools{width:100%;flex-direction:column;align-items:stretch}.table-tools .search{width:100%}.table-tools .btn{width:100%}.search{width:100%}.table-head{padding:16px}.login-wrap{margin-top:5vh}.login-form .btn{width:100%}.toast-host{inset:8px 8px auto}.top-actions .btn{min-height:38px;padding:7px 10px;font-size:.78rem}}
+    @media(prefers-reduced-motion:reduce){*,*:before,*:after{scroll-behavior:auto!important;animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}}
+    /* GYMORA admin surfaces follow the centered, card-based desktop theme. */
+    .create-intro,.table-intro{text-align:center}
+    .card[aria-labelledby="create-title"]>.row{justify-content:center;text-align:center}
+    .formgrid{width:min(100%,1360px);margin:22px auto 0;align-items:end}
+    .formgrid .field,.field label{text-align:center}
+    .input,.select{min-height:48px;border-color:#343a2d;border-radius:12px;background:linear-gradient(145deg,#151912,#0b0d0a 78%);box-shadow:inset 0 1px 0 rgb(255 255 255/.045),0 4px 10px rgb(0 0 0/.15);text-align:center}
+    .input:hover:not(:focus),.select:hover:not(:focus){border-color:#59634b}
+    .input:focus,.select:focus{box-shadow:0 0 0 3px rgb(199 245 0/.15),inset 0 1px 0 rgb(255 255 255/.06)}
+    .select{appearance:none;padding-inline:40px 14px;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23c7f500' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m7 10 5 5 5-5'/%3E%3C/svg%3E");background-repeat:no-repeat;background-size:17px;background-position:left 14px center}
+    select option{background:#171a14;color:#f3f5ed;text-align:center}select option:checked{background:#c7f500;color:#111507}
+    .formgrid>.btn{align-self:end;min-height:48px;box-shadow:0 4px 0 #748d00,0 8px 16px rgb(0 0 0/.24),inset 0 1px 0 rgb(255 255 255/.3)}
+    .formgrid>.btn:active{transform:translateY(3px);box-shadow:0 1px 0 #748d00}
+    .stats{gap:14px;margin:16px 0 22px}
+    .stat{display:flex;min-height:132px;flex-direction:column;align-items:center;justify-content:center;gap:8px;border-color:#30372a;border-radius:17px;background:linear-gradient(145deg,#181d15,#11140f 72%);box-shadow:inset 0 1px 0 rgb(255 255 255/.055),0 8px 18px rgb(0 0 0/.22);text-align:center;perspective:700px}
+    .stat-icon{position:relative;display:grid;width:42px;height:42px;place-items:center;border:1px solid rgb(199 245 0/.52);border-radius:14px;background:linear-gradient(145deg,#e4ff67 0%,#c7f500 48%,#8fae00 100%);color:#111507;box-shadow:0 4px 0 #718900,0 9px 17px rgb(0 0 0/.28),inset 0 1px 0 rgb(255 255 255/.62);transform:translateZ(8px);transition:transform var(--duration-fast) cubic-bezier(.2,.7,.2,1),box-shadow var(--duration-fast) ease}
+    .stat-icon:before{content:"";position:absolute;inset:3px;border:1px solid rgb(255 255 255/.27);border-radius:10px;pointer-events:none}
+    .stat-icon svg{position:relative;width:21px;height:21px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;filter:drop-shadow(0 1px 1px rgb(255 255 255/.2))}
+    .stat:hover .stat-icon{transform:translateY(-3px) rotateX(8deg) rotateZ(-4deg) translateZ(12px);box-shadow:0 6px 0 #718900,0 13px 20px rgb(199 245 0/.2),inset 0 1px 0 rgb(255 255 255/.72)}
+    .stat-label{font-size:.8rem;font-weight:700;text-align:center}.stat strong{margin:0;font-size:1.55rem;text-align:center}
+    .table-head{padding:22px;border-bottom-color:#30372a;background:linear-gradient(145deg,#151912,#11140f)}
+    .table-head .filters{align-items:center}.table-head .filters>div:first-child{text-align:center}
+    .tablewrap{border-radius:0 0 14px 14px;background:#11140f}
+    table{border-collapse:separate;border-spacing:0;border:1px solid #30372a;border-radius:12px;overflow:hidden;box-shadow:0 4px 14px rgb(0 0 0/.14);font-variant-numeric:tabular-nums}
+    th,td{text-align:center!important;vertical-align:middle;padding:15px 13px;border-inline-start:1px solid rgb(255 255 255/.035)}
+    th{background:linear-gradient(180deg,#1d241a,#151912);color:#d5dccd;text-align:center}
+    .th-lockup{display:flex;align-items:center;justify-content:center;gap:9px;min-height:38px;white-space:nowrap}
+    .th-icon,.gym-row-icon{position:relative;display:grid;width:30px;height:30px;flex:0 0 30px;place-items:center;overflow:hidden;border:1px solid rgb(199 245 0/.42);border-radius:10px;background:linear-gradient(145deg,#dfff54,#c7f500 54%,#91ae00);color:#111507;box-shadow:0 3px 0 #718900,0 6px 12px rgb(0 0 0/.25),inset 0 1px 0 rgb(255 255 255/.62);transition:transform var(--duration-fast) cubic-bezier(.2,.7,.2,1),box-shadow var(--duration-fast) ease}
+    .th-icon:before,.gym-row-icon:before{content:"";position:absolute;inset:2px;border:1px solid rgb(255 255 255/.3);border-radius:7px;pointer-events:none}
+    .th-icon svg,.gym-row-icon svg{position:relative;width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;filter:drop-shadow(0 1px 1px rgb(255 255 255/.2))}
+    th:hover .th-icon{transform:translateY(-2px) rotate(-4deg);box-shadow:0 5px 0 #718900,0 9px 15px rgb(199 245 0/.18),inset 0 1px 0 rgb(255 255 255/.7)}
+    tbody tr:nth-child(even) td{background:#ffffff04}tbody tr:hover td{background:rgb(199 245 0/.07)}tbody tr:hover td:first-child{background:#1b2117}tbody tr:hover .gym-row-icon{transform:translateY(-2px) rotate(4deg);box-shadow:0 5px 0 #718900,0 9px 15px rgb(199 245 0/.18),inset 0 1px 0 rgb(255 255 255/.7)}
+    th:nth-child(1),td:nth-child(1){text-align:center!important}
+    .subline{text-align:center;overflow-wrap:anywhere;word-break:break-word}.gym-title-line{min-height:34px}.gym-row-icon{width:30px;height:30px}.metric-line{justify-content:center;gap:6px}.actions{align-items:center;justify-content:center;min-width:0}
+    .badge{background-image:linear-gradient(145deg,rgb(255 255 255/.055),transparent 55%);box-shadow:inset 0 1px 0 rgb(255 255 255/.06),0 2px 4px rgb(0 0 0/.14)}
+    .btn{box-shadow:0 3px 0 #080a07,0 6px 12px rgb(0 0 0/.18),inset 0 1px 0 rgb(255 255 255/.07)}.btn:hover{transform:translateY(-2px);box-shadow:0 5px 0 #080a07,0 10px 17px rgb(0 0 0/.24),inset 0 1px 0 rgb(255 255 255/.1)}.btn:active{transform:translateY(1px);box-shadow:0 1px 0 #080a07}.btn.primary{box-shadow:0 4px 0 #788f00,0 8px 15px rgb(0 0 0/.2),inset 0 1px 0 rgb(255 255 255/.32)}.btn.primary:hover{box-shadow:0 6px 0 #788f00,0 11px 19px rgb(0 0 0/.25),inset 0 1px 0 rgb(255 255 255/.38)}.btn.danger{box-shadow:0 3px 0 #401717,0 6px 12px rgb(0 0 0/.2),inset 0 1px 0 rgb(255 255 255/.06)}
+    .table-foot{text-align:center;background:#11140f}.policy{justify-content:center;text-align:center}.policy-icon{box-shadow:0 3px 0 #738900,0 7px 12px rgb(0 0 0/.22),inset 0 1px 0 rgb(255 255 255/.25)}
+    .section-title,.section-copy{text-align:center}.hero-copy{text-align:center}.hero .heading-line{justify-content:center}.hero .heading-line>div:first-child{width:100%;text-align:center}.hero p{margin-inline:auto;text-align:center}
+    .select-control,.date-control{position:relative;width:100%}.native-select{display:none!important}
+    .select-trigger,.date-trigger{position:relative;display:flex;width:100%;min-height:48px;align-items:center;justify-content:center;gap:10px;padding:10px 42px 10px 14px;border:1px solid #343a2d;border-radius:12px;background:linear-gradient(145deg,#151912,#0b0d0a 78%);color:#f3f5ed;box-shadow:inset 0 1px 0 rgb(255 255 255/.045),0 4px 10px rgb(0 0 0/.18);text-align:center;transition:transform var(--duration-fast) ease,border-color var(--duration-fast) ease,box-shadow var(--duration-fast) ease,filter var(--duration-fast) ease}
+    .select-trigger:hover,.date-trigger:hover{transform:translateY(-1px);border-color:#59634b;box-shadow:inset 0 1px 0 rgb(255 255 255/.07),0 7px 14px rgb(0 0 0/.25)}.select-trigger:focus-visible,.date-trigger:focus-visible{outline:2px solid var(--lime);outline-offset:2px;border-color:var(--lime)}.select-trigger[aria-expanded="true"],.date-trigger[aria-expanded="true"]{border-color:var(--lime);box-shadow:0 0 0 3px rgb(199 245 0/.15),0 5px 14px rgb(0 0 0/.2)}
+    .select-trigger>svg,.date-trigger>svg{position:absolute;left:14px;width:18px;height:18px;fill:none;stroke:var(--lime);stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round;filter:drop-shadow(0 1px 1px rgb(199 245 0/.35))}.date-trigger>svg{width:19px;height:19px}
+    .select-menu{position:absolute;z-index:1300;top:calc(100% + 8px);right:0;left:0;padding:6px;border:1px solid #394332;border-radius:14px;background:linear-gradient(145deg,#191e16,#10130e);box-shadow:0 18px 38px rgb(0 0 0/.48),inset 0 1px 0 rgb(255 255 255/.06);backdrop-filter:blur(14px);animation:menu-in .14s ease-out}.select-option{display:flex;width:100%;min-height:43px;align-items:center;justify-content:center;position:relative;padding:8px 38px;border:1px solid transparent;border-radius:10px;background:transparent;color:#e9eddf;text-align:center;transition:background var(--duration-fast) ease,border-color var(--duration-fast) ease,transform var(--duration-fast) ease}.select-option:hover,.select-option:focus-visible{outline:none;border-color:rgb(199 245 0/.25);background:rgb(199 245 0/.08)}.select-option.is-selected{border-color:rgb(199 245 0/.28);background:linear-gradient(145deg,rgb(199 245 0/.15),rgb(199 245 0/.055));color:var(--lime);font-weight:800}.select-option svg{position:absolute;left:12px;width:17px;height:17px;fill:none;stroke:var(--lime);stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round;visibility:hidden}.select-option.is-selected svg{visibility:visible}
+    .date-picker{position:absolute;z-index:1400;top:calc(100% + 9px);right:0;width:min(380px,calc(100vw - 48px));padding:16px;border:1px solid #3a4431;border-radius:17px;background:linear-gradient(145deg,#191e16,#10130e 80%);color:#f3f5ed;box-shadow:0 22px 54px rgb(0 0 0/.55),inset 0 1px 0 rgb(255 255 255/.065);backdrop-filter:blur(16px);animation:menu-in .16s ease-out}.picker-heading{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:12px}.picker-heading strong{flex:1;text-align:center;font-size:1rem}.picker-nav{display:grid;width:38px;height:38px;place-items:center;border:1px solid rgb(199 245 0/.35);border-radius:12px;background:linear-gradient(145deg,#dfff54,#a9cc00);color:#111507;box-shadow:0 4px 0 #718900,0 8px 14px rgb(0 0 0/.25),inset 0 1px 0 rgb(255 255 255/.6);transition:transform var(--duration-fast) ease,box-shadow var(--duration-fast) ease}.picker-nav:hover{transform:translateY(-2px);box-shadow:0 6px 0 #718900,0 11px 18px rgb(0 0 0/.3)}.picker-nav:active{transform:translateY(2px);box-shadow:0 1px 0 #718900}.picker-nav svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+    .calendar-weekdays,.calendar-grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:5px;text-align:center}.calendar-weekdays{margin-bottom:6px;color:#a9ad9f;font-size:.72rem;font-weight:800}.calendar-weekdays span{padding:5px 0}.calendar-day{display:grid;aspect-ratio:1;place-items:center;border:1px solid transparent;border-radius:10px;background:transparent;color:#e8ecdf;font:inherit;font-size:.82rem;font-variant-numeric:tabular-nums;transition:transform var(--duration-fast) ease,background var(--duration-fast) ease,border-color var(--duration-fast) ease,color var(--duration-fast) ease}.calendar-day:hover:not(:disabled){transform:translateY(-1px);border-color:rgb(199 245 0/.34);background:rgb(199 245 0/.1);color:var(--lime)}.calendar-day.is-today{border-color:#596b12;color:var(--lime)}.calendar-day.is-selected{border-color:var(--lime);background:linear-gradient(145deg,#dfff54,#b4d900);color:#111507;font-weight:900;box-shadow:0 3px 0 #728800,0 6px 12px rgb(0 0 0/.22),inset 0 1px 0 rgb(255 255 255/.5)}.calendar-day:disabled{cursor:not-allowed;opacity:.28}
+    .picker-time{margin-top:13px;padding-top:12px;border-top:1px solid #30372a}.picker-time-title{display:block;margin-bottom:8px;color:#cbd2c3;font-size:.78rem;font-weight:800;text-align:center}.picker-time-controls{display:flex;align-items:end;justify-content:center;gap:9px}.picker-time-controls label{display:grid;min-width:92px;gap:5px;color:var(--muted);font-size:.72rem}.picker-time-controls input{width:100%;min-height:40px;border:1px solid #343a2d;border-radius:10px;background:linear-gradient(145deg,#151912,#0b0d0a);color:#f3f5ed;font:700 .92rem Inter,Cairo,sans-serif;font-variant-numeric:tabular-nums;text-align:center;box-shadow:inset 0 1px 0 rgb(255 255 255/.04),0 3px 8px rgb(0 0 0/.18)}.picker-time-controls input:focus{outline:2px solid var(--lime);outline-offset:1px}.time-separator{padding-bottom:9px;color:var(--lime);font-weight:900}.time-format-note{padding-bottom:10px;color:#848c7d;font-size:.68rem}.picker-footer{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:13px;padding-top:11px;border-top:1px solid #30372a;color:#a9ad9f;font-size:.75rem}.picker-footer .btn{min-height:34px;padding:6px 14px}@keyframes menu-in{from{opacity:0;transform:translateY(-5px) scale(.99)}to{opacity:1;transform:translateY(0) scale(1)}}
+    @media(max-width:1000px){.stats{grid-template-columns:repeat(3,minmax(0,1fr))}.formgrid{grid-template-columns:repeat(2,minmax(0,1fr));align-items:stretch}}
+    @media(max-width:620px){.stats{grid-template-columns:repeat(2,minmax(0,1fr))}.stat{min-height:118px}.formgrid{grid-template-columns:1fr}.formgrid>.btn{width:100%}.table-head .filters>div:first-child{text-align:center}.table-head{padding:16px}.table-tools{align-items:stretch}}
   </style>
 </head>
 <body>
   <main class="wrap">
-    <header>
-      <div class="brand"><div class="mark">HG</div><div><strong>HERO GYM</strong><div class="muted small">لوحة إدارة الاشتراكات والتراخيص</div></div></div>
-      <button id="logout" class="secondary hidden" type="button">تسجيل الخروج</button>
+    <header class="topbar">
+      <div class="brand"><img class="mark" src="/app-icon.png" alt="" aria-hidden="true"><div class="stack"><span class="brand-title" lang="en">GYMORA</span><span class="muted small">جيمورا · إدارة الاشتراكات والتراخيص</span></div></div>
+      <button id="logout" class="btn ghost hidden" type="button">تسجيل الخروج</button>
     </header>
 
-    <section id="login" class="card">
-      <h1>دخول لوحة التحكم</h1>
-      <p class="muted">أدخل رمز الإدارة السري. لا تحفظه الصفحة بعد إغلاقها.</p>
-      <form id="login-form" class="formgrid" style="grid-template-columns:1fr auto">
-        <label>رمز الإدارة<input id="admin-token" type="password" autocomplete="current-password" required minlength="32"></label>
-        <button type="submit">دخول</button>
+    <section id="login" class="card login-wrap" aria-labelledby="login-title">
+      <span class="eyebrow">مساحة آمنة للمشرف</span>
+      <h1 id="login-title" style="margin:8px 0 5px">دخول لوحة التحكم</h1>
+      <p class="section-copy">استخدم رمز الإدارة للوصول إلى بيانات التراخيص. لا يُحفظ الرمز في المتصفح.</p>
+      <form id="login-form" class="login-form">
+        <div class="field"><label for="admin-token">رمز الإدارة</label><input class="input" id="admin-token" type="password" autocomplete="current-password" required minlength="32" placeholder="أدخل رمز الإدارة"></div>
+        <label class="checkbox" for="remember"><input id="remember" type="checkbox"><span>تذكّرني على هذا الجهاز</span></label>
+        <div class="account-hint">يُنشأ تذكّر آمن عبر جلسة مشفّرة في ملف تعريف ارتباط محمي، ولا يُخزّن رمز الإدارة في مساحة المتصفح. اختره فقط على جهاز تثق به.</div>
+        <button class="btn primary" type="submit">دخول آمن <span aria-hidden="true">←</span></button>
       </form>
     </section>
 
-    <div id="notice" class="notice hidden" role="status"></div>
+    <div id="toast-host" class="toast-host" aria-live="polite" aria-atomic="true"></div>
+
     <div id="app" class="hidden">
-      <section class="card">
-        <div class="row"><div><h1 style="margin:0">ملخص العملاء</h1><p class="muted small">لا تُعرض بيانات الأعضاء أو تفاصيل المعاملات المالية.</p></div><button id="refresh" class="secondary" type="button">تحديث القائمة</button></div>
-        <div class="stats" style="margin-top:16px">
-          <div class="stat"><span class="muted small">كل التراخيص</span><strong id="stat-total">0</strong></div>
-          <div class="stat"><span class="muted small">فعالة</span><strong id="stat-active">0</strong></div>
-          <div class="stat"><span class="muted small">اشتراكات شهرية</span><strong id="stat-monthly">0</strong></div>
-          <div class="stat"><span class="muted small">أجهزة متصلة مؤخرًا</span><strong id="stat-online">0</strong></div>
+      <section class="card hero" aria-labelledby="dashboard-heading">
+        <div class="hero-copy"><span class="eyebrow">مركز إدارة جيمورا</span>
+          <div class="heading-line"><div><h1 id="dashboard-heading">لوحة التراخيص والعملاء</h1><p>أدر تراخيص الجيمات وحالة التفعيل والأجهزة من مساحة واحدة، وتُحدّث القائمة تلقائيًا كل 30 ثانية.</p></div></div>
         </div>
+        <img class="hero-art" src="/gymora-control-panel-3d.png" alt="تصميم ثلاثي الأبعاد يوضح لوحة تحكم جيمورا لإدارة الجيمات والاشتراكات والتراخيص" width="1536" height="1024">
       </section>
 
-      <section class="card">
-        <h2 style="margin-top:0">إضافة جيم / إصدار ترخيص</h2>
+      <section class="stats" aria-label="ملخص التراخيص">
+        <div class="stat"><span class="stat-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="5" y="3.5" width="14" height="17" rx="2.5"/><path d="M9 8h6M9 12h6M9 16h3"/></svg></span><span class="stat-label">كل التراخيص</span><strong id="stat-total">0</strong></div>
+        <div class="stat"><span class="stat-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="m12 3 8 4v5c0 4.5-3.2 7.3-8 9-4.8-1.7-8-4.5-8-9V7l8-4Z"/><path d="m8.5 12 2.2 2.2 4.8-5"/></svg></span><span class="stat-label">تراخيص فعالة</span><strong id="stat-active">0</strong></div>
+        <div class="stat"><span class="stat-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="16" rx="2.5"/><path d="M8 3v4M16 3v4M4 10h16M8 14h3M8 17h5"/></svg></span><span class="stat-label">اشتراكات شهرية</span><strong id="stat-monthly">0</strong></div>
+        <div class="stat"><span class="stat-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8M12 17v4M8 9h8M8 12h4"/></svg></span><span class="stat-label">أجهزة متصلة الآن</span><strong id="stat-online">0</strong></div>
+        <div class="stat"><span class="stat-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="8" cy="8" r="4"/><path d="M2.5 20a5.5 5.5 0 0 1 11 0M16 8h6M19 5v6M16 16h5M18.5 13.5v5"/></svg></span><span class="stat-label">بانتظار أول تفعيل</span><strong id="stat-first">0</strong></div>
+      </section>
+
+      <section class="card" aria-labelledby="create-title">
+        <div class="create-intro"><span class="eyebrow">ترخيص جديد</span><h2 id="create-title" class="section-title" style="margin-top:5px">إضافة جيم وإصدار مفتاح</h2><p class="section-copy">لكل جيم ترخيص مستقل وإعداد واضح.</p></div>
         <form id="create-form" class="formgrid">
-          <label>اسم الجيم<input id="gym-name" maxlength="120" required placeholder="مثال: نادي القوة"></label>
-          <label>نوع الترخيص<select id="license-type"><option value="monthly">اشتراك شهري</option><option value="lifetime">دائم</option></select></label>
-          <label id="expiry-field">ينتهي في<input id="expiry-date" type="datetime-local" required></label>
-          <button type="submit">إصدار مفتاح</button>
+          <div class="field"><label for="gym-name">اسم الجيم</label><input class="input" id="gym-name" maxlength="120" required minlength="2" placeholder="مثال: نادي القوة - فرع المعادي"></div>
+          <div class="field"><label id="license-type-label" for="license-type-trigger">نوع الترخيص</label><div class="select-control" id="license-type-control"><select class="native-select" id="license-type" aria-hidden="true" tabindex="-1"><option value="monthly">اشتراك شهري</option><option value="lifetime">دائم</option></select><button class="select-trigger" id="license-type-trigger" type="button" aria-labelledby="license-type-label license-type-current" aria-haspopup="listbox" aria-expanded="false" aria-controls="license-type-menu"><span id="license-type-current">اشتراك شهري</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m7 10 5 5 5-5"/></svg></button><div class="select-menu hidden" id="license-type-menu" role="listbox" aria-labelledby="license-type-label"><button class="select-option is-selected" type="button" role="option" tabindex="-1" aria-selected="true" data-value="monthly"><span>اشتراك شهري</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 4 4L19 6"/></svg></button><button class="select-option" type="button" role="option" tabindex="-1" aria-selected="false" data-value="lifetime"><span>دائم</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 4 4L19 6"/></svg></button></div></div></div>
+          <div id="expiry-field" class="field"><label id="expiry-picker-label" for="expiry-picker-trigger">ينتهي الاشتراك في</label><input id="expiry-date" type="hidden"><div class="date-control" id="expiry-date-control"><button class="date-trigger" id="expiry-picker-trigger" type="button" aria-labelledby="expiry-picker-label expiry-date-display" aria-haspopup="dialog" aria-expanded="false" aria-controls="expiry-picker"><span id="expiry-date-display" class="date-placeholder">اختر التاريخ والوقت</span><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="16" rx="2.5"/><path d="M8 3v4M16 3v4M3.5 10h17M8 14h3M8 17h6"/></svg></button><section class="date-picker hidden" id="expiry-picker" role="dialog" aria-labelledby="expiry-picker-title"><div class="picker-heading"><button class="picker-nav" id="expiry-prev" type="button" aria-label="الشهر السابق"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg></button><strong id="expiry-picker-title"></strong><button class="picker-nav" id="expiry-next" type="button" aria-label="الشهر التالي"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg></button></div><div class="calendar-weekdays" id="expiry-weekdays" dir="ltr"></div><div class="calendar-grid" id="expiry-calendar" dir="ltr"></div><div class="picker-time"><span class="picker-time-title">وقت الانتهاء</span><div class="picker-time-controls" dir="ltr"><label>الساعة<input id="expiry-hour" type="number" min="0" max="23" step="1" inputmode="numeric" value="23"></label><span class="time-separator">:</span><label>الدقيقة<input id="expiry-minute" type="number" min="0" max="59" step="1" inputmode="numeric" value="59"></label><span class="time-format-note">24 ساعة</span></div></div><div class="picker-footer"><span id="expiry-picker-summary">اختر يومًا من التقويم</span><button class="btn primary small" id="expiry-picker-done" type="button">تم</button></div></section></div></div>
+          <button class="btn primary" type="submit">إصدار ترخيص</button>
         </form>
-        <div id="issued-key" class="notice hidden" role="status"></div>
       </section>
 
-      <section class="card">
-        <div class="row"><h2 style="margin:0">الجيمات والتراخيص</h2><span class="muted small">آخر اتصال خلال دقيقتين = متصل</span></div>
+      <section class="card table-card" aria-labelledby="licenses-title">
+        <div class="table-head"><div class="filters"><div><h2 id="licenses-title" class="section-title">الجيمات والتراخيص</h2><p class="section-copy">حالة الحساب تبيّن هل تم تفعيل الجيم من قبل أم لا يزال بانتظار أول دخول.</p></div><div class="table-tools"><div class="field search"><label class="hidden" for="search">بحث عن جيم</label><input id="search" class="input" type="search" placeholder="ابحث باسم الجيم…"></div><button id="delete-all" class="btn danger" type="button" disabled>حذف كل العملاء</button></div></div><p class="helper" style="margin:11px 0 0">حرّك الجدول أفقيًا لرؤية كل الأعمدة والإجراءات.</p></div>
         <div class="tablewrap"><table>
-          <thead><tr><th>الجيم</th><th>الخطة / الحالة</th><th>الأجهزة والاتصال</th><th>مؤشرات مجمّعة</th><th>إجراءات</th></tr></thead>
-          <tbody id="licenses"><tr><td colspan="5" class="muted">سجّل الدخول لعرض البيانات.</td></tr></tbody>
+          <thead><tr><th><span class="th-lockup"><span class="th-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3 20h18M5 20V8l7-4 7 4v12M9 20v-7h6v7"/></svg></span><span>الجيم</span></span></th><th><span class="th-lockup"><span class="th-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg></span><span>حالة الحساب</span></span></th><th><span class="th-lockup"><span class="th-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M6 3h9l4 4v14H6zM14 3v5h5M9 13h7M9 17h5"/></svg></span><span>الخطة والترخيص</span></span></th><th><span class="th-lockup"><span class="th-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8M12 17v4"/></svg></span><span>الأجهزة والاتصال</span></span></th><th><span class="th-lockup"><span class="th-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 20V10h4v10M10 20V4h4v16M16 20v-7h4v7M2 20h20"/></svg></span><span>مؤشرات مجمّعة</span></span></th><th><span class="th-lockup"><span class="th-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="m19.4 15 .1.1 1.4 1.1-1.4 2.4-1.8-.7a8 8 0 0 1-1.6.9l-.3 1.9h-2.8l-.3-1.9a8 8 0 0 1-1.6-.9l-1.8.7-1.4-2.4 1.4-1.1a7 7 0 0 1 0-1.9l-1.4-1.1 1.4-2.4 1.8.7a8 8 0 0 1 1.6-.9l.3-1.9h2.8l.3 1.9a8 8 0 0 1 1.6.9l1.8-.7 1.4 2.4-1.4 1.1a7 7 0 0 1 0 1.8Z" transform="translate(-1 -1) scale(1.08)"/></svg></span><span>الإجراءات</span></span></th></tr></thead>
+          <tbody id="licenses"><tr><td colspan="6" class="empty">سجّل الدخول لعرض التراخيص.</td></tr></tbody>
         </table></div>
+        <div class="table-foot"><span id="table-count">—</span><span> · آخر اتصال خلال دقيقتين = متصل</span></div>
       </section>
-      <p class="muted small">الترخيص الموقّع يسمح بالعمل دون اتصال لمدة أقصاها 72 ساعة. الإيقاف يصل للجهاز فور اتصاله؛ لا يمكن إيصال أمر لجهاز مفصول عن الشبكة.</p>
+
+      <div class="policy"><span class="policy-icon" aria-hidden="true">i</span><div><strong>حماية وخصوصية:</strong> الترخيص الموقّع يسمح بالعمل دون اتصال لمدة أقصاها 72 ساعة. الإيقاف يصل إلى الجهاز عند اتصاله بالخادم؛ لا يمكن إيصال أمر فوري لجهاز غير متصل. لا تُعرض أسماء الأعضاء أو بيانات المعاملات المالية.</div></div>
     </div>
   </main>
+
+  <div id="key-modal" class="modal-backdrop hidden" role="presentation">
+    <section class="modal" role="dialog" aria-modal="true" aria-labelledby="key-title" aria-describedby="key-help">
+      <div class="row"><div><span class="eyebrow">تم إصدار الترخيص</span><h2 id="key-title" style="margin-top:5px">مفتاح تفعيل لمرة واحدة</h2></div><button id="key-close-x" class="btn small" type="button" aria-label="إخفاء المفتاح">×</button></div>
+      <p id="key-help">انسخ المفتاح وسلّمه لمسؤول الجيم الآن. لا يمكن عرضه مرة أخرى بعد إغلاق هذه النافذة.</p>
+      <div id="key-gym" class="muted small" style="margin-bottom:8px"></div><div id="activation-key" class="key" dir="ltr"></div>
+      <div class="modal-actions"><button id="key-copy" class="btn primary" type="button">نسخ المفتاح</button><button id="key-close" class="btn" type="button">تم، إخفاء المفتاح</button></div>
+    </section>
+  </div>
+
+  <div id="delete-modal" class="modal-backdrop hidden" role="presentation">
+    <section class="modal" role="dialog" aria-modal="true" aria-labelledby="delete-title" aria-describedby="delete-warning">
+      <div class="row"><div><span class="eyebrow" style="color:var(--red)">إجراء نهائي</span><h2 id="delete-title" style="margin-top:5px">حذف سجل العميل</h2></div><button id="delete-close-x" class="btn small" type="button" aria-label="إغلاق">×</button></div>
+      <p id="delete-warning" class="section-copy" style="margin:14px 0;color:#ffb6b0">سيُحذف الترخيص والمؤشرات وسجل التدقيق نهائيًا. قد يستمر أي جهاز غير متصل بالعمل حتى انتهاء ترخيصه المحلي (72 ساعة). لا يمكن التراجع عن الحذف.</p>
+      <div class="field"><label id="delete-confirm-label" for="delete-confirm-input">اكتب اسم الجيم للتأكيد</label><input id="delete-confirm-input" class="input" autocomplete="off" spellcheck="false"></div>
+      <div class="modal-actions"><button id="delete-cancel" class="btn" type="button">إلغاء</button><button id="delete-confirm" class="btn danger" type="button" disabled>حذف نهائي</button></div>
+    </section>
+  </div>
+
   <script>
-    let adminToken = '';
     const $ = (id) => document.getElementById(id);
-    const escapeText = (value) => String(value ?? '');
-    function notice(message, kind = '') { const node=$('notice'); node.textContent=message; node.className=`notice ${kind}`; node.classList.remove('hidden'); }
-    function showApp(visible) { $('login').classList.toggle('hidden',visible); $('app').classList.toggle('hidden',!visible); $('logout').classList.toggle('hidden',!visible); }
-    async function api(path, options={}) {
-      const response=await fetch(path,{...options,headers:{'content-type':'application/json','authorization':`Bearer ${adminToken}`,...options.headers}});
-      const body=await response.json().catch(()=>({}));
-      if(!response.ok||!body.ok) throw new Error(body.error?.message||`HTTP ${response.status}`);
-      return body;
+    let licensesCache = [];
+    let toastTimer = 0;
+    let refreshTimer = 0;
+    let activationCodeInMemory = '';
+    let deleteTarget = null;
+    let adminTokenInMemory = '';
+    let expiryMonth = new Date(new Date().getFullYear(), new Date().getMonth(), 1);
+    let expirySelectedDate = '';
+    let expiryHour = 23;
+    let expiryMinute = 59;
+
+    function closeLicenseTypeMenu(restoreFocus = false) {
+      $('license-type-menu').classList.add('hidden');
+      $('license-type-trigger').setAttribute('aria-expanded', 'false');
+      if (restoreFocus) $('license-type-trigger').focus();
     }
-    function fmtDate(value) { if(!value)return '—'; return new Intl.DateTimeFormat('ar-EG',{dateStyle:'medium',timeStyle:'short'}).format(new Date(value)); }
-    function badge(text,kind) { const el=document.createElement('span');el.className=`badge ${kind}`;el.textContent=text;return el; }
-    function button(label,kind,action) { const el=document.createElement('button');el.type='button';el.className=kind;el.textContent=label;el.addEventListener('click',action);return el; }
-    async function action(id, verb, date) {
-      const body={action:verb}; if(date)body.subscriptionEndsAt=date;
-      const result=await api(`/api/admin/licenses/${encodeURIComponent(id)}/actions`,{method:'POST',body:JSON.stringify(body)});
-      if(result.activationCode) showActivationCode(result.license,result.activationCode);
-      notice('تم تحديث الترخيص. سيصل التغيير للجهاز عند اتصاله بالخادم.','success'); await loadLicenses();
+
+    function openLicenseTypeMenu() {
+      $('license-type-menu').classList.remove('hidden');
+      $('license-type-trigger').setAttribute('aria-expanded', 'true');
+      const selected = $('license-type-menu').querySelector('[aria-selected="true"]');
+      window.requestAnimationFrame(() => selected?.focus());
     }
-    function showActivationCode(license, code) {
-      const box=$('issued-key');box.replaceChildren();
-      const title=document.createElement('strong');title.textContent=`مفتاح تفعيل لمرة واحدة — ${license.gymName}`;
-      const help=document.createElement('p');help.textContent='انسخه وسلّمه للجيم. لن يظهر مرة أخرى بعد إغلاق هذه الرسالة.';
-      const value=document.createElement('div');value.className='key';value.textContent=code;
-      const copy=button('نسخ المفتاح','secondary',async()=>{await navigator.clipboard.writeText(code);copy.textContent='تم النسخ';});
-      const hide=button('إخفاء','secondary',()=>{box.classList.add('hidden');box.replaceChildren();});
-      box.append(title,help,value,document.createElement('br'),copy,hide);box.className='notice success';
+
+    function syncLicenseTypeControl() {
+      const select = $('license-type');
+      const option = select.options[select.selectedIndex];
+      $('license-type-current').textContent = option?.textContent ?? '';
+      $('license-type-menu').querySelectorAll('[role="option"]').forEach((item) => {
+        const selected = item.dataset.value === select.value;
+        item.classList.toggle('is-selected', selected);
+        item.setAttribute('aria-selected', String(selected));
+      });
     }
-    async function loadLicenses() {
-      const {licenses}=await api('/api/admin/licenses'); const tbody=$('licenses');tbody.replaceChildren();
-      const active=licenses.filter(x=>x.status==='active').length;
-      const monthly=licenses.filter(x=>x.licenseType==='monthly').length;
-      const online=licenses.filter(x=>x.lastSeenAt&&Date.now()-Date.parse(x.lastSeenAt)<120000).length;
-      $('stat-total').textContent=licenses.length;$('stat-active').textContent=active;$('stat-monthly').textContent=monthly;$('stat-online').textContent=online;
-      if(!licenses.length){const row=tbody.insertRow();const cell=row.insertCell();cell.colSpan=5;cell.className='muted';cell.textContent='لم تضف أي جيم بعد.';return;}
-      for(const license of licenses){
-        const row=tbody.insertRow();
-        row.insertCell().textContent=license.gymName;
-        const plan=row.insertCell();plan.append(license.licenseType==='lifetime'?badge('دائم','active'):badge(`شهري · ${fmtDate(license.subscriptionEndsAt)}`,'active'),document.createTextNode(' '),badge(license.status==='active'?'فعال':license.status==='suspended'?'موقوف مؤقتًا':'ملغى',license.status));
-        const device=row.insertCell();device.textContent=license.activated?`${Date.now()-Date.parse(license.lastSeenAt||0)<120000?'متصل الآن':'آخر اتصال: '+fmtDate(license.lastSeenAt)}`:'لم يُفعّل بعد';
-        const metrics=row.insertCell();const m=license.metrics;metrics.textContent=m?`الأعضاء ${m.membersTotal} · النشطون ${m.membersActive} · حضور اليوم ${m.attendanceToday} · اشتراكات نشطة ${m.subscriptionsActive}`:'لا توجد مزامنة مؤشرات بعد';
-        const actions=row.insertCell();actions.className='actions';
-        if(license.status==='active')actions.append(button('إيقاف','danger',()=>action(license.id,'suspend')));
-        if(license.activated&&license.status!=='revoked')actions.append(button('نقل التفعيل لجهاز آخر','secondary',()=>{if(confirm(`سيُلغى التفعيل الحالي لنادي ${license.gymName}، ولن يعمل على الجهاز القديم بعد اتصاله بالخادم. متابعة؟`))void action(license.id,'reset-activation');}));
-        if(license.status==='suspended')actions.append(button('إعادة تفعيل','secondary',()=>action(license.id,'reactivate')));
-        if(license.status!=='revoked')actions.append(button('إلغاء نهائي','danger',()=>{if(confirm(`إلغاء ترخيص ${license.gymName} نهائيًا؟`))void action(license.id,'revoke');}));
-        if(license.licenseType==='monthly'&&license.status!=='revoked')actions.append(button('تجديد','secondary',async()=>{const input=prompt('تاريخ ووقت الانتهاء الجديد (مثال 2027-06-30T23:59):');if(input){const date=new Date(input);if(Number.isNaN(date.getTime()))return notice('صيغة التاريخ غير صحيحة.','error');await action(license.id,'renew',date.toISOString());}}));
-        if(license.status!=='revoked'&&license.activated)actions.append(button('نقل/إعادة تفعيل','secondary',()=>{if(confirm('سيُفصل الجهاز الحالي ويصدر مفتاح تفعيل جديد لهذا الجيم.'))void action(license.id,'reset-activation');}));
+
+    const padTwo = (value) => String(value).padStart(2, '0');
+    const localDateKey = (date) => `${date.getFullYear()}-${padTwo(date.getMonth() + 1)}-${padTwo(date.getDate())}`;
+    const arabicNumber = new Intl.NumberFormat('ar-EG', { useGrouping: false });
+
+    function syncExpiryDisplay() {
+      const display = $('expiry-date-display');
+      const summary = $('expiry-picker-summary');
+      if (!expirySelectedDate) {
+        $('expiry-date').value = '';
+        display.textContent = 'اختر التاريخ والوقت';
+        display.classList.add('date-placeholder');
+        summary.textContent = 'اختر يومًا من التقويم';
+        return;
+      }
+      const value = `${expirySelectedDate}T${padTwo(expiryHour)}:${padTwo(expiryMinute)}`;
+      $('expiry-date').value = value;
+      const [year, month, day] = expirySelectedDate.split('-').map(Number);
+      const date = new Date(year, month - 1, day, expiryHour, expiryMinute);
+      display.textContent = new Intl.DateTimeFormat('ar-EG', { year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(date);
+      display.classList.remove('date-placeholder');
+      summary.textContent = `الانتهاء: ${new Intl.DateTimeFormat('ar-EG', { dateStyle: 'medium' }).format(date)} · ${padTwo(expiryHour)}:${padTwo(expiryMinute)}`;
+    }
+
+    function renderExpiryCalendar() {
+      $('expiry-picker-title').textContent = new Intl.DateTimeFormat('ar-EG', { month: 'long', year: 'numeric' }).format(expiryMonth);
+      const weekdays = $('expiry-weekdays');
+      if (!weekdays.childElementCount) {
+        for (let index = 0; index < 7; index += 1) {
+          const day = document.createElement('span');
+          day.textContent = new Intl.DateTimeFormat('ar-EG', { weekday: 'short' }).format(new Date(2024, 0, 7 + index));
+          weekdays.append(day);
+        }
+      }
+      const calendar = $('expiry-calendar');
+      calendar.replaceChildren();
+      const firstDay = new Date(expiryMonth.getFullYear(), expiryMonth.getMonth(), 1);
+      for (let blank = 0; blank < firstDay.getDay(); blank += 1) {
+        const spacer = document.createElement('span'); spacer.setAttribute('aria-hidden', 'true'); calendar.append(spacer);
+      }
+      const count = new Date(expiryMonth.getFullYear(), expiryMonth.getMonth() + 1, 0).getDate();
+      const today = localDateKey(new Date());
+      for (let day = 1; day <= count; day += 1) {
+        const date = new Date(expiryMonth.getFullYear(), expiryMonth.getMonth(), day);
+        const key = localDateKey(date);
+        const button = document.createElement('button');
+        button.type = 'button'; button.className = 'calendar-day';
+        button.textContent = arabicNumber.format(day);
+        button.setAttribute('aria-label', new Intl.DateTimeFormat('ar-EG', { dateStyle: 'full' }).format(date));
+        button.setAttribute('aria-pressed', String(key === expirySelectedDate));
+        if (key === today) button.classList.add('is-today');
+        if (key === expirySelectedDate) button.classList.add('is-selected');
+        button.disabled = key < today;
+        button.addEventListener('click', () => {
+          expirySelectedDate = key;
+          syncExpiryDisplay();
+          renderExpiryCalendar();
+        });
+        calendar.append(button);
       }
     }
-    $('login-form').addEventListener('submit',async(event)=>{event.preventDefault();adminToken=$('admin-token').value.trim();try{await loadLicenses();showApp(true);notice('تم تسجيل الدخول إلى لوحة التحكم.','success');$('admin-token').value='';}catch(error){adminToken='';notice(error.message,'error');}});
-    $('logout').addEventListener('click',()=>{adminToken='';showApp(false);notice('تم تسجيل الخروج.');});
-    $('refresh').addEventListener('click',()=>void loadLicenses().then(()=>notice('تم تحديث المؤشرات.','success')).catch(e=>notice(e.message,'error')));
-    $('license-type').addEventListener('change',()=>{$('expiry-field').classList.toggle('hidden',$('license-type').value==='lifetime');$('expiry-date').required=$('license-type').value==='monthly';});
-    $('create-form').addEventListener('submit',async(event)=>{event.preventDefault();try{const type=$('license-type').value;const date=type==='monthly'?new Date($('expiry-date').value).toISOString():undefined;const result=await api('/api/admin/licenses',{method:'POST',body:JSON.stringify({gymName:$('gym-name').value,licenseType:type,...(date?{subscriptionEndsAt:date}:{})})});showActivationCode(result.license,result.activationCode);$('create-form').reset();$('license-type').dispatchEvent(new Event('change'));await loadLicenses();notice('تم إنشاء الترخيص. احفظ مفتاح التفعيل الآن.','success');}catch(error){notice(error.message,'error');}});
+
+    function setExpiryPickerOpen(open, focusTrigger = false) {
+      $('expiry-picker').classList.toggle('hidden', !open);
+      $('expiry-picker-trigger').setAttribute('aria-expanded', String(open));
+      if (open) {
+        if (expirySelectedDate) {
+          const [year, month] = expirySelectedDate.split('-').map(Number);
+          expiryMonth = new Date(year, month - 1, 1);
+        } else expiryMonth = new Date(new Date().getFullYear(), new Date().getMonth(), 1);
+        renderExpiryCalendar();
+      } else if (focusTrigger) $('expiry-picker-trigger').focus();
+    }
+
+    function resetExpiryPicker() {
+      expirySelectedDate = ''; expiryHour = 23; expiryMinute = 59;
+      $('expiry-hour').value = '23'; $('expiry-minute').value = '59';
+      expiryMonth = new Date(new Date().getFullYear(), new Date().getMonth(), 1);
+      setExpiryPickerOpen(false);
+      syncExpiryDisplay();
+    }
+
+    // Match the desktop app's pointer-follow glow only on mouse-class devices.
+    if (window.matchMedia('(hover: hover) and (pointer: fine)').matches) {
+      let pointerFrame = 0;
+      let pendingPointer = null;
+      const root = document.documentElement;
+      const clearPointer = () => {
+        if (pointerFrame) window.cancelAnimationFrame(pointerFrame);
+        pointerFrame = 0;
+        pendingPointer = null;
+        root.removeAttribute('data-pointer-follow-active');
+        root.style.removeProperty('--app-pointer-x');
+        root.style.removeProperty('--app-pointer-y');
+      };
+      const handlePointerMove = (event) => {
+        if (event.pointerType !== 'mouse') return;
+        pendingPointer = event;
+        if (pointerFrame) return;
+        pointerFrame = window.requestAnimationFrame(() => {
+          pointerFrame = 0;
+          if (!pendingPointer) return;
+          root.setAttribute('data-pointer-follow-active', 'true');
+          root.style.setProperty('--app-pointer-x', `${pendingPointer.clientX}px`);
+          root.style.setProperty('--app-pointer-y', `${pendingPointer.clientY}px`);
+          pendingPointer = null;
+        });
+      };
+      document.addEventListener('pointermove', handlePointerMove, { passive: true });
+      document.addEventListener('pointerout', (event) => { if (!event.relatedTarget) clearPointer(); });
+      window.addEventListener('blur', clearPointer);
+    }
+
+    async function api(path, options = {}) {
+      const headers = { 'content-type': 'application/json', ...options.headers };
+      // Keep the submitted token in memory as a same-session fallback for preview proxies that strip cookies.
+      if (adminTokenInMemory) {
+        headers.authorization = `Bearer ${adminTokenInMemory}`;
+        headers['x-hg-admin-token'] = adminTokenInMemory;
+      }
+      const response = await fetch(path, {
+        ...options,
+        credentials: 'same-origin',
+        headers,
+      });
+      const body = await response.json().catch(() => ({}));
+      if (!response.ok || !body.ok) throw new Error(body.error?.message || `تعذّر إكمال الطلب (${response.status}).`);
+      return body;
+    }
+
+    function showNotice(message, kind = '') {
+      const host = $('toast-host');
+      host.replaceChildren();
+      const toast = document.createElement('div');
+      toast.className = `toast ${kind}`;
+      toast.setAttribute('role', kind === 'error' ? 'alert' : 'status');
+      const symbol = document.createElement('span'); symbol.className = 'toast-symbol'; symbol.setAttribute('aria-hidden', 'true'); symbol.textContent = kind === 'error' ? '!' : '✓';
+      const text = document.createElement('div'); text.className = 'toast-message'; text.textContent = message;
+      const close = document.createElement('button'); close.type = 'button'; close.className = 'toast-close'; close.setAttribute('aria-label', 'إغلاق الإشعار'); close.textContent = '×'; close.addEventListener('click', () => host.replaceChildren());
+      toast.append(symbol, text, close); host.append(toast);
+      window.clearTimeout(toastTimer);
+      toastTimer = window.setTimeout(() => host.replaceChildren(), kind === 'error' ? 10000 : 5000);
+    }
+
+    function showApp(visible) {
+      $('login').classList.toggle('hidden', visible);
+      $('app').classList.toggle('hidden', !visible);
+      $('logout').classList.toggle('hidden', !visible);
+      if (visible) {
+        window.clearInterval(refreshTimer);
+        refreshTimer = window.setInterval(() => { if (!document.hidden) void loadLicenses().catch((error) => showNotice(error.message, 'error')); }, 30000);
+      } else {
+        window.clearInterval(refreshTimer);
+      }
+    }
+
+    function fmtDate(value) {
+      if (!value) return '—';
+      const date = new Date(value);
+      return Number.isNaN(date.getTime()) ? '—' : new Intl.DateTimeFormat('ar-EG', { dateStyle: 'medium', timeStyle: 'short' }).format(date);
+    }
+
+    function badge(text, kind = '') {
+      const node = document.createElement('span'); node.className = `badge ${kind}`; node.textContent = text; return node;
+    }
+
+    function button(label, kind, handler, title = '') {
+      const node = document.createElement('button'); node.type = 'button'; node.className = `btn small ${kind}`; node.textContent = label;
+      if (title) node.title = title;
+      node.addEventListener('click', () => { void Promise.resolve(handler()).catch((error) => showNotice(error.message, 'error')); });
+      return node;
+    }
+
+    function showActivationCode(license, code) {
+      activationCodeInMemory = code;
+      $('key-gym').textContent = license.gymName;
+      $('activation-key').textContent = code;
+      $('key-copy').textContent = 'نسخ المفتاح';
+      $('key-modal').classList.remove('hidden');
+      $('key-copy').focus();
+    }
+
+    function hideActivationCode() {
+      activationCodeInMemory = '';
+      $('activation-key').textContent = '';
+      $('key-gym').textContent = '';
+      $('key-modal').classList.add('hidden');
+    }
+
+    function openDeleteModal(target) {
+      deleteTarget = target;
+      $('delete-title').textContent = target.bulk ? 'حذف كل العملاء والتراخيص' : 'حذف سجل العميل';
+      $('delete-confirm-label').textContent = target.bulk ? 'اكتب «حذف الكل» للتأكيد' : `اكتب اسم الجيم «${target.gymName}» للتأكيد`;
+      $('delete-confirm-input').value = '';
+      $('delete-confirm-input').placeholder = target.bulk ? 'حذف الكل' : target.gymName;
+      $('delete-confirm').disabled = true;
+      $('delete-modal').classList.remove('hidden');
+      $('delete-confirm-input').focus();
+    }
+
+    function closeDeleteModal() {
+      deleteTarget = null;
+      $('delete-confirm-input').value = '';
+      $('delete-confirm').disabled = true;
+      $('delete-modal').classList.add('hidden');
+    }
+
+    async function confirmDelete() {
+      if (!deleteTarget) return;
+      const target = deleteTarget;
+      const expected = target.bulk ? 'حذف الكل' : target.gymName;
+      if ($('delete-confirm-input').value !== expected) return;
+      const confirmButton = $('delete-confirm'); confirmButton.disabled = true;
+      try {
+        const path = target.bulk ? '/api/admin/licenses' : `/api/admin/licenses/${encodeURIComponent(target.id)}`;
+        const result = await api(path, { method: 'DELETE', body: JSON.stringify({ confirmation: expected }) });
+        closeDeleteModal();
+        await loadLicenses();
+        showNotice(target.bulk ? `تم حذف ${result.deleted} من العملاء والتراخيص نهائيًا.` : 'تم حذف سجل العميل والترخيص نهائيًا.', 'success');
+        if (result.warning) showNotice(result.warning, 'error');
+      } catch (error) {
+        showNotice(error.message, 'error');
+        confirmButton.disabled = false;
+      }
+    }
+
+    async function licenseAction(license, action, extra = {}) {
+      const result = await api(`/api/admin/licenses/${encodeURIComponent(license.id)}/actions`, { method: 'POST', body: JSON.stringify({ action, ...extra }) });
+      if (result.activationCode) showActivationCode(result.license, result.activationCode);
+      await loadLicenses();
+      showNotice('تم تحديث الترخيص بنجاح.', 'success');
+    }
+
+    function renderLicenses() {
+      const tbody = $('licenses');
+      tbody.replaceChildren();
+      const query = $('search').value.trim().toLocaleLowerCase('ar');
+      const filtered = licensesCache.filter((license) => license.gymName.toLocaleLowerCase('ar').includes(query));
+      $('table-count').textContent = `عرض ${filtered.length} من ${licensesCache.length} ترخيصًا`;
+      if (!filtered.length) {
+        const row = tbody.insertRow(); const cell = row.insertCell(); cell.colSpan = 6; cell.className = 'empty'; cell.textContent = query ? 'لا توجد نتائج بهذا الاسم.' : 'لا توجد تراخيص حتى الآن.'; return;
+      }
+      const now = Date.now();
+      for (const license of filtered) {
+        const row = tbody.insertRow();
+        const gym = row.insertCell();
+        const titleLine = document.createElement('div'); titleLine.className = 'metric-line gym-title-line';
+        const gymIcon = document.createElement('span'); gymIcon.className = 'gym-row-icon'; gymIcon.setAttribute('aria-hidden', 'true'); gymIcon.innerHTML = '<svg viewBox="0 0 24 24"><path d="M3 20h18M5 20V8l7-4 7 4v12M9 20v-7h6v7"/></svg>';
+        const name = document.createElement('span'); name.className = 'gym-name'; name.textContent = license.gymName; titleLine.append(gymIcon, name);
+        if (license.duplicateNameCount > 1) titleLine.append(badge(`اسم مكرر قديم · ${license.duplicateNameCount} سجلات`, 'duplicate'));
+        const id = document.createElement('div'); id.className = 'subline'; id.textContent = license.id;
+        gym.append(titleLine, id);
+
+        const account = row.insertCell();
+        account.append(badge(license.everActivated ? 'لديه حساب' : 'أول مرة', license.everActivated ? 'account' : 'new'));
+        const accountHint = document.createElement('div'); accountHint.className = 'subline'; accountHint.dir = 'auto';
+        accountHint.textContent = license.everActivated ? `أول تفعيل: ${fmtDate(license.firstActivatedAt)}` : 'بانتظار أول تفعيل'; account.append(accountHint);
+
+        const plan = row.insertCell();
+        plan.append(badge(license.licenseType === 'lifetime' ? 'دائم' : `شهري · ${fmtDate(license.subscriptionEndsAt)}`, 'active'));
+        const statusText = license.status === 'active' ? 'فعال' : license.status === 'suspended' ? 'موقوف مؤقتًا' : 'ملغى نهائيًا';
+        plan.append(document.createElement('br'), badge(statusText, license.status === 'active' ? 'active' : license.status === 'suspended' ? 'suspended' : 'revoked'));
+
+        const device = row.insertCell();
+        const isOnline = Boolean(license.lastSeenAt && now - Date.parse(license.lastSeenAt) < 120000);
+        if (license.activated && isOnline) device.append(badge('متصل الآن', 'online'));
+        else if (license.activated) device.append(badge('غير متصل الآن', 'offline'));
+        else device.append(badge(license.everActivated ? 'بانتظار إعادة التفعيل' : 'لم يُفعّل بعد', 'new'));
+        const lastSeen = document.createElement('div'); lastSeen.className = 'subline'; lastSeen.dir = 'auto';
+        lastSeen.textContent = license.lastSeenAt ? `آخر اتصال: ${fmtDate(license.lastSeenAt)}` : 'لا يوجد اتصال مسجّل'; device.append(lastSeen);
+
+        const metrics = row.insertCell();
+        if (license.metrics) {
+          const line = document.createElement('div'); line.className = 'metric-line';
+          for (const item of [`الأعضاء ${license.metrics.membersTotal}`, `النشطون ${license.metrics.membersActive}`, `حضور اليوم ${license.metrics.attendanceToday}`, `اشتراكات ${license.metrics.subscriptionsActive}`]) {
+            const span = document.createElement('span'); span.textContent = item; line.append(span);
+          }
+          metrics.append(line);
+        } else { metrics.className = 'muted'; metrics.textContent = 'لا توجد مزامنة مؤشرات بعد'; }
+
+        const actions = row.insertCell(); actions.className = 'actions';
+        if (license.status === 'active') actions.append(button('إيقاف مؤقت', 'danger', () => licenseAction(license, 'suspend')));
+        if (license.status === 'suspended') actions.append(button('إعادة التفعيل', 'primary', () => licenseAction(license, 'reactivate')));
+        if (license.activated && license.status !== 'revoked') actions.append(button('إعادة ضبط الجهاز', '', () => {
+          if (confirm(`سيُلغى ربط الجهاز الحالي بجيم ${license.gymName}. يستمر الجهاز غير المتصل حتى انتهاء الترخيص المحلي. متابعة؟`)) return licenseAction(license, 'reset-activation');
+        }));
+        if (license.licenseType === 'monthly' && license.status !== 'revoked') actions.append(button('تجديد', '', async () => {
+          const value = prompt('أدخل تاريخ ووقت الانتهاء الجديد (مثال: 2027-06-30T23:59):');
+          if (!value) return;
+          const date = new Date(value);
+          if (Number.isNaN(date.getTime()) || date.getTime() <= Date.now()) throw new Error('اختر تاريخ انتهاء صحيحًا في المستقبل.');
+          return licenseAction(license, 'renew', { subscriptionEndsAt: date.toISOString() });
+        }));
+        if (license.status !== 'revoked') actions.append(button('إلغاء نهائي', 'danger', () => {
+          if (confirm(`إلغاء ترخيص ${license.gymName} نهائيًا؟ لا يمكن التراجع عن الإلغاء.`)) return licenseAction(license, 'revoke');
+        }));
+        actions.append(button('حذف السجل', 'danger', () => openDeleteModal({ id: license.id, gymName: license.gymName, bulk: false })));
+      }
+    }
+
+    async function loadLicenses() {
+      const { licenses } = await api('/api/admin/licenses');
+      licensesCache = licenses;
+      const now = Date.now();
+      $('stat-total').textContent = String(licenses.length);
+      $('stat-active').textContent = String(licenses.filter((license) => license.status === 'active').length);
+      $('stat-monthly').textContent = String(licenses.filter((license) => license.licenseType === 'monthly' && license.status !== 'revoked').length);
+      $('stat-online').textContent = String(licenses.filter((license) => license.lastSeenAt && now - Date.parse(license.lastSeenAt) < 120000).length);
+      $('stat-first').textContent = String(licenses.filter((license) => !license.everActivated && license.status === 'active').length);
+      $('delete-all').disabled = licenses.length === 0;
+      $('delete-all').textContent = `حذف كل العملاء (${licenses.length})`;
+      renderLicenses();
+    }
+
+    $('login-form').addEventListener('submit', async (event) => {
+      event.preventDefault();
+      const submit = $('login-form').querySelector('button[type="submit"]');
+      submit.disabled = true;
+      try {
+        const token = $('admin-token').value.trim();
+        await api('/api/admin/session', { method: 'POST', body: JSON.stringify({ token, remember: $('remember').checked }) });
+        adminTokenInMemory = token;
+        $('admin-token').value = '';
+        await loadLicenses();
+        showApp(true);
+        showNotice('تم تسجيل الدخول إلى لوحة التحكم بأمان.', 'success');
+      } catch (error) {
+        $('admin-token').value = '';
+        showNotice(error.message, 'error');
+      } finally { submit.disabled = false; }
+    });
+
+    $('logout').addEventListener('click', async () => {
+      try { await api('/api/admin/session', { method: 'DELETE' }); } catch { /* Clear the local view even if the service is offline. */ }
+      adminTokenInMemory = '';
+      showApp(false); $('admin-token').value = ''; $('remember').checked = false;
+      showNotice('تم تسجيل الخروج وإغلاق الجلسة.', 'success');
+    });
+
+    $('search').addEventListener('input', renderLicenses);
+    const licenseOptionButtons = [...$('license-type-menu').querySelectorAll('[role="option"]')];
+    const focusLicenseOption = (index) => licenseOptionButtons[(index + licenseOptionButtons.length) % licenseOptionButtons.length]?.focus();
+    const chooseLicenseType = (value) => {
+      $('license-type').value = value;
+      syncLicenseTypeControl();
+      $('license-type').dispatchEvent(new Event('change', { bubbles: true }));
+      closeLicenseTypeMenu(true);
+    };
+    $('license-type-trigger').addEventListener('click', () => {
+      if ($('license-type-menu').classList.contains('hidden')) openLicenseTypeMenu();
+      else closeLicenseTypeMenu();
+    });
+    $('license-type-trigger').addEventListener('keydown', (event) => {
+      if (['ArrowDown', 'ArrowUp', 'Enter', ' '].includes(event.key)) { event.preventDefault(); openLicenseTypeMenu(); }
+    });
+    $('license-type-menu').addEventListener('keydown', (event) => {
+      const activeIndex = licenseOptionButtons.indexOf(document.activeElement);
+      if (event.key === 'ArrowDown') { event.preventDefault(); focusLicenseOption(activeIndex + 1); }
+      else if (event.key === 'ArrowUp') { event.preventDefault(); focusLicenseOption(activeIndex - 1); }
+      else if (event.key === 'Home') { event.preventDefault(); focusLicenseOption(0); }
+      else if (event.key === 'End') { event.preventDefault(); focusLicenseOption(licenseOptionButtons.length - 1); }
+      else if (event.key === 'Escape') { event.preventDefault(); closeLicenseTypeMenu(true); }
+    });
+    licenseOptionButtons.forEach((option) => option.addEventListener('click', () => chooseLicenseType(option.dataset.value)));
+    $('license-type').addEventListener('change', () => {
+      syncLicenseTypeControl();
+      const monthly = $('license-type').value === 'monthly';
+      $('expiry-field').classList.toggle('hidden', !monthly);
+      if (!monthly) setExpiryPickerOpen(false);
+    });
+    $('expiry-picker-trigger').addEventListener('click', () => setExpiryPickerOpen($('expiry-picker').classList.contains('hidden')));
+    $('expiry-prev').addEventListener('click', () => { expiryMonth = new Date(expiryMonth.getFullYear(), expiryMonth.getMonth() - 1, 1); renderExpiryCalendar(); });
+    $('expiry-next').addEventListener('click', () => { expiryMonth = new Date(expiryMonth.getFullYear(), expiryMonth.getMonth() + 1, 1); renderExpiryCalendar(); });
+    const updateExpiryTime = (input, max) => {
+      const parsed = Number.parseInt(input.value, 10);
+      const number = Math.max(0, Math.min(max, Number.isFinite(parsed) ? parsed : 0));
+      input.value = padTwo(number);
+      if (input.id === 'expiry-hour') expiryHour = number;
+      else expiryMinute = number;
+      syncExpiryDisplay();
+    };
+    $('expiry-hour').addEventListener('change', (event) => updateExpiryTime(event.currentTarget, 23));
+    $('expiry-minute').addEventListener('change', (event) => updateExpiryTime(event.currentTarget, 59));
+    $('expiry-picker-done').addEventListener('click', () => setExpiryPickerOpen(false, true));
+    document.addEventListener('pointerdown', (event) => {
+      if (!$('license-type-control').contains(event.target)) closeLicenseTypeMenu();
+      if (!$('expiry-date-control').contains(event.target)) setExpiryPickerOpen(false);
+    });
+    document.addEventListener('keydown', (event) => {
+      if (event.key !== 'Escape') return;
+      if (!$('license-type-menu').classList.contains('hidden')) closeLicenseTypeMenu(true);
+      if (!$('expiry-picker').classList.contains('hidden')) setExpiryPickerOpen(false, true);
+    });
+
+    $('create-form').addEventListener('submit', async (event) => {
+      event.preventDefault();
+      const submit = $('create-form').querySelector('button[type="submit"]'); submit.disabled = true;
+      try {
+        const type = $('license-type').value;
+        const expiryValue = $('expiry-date').value;
+        const expiry = type === 'monthly' ? new Date(expiryValue) : null;
+        if (type === 'monthly' && (!expiry || Number.isNaN(expiry.getTime()) || expiry.getTime() <= Date.now())) throw new Error('تاريخ انتهاء الاشتراك يجب أن يكون في المستقبل.');
+        const result = await api('/api/admin/licenses', {
+          method: 'POST',
+          body: JSON.stringify({ gymName: $('gym-name').value, licenseType: type, ...(expiry ? { subscriptionEndsAt: expiry.toISOString() } : {}) }),
+        });
+        $('create-form').reset();
+        resetExpiryPicker();
+        $('license-type').dispatchEvent(new Event('change'));
+        await loadLicenses();
+        showActivationCode(result.license, result.activationCode);
+        showNotice('تم إنشاء الترخيص. انسخ مفتاح التفعيل قبل إخفائه.', 'success');
+      } catch (error) { showNotice(error.message, 'error'); }
+      finally { submit.disabled = false; }
+    });
+
+    $('key-copy').addEventListener('click', async () => {
+      try {
+        await navigator.clipboard.writeText(activationCodeInMemory);
+        $('key-copy').textContent = 'تم النسخ ✓';
+      } catch { showNotice('تعذّر النسخ التلقائي. حدّد المفتاح وانسخه يدويًا.', 'error'); }
+    });
+    $('key-close').addEventListener('click', hideActivationCode);
+    $('key-close-x').addEventListener('click', hideActivationCode);
+    $('key-modal').addEventListener('click', (event) => { if (event.target === $('key-modal')) hideActivationCode(); });
+    $('delete-all').addEventListener('click', () => openDeleteModal({ bulk: true }));
+    $('delete-confirm-input').addEventListener('input', () => {
+      if (!deleteTarget) return;
+      const expected = deleteTarget.bulk ? 'حذف الكل' : deleteTarget.gymName;
+      $('delete-confirm').disabled = $('delete-confirm-input').value !== expected;
+    });
+    $('delete-confirm').addEventListener('click', () => void confirmDelete());
+    $('delete-cancel').addEventListener('click', closeDeleteModal);
+    $('delete-close-x').addEventListener('click', closeDeleteModal);
+    $('delete-modal').addEventListener('click', (event) => { if (event.target === $('delete-modal')) closeDeleteModal(); });
+    document.addEventListener('keydown', (event) => {
+      if (event.key !== 'Escape') return;
+      if (!$('delete-modal').classList.contains('hidden')) closeDeleteModal();
+      else if (!$('key-modal').classList.contains('hidden')) hideActivationCode();
+    });
+
+    (async () => {
+      try {
+        await api('/api/admin/session');
+        await loadLicenses();
+        showApp(true);
+      } catch { showApp(false); }
+    })();
   </script>
 </body>
 </html>

@@ -1,6 +1,6 @@
 export const APP_ID = 'com.gymmanagement.desktop';
-export const PRODUCT_NAME = 'HERO GYM';
-export const SETUP_FILE_NAME = 'Gym-Management-Setup.exe';
+export const PRODUCT_NAME = 'GYMORA | جيمورا';
+export const SETUP_FILE_NAME = 'GYMORA-Setup.exe';
 export const DB_FILE_NAME = 'gym.sqlite';
 export const DEFAULT_CURRENCY = 'EGP';
 export const DEFAULT_LOCALE = 'ar' as const;

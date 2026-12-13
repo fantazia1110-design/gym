@@ -61,8 +61,80 @@ function randomToken(bytes = 32) {
 
 async function requireAdmin(request, env) {
   const expected = env.ADMIN_API_TOKEN;
-  const supplied = request.headers.get('authorization')?.replace(/^Bearer\s+/iu, '') ?? '';
+  const authorization = request.headers.get('authorization')?.replace(/^Bearer\s+/iu, '') ?? '';
+  const supplied = authorization || request.headers.get('x-hg-admin-token') || '';
   return typeof expected === 'string' && expected.length >= 32 && constantTimeEqual(supplied, expected);
+}
+
+function normalizeGymName(value) {
+  return value.normalize('NFKC').replace(/[\u200B-\u200D\uFEFF]/gu, '').trim().replace(/\s+/gu, ' ').toLocaleLowerCase('ar');
+}
+
+function fromBase64Url(value) {
+  const normalized = value.replaceAll('-', '+').replaceAll('_', '/');
+  const padded = normalized + '='.repeat((4 - normalized.length % 4) % 4);
+  const binary = atob(padded);
+  return Uint8Array.from(binary, (character) => character.charCodeAt(0));
+}
+
+async function adminSessionSignature(secret, usage) {
+  return crypto.subtle.importKey('raw', encoder.encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, [usage]);
+}
+
+async function hasAdminSession(request, env) {
+  if (typeof env.ADMIN_API_TOKEN !== 'string' || env.ADMIN_API_TOKEN.length < 32) return false;
+  const cookies = request.headers.get('cookie') ?? '';
+  const sessionCookies = cookies.split(';').map((part) => part.trim()).filter((part) => part.startsWith('hg_admin_session='));
+  if (sessionCookies.length === 0) return false;
+  const key = await adminSessionSignature(env.ADMIN_API_TOKEN, 'verify');
+  for (const sessionCookie of sessionCookies) {
+    const value = sessionCookie.slice('hg_admin_session='.length);
+    const separator = value.lastIndexOf('.');
+    if (separator <= 0) continue;
+    try {
+      const payload = value.slice(0, separator);
+      const signature = fromBase64Url(value.slice(separator + 1));
+      const payloadBytes = fromBase64Url(payload);
+      const session = JSON.parse(new TextDecoder().decode(payloadBytes));
+      if (!Number.isSafeInteger(session.expiresAt) || session.expiresAt <= Date.now()) continue;
+      if (await crypto.subtle.verify('HMAC', key, signature, encoder.encode(payload))) return true;
+    } catch {
+      // Ignore malformed/stale cookies and allow a valid partitioned cookie with the same name.
+    }
+  }
+  return false;
+}
+
+async function createAdminSession(request, env) {
+  let input;
+  try { input = await readJson(request); } catch {
+    return fail('INVALID_LOGIN', 'أدخل رمز الإدارة بشكل صحيح.');
+  }
+  const expected = env.ADMIN_API_TOKEN;
+  if (typeof expected !== 'string' || expected.length < 32 || typeof input.token !== 'string' || !constantTimeEqual(input.token, expected)) {
+    return fail('ADMIN_AUTH_REQUIRED', 'رمز الإدارة غير صحيح.', 401);
+  }
+  const remember = input.remember === true;
+  const maxAge = remember ? 30 * 24 * 60 * 60 : 12 * 60 * 60;
+  const payload = base64Url(encoder.encode(JSON.stringify({ expiresAt: Date.now() + maxAge * 1000, nonce: randomToken(16) })));
+  const key = await adminSessionSignature(expected, 'sign');
+  const signature = base64Url(await crypto.subtle.sign('HMAC', key, encoder.encode(payload)));
+  const response = json({ ok: true, remember });
+  // Remove the old unpartitioned Strict cookie and set a partitioned cookie for embedded preview origins.
+  response.headers.append('set-cookie', 'hg_admin_session=; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=0');
+  response.headers.append('set-cookie', `hg_admin_session=${payload}.${signature}; HttpOnly; Secure; SameSite=None; Partitioned; Path=/${remember ? `; Max-Age=${maxAge}` : ''}`);
+  return response;
+}
+
+function clearAdminSession() {
+  const response = json({ ok: true });
+  response.headers.append('set-cookie', 'hg_admin_session=; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=0');
+  response.headers.append('set-cookie', 'hg_admin_session=; HttpOnly; Secure; SameSite=None; Partitioned; Path=/; Max-Age=0');
+  return response;
+}
+
+async function isAdminAuthorized(request, env) {
+  return await requireAdmin(request, env) || await hasAdminSession(request, env);
 }
 
 async function audit(env, licenseId, action, detail = {}) {
@@ -79,6 +151,8 @@ function publicLicense(row, metrics = null) {
     status: row.status,
     subscriptionEndsAt: row.subscription_ends_at,
     activated: Boolean(row.activated_gym_id),
+    everActivated: Boolean(row.first_activated_at || row.activated_gym_id),
+    firstActivatedAt: row.first_activated_at ?? null,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
     lastSeenAt: row.last_seen_at,
@@ -136,7 +210,16 @@ function safeMetrics(value) {
 }
 
 async function handleAdmin(request, env, url) {
-  if (!await requireAdmin(request, env)) return fail('ADMIN_AUTH_REQUIRED', 'Control-panel authentication failed.', 401);
+  if (url.pathname === '/api/admin/session') {
+    if (request.method === 'POST') return createAdminSession(request, env);
+    if (request.method === 'DELETE') return clearAdminSession();
+    if (request.method === 'GET') {
+      return await hasAdminSession(request, env)
+        ? json({ ok: true })
+        : fail('ADMIN_AUTH_REQUIRED', 'Control-panel session is not active.', 401);
+    }
+  }
+  if (!await isAdminAuthorized(request, env)) return fail('ADMIN_AUTH_REQUIRED', 'Control-panel authentication failed.', 401);
 
   if (request.method === 'GET' && url.pathname === '/api/admin/licenses') {
     const result = await env.DB.prepare(`
@@ -144,13 +227,22 @@ async function handleAdmin(request, env, url) {
       FROM licenses l LEFT JOIN license_metrics m ON m.license_id = l.id
       ORDER BY l.created_at DESC LIMIT 500
     `).all();
-    return json({ ok: true, licenses: (result.results ?? []).map((row) => publicLicense(row, row.metrics_updated_at ? {
+    const licenses = (result.results ?? []).map((row) => publicLicense(row, row.metrics_updated_at ? {
       members_total: row.members_total,
       members_active: row.members_active,
       attendance_today: row.attendance_today,
       subscriptions_active: row.subscriptions_active,
       updated_at: row.metrics_updated_at,
-    } : null)) });
+    } : null));
+    const nameCounts = new Map();
+    for (const license of licenses) {
+      const key = normalizeGymName(license.gymName);
+      nameCounts.set(key, (nameCounts.get(key) ?? 0) + 1);
+    }
+    return json({ ok: true, licenses: licenses.map((license) => ({
+      ...license,
+      duplicateNameCount: nameCounts.get(normalizeGymName(license.gymName)) ?? 1,
+    })) });
   }
 
   if (request.method === 'POST' && url.pathname === '/api/admin/licenses') {
@@ -158,24 +250,80 @@ async function handleAdmin(request, env, url) {
     try { input = await readJson(request); } catch (error) {
       return fail(error.message, error.message === 'REQUEST_TOO_LARGE' ? 'Request body is too large.' : 'Invalid JSON request.');
     }
-    const gymName = typeof input.gymName === 'string' ? input.gymName.trim() : '';
+    const gymName = typeof input.gymName === 'string' ? input.gymName.normalize('NFKC').replace(/[\u200B-\u200D\uFEFF]/gu, '').trim().replace(/\s+/gu, ' ') : '';
+    const gymNameKey = gymName ? normalizeGymName(gymName) : '';
     const licenseType = input.licenseType;
-    if (gymName.length < 2 || gymName.length > 120) return fail('INVALID_GYM_NAME', 'Gym name must be 2–120 characters.');
-    if (!['lifetime', 'monthly'].includes(licenseType)) return fail('INVALID_LICENSE_TYPE', 'Choose a lifetime or monthly license.');
+    if (gymName.length < 2 || gymName.length > 120) return fail('INVALID_GYM_NAME', 'اكتب اسم جيم صحيحًا من حرفين إلى 120 حرفًا.');
+    if (!['lifetime', 'monthly'].includes(licenseType)) return fail('INVALID_LICENSE_TYPE', 'اختر ترخيصًا دائمًا أو اشتراكًا شهريًا.');
+    const knownNames = await env.DB.prepare('SELECT gym_name FROM licenses').all();
+    if ((knownNames.results ?? []).some((row) => normalizeGymName(row.gym_name) === gymNameKey)) {
+      return fail('DUPLICATE_GYM_NAME', 'اسم الجيم مسجّل بالفعل؛ اختر اسمًا جديدًا وفريدًا.', 409);
+    }
     const subscriptionEndsAt = licenseType === 'monthly' ? dateIso(input.subscriptionEndsAt) : null;
     if (licenseType === 'monthly' && (!subscriptionEndsAt || Date.parse(subscriptionEndsAt) <= Date.now())) {
-      return fail('INVALID_EXPIRY', 'Monthly licenses need a future subscription end date.');
+      return fail('INVALID_EXPIRY', 'يحتاج الاشتراك الشهري إلى تاريخ انتهاء مستقبلي.');
     }
     const id = crypto.randomUUID();
     const activationCode = randomToken(24);
     const now = new Date().toISOString();
-    await env.DB.prepare(`
-      INSERT INTO licenses (id, gym_name, license_type, status, subscription_ends_at, activation_code_hash, created_at, updated_at)
-      VALUES (?, ?, ?, 'active', ?, ?, ?, ?)
-    `).bind(id, gymName, licenseType, subscriptionEndsAt, await sha256(activationCode), now, now).run();
+    try {
+      await env.DB.prepare(`
+        INSERT INTO licenses (id, gym_name, gym_name_key, license_type, status, subscription_ends_at, activation_code_hash, created_at, updated_at)
+        VALUES (?, ?, ?, ?, 'active', ?, ?, ?, ?)
+      `).bind(id, gymName, gymNameKey, licenseType, subscriptionEndsAt, await sha256(activationCode), now, now).run();
+    } catch (error) {
+      if (error instanceof Error && /UNIQUE constraint failed: licenses\.gym_name_key/iu.test(error.message)) {
+        return fail('DUPLICATE_GYM_NAME', 'اسم الجيم مسجّل بالفعل؛ اختر اسمًا جديدًا وفريدًا.', 409);
+      }
+      throw error;
+    }
     await audit(env, id, 'created', { licenseType, subscriptionEndsAt });
     const row = await env.DB.prepare('SELECT * FROM licenses WHERE id = ?').bind(id).first();
     return json({ ok: true, license: publicLicense(row), activationCode }, 201);
+  }
+
+  if (request.method === 'DELETE' && url.pathname === '/api/admin/licenses') {
+    let input;
+    try { input = await readJson(request); } catch {
+      return fail('INVALID_DELETE_CONFIRMATION', 'تأكيد الحذف غير صالح.');
+    }
+    if (input.confirmation !== 'حذف الكل') {
+      return fail('DELETE_CONFIRMATION_REQUIRED', 'اكتب «حذف الكل» للتأكيد. لم يتم حذف أي بيانات.');
+    }
+    const counts = await env.DB.prepare(`
+      SELECT COUNT(*) AS total,
+        SUM(CASE WHEN status = 'active' THEN 1 ELSE 0 END) AS active,
+        SUM(CASE WHEN activated_gym_id IS NOT NULL THEN 1 ELSE 0 END) AS connected
+      FROM licenses
+    `).first();
+    const total = Number(counts?.total ?? 0);
+    if (!total) return json({ ok: true, deleted: 0 });
+    const detail = JSON.stringify({ total, active: Number(counts.active ?? 0), activated: Number(counts.connected ?? 0) });
+    await env.DB.batch([
+      env.DB.prepare('INSERT INTO control_audit (id, action, detail_json, created_at) VALUES (?, ?, ?, ?)')
+        .bind(crypto.randomUUID(), 'licenses_bulk_deleted', detail, new Date().toISOString()),
+      env.DB.prepare('DELETE FROM licenses'),
+    ]);
+    return json({ ok: true, deleted: total, warning: 'قد تستمر الأجهزة غير المتصلة حتى انتهاء الترخيص المحلي (72 ساعة).' });
+  }
+
+  const deleteMatch = url.pathname.match(/^\/api\/admin\/licenses\/([0-9a-f-]{36})$/iu);
+  if (request.method === 'DELETE' && deleteMatch) {
+    let input;
+    try { input = await readJson(request); } catch {
+      return fail('INVALID_DELETE_CONFIRMATION', 'تأكيد الحذف غير صالح.');
+    }
+    const id = deleteMatch[1];
+    const license = await env.DB.prepare('SELECT id, gym_name, status, activated_gym_id, first_activated_at FROM licenses WHERE id = ?').bind(id).first();
+    if (!license) return fail('LICENSE_NOT_FOUND', 'الترخيص غير موجود.', 404);
+    if (input.confirmation !== license.gym_name) return fail('DELETE_CONFIRMATION_REQUIRED', 'اكتب اسم الجيم كما يظهر للتأكيد. لم يتم حذف أي بيانات.');
+    const detail = JSON.stringify({ licenseId: id, status: license.status, activated: Boolean(license.activated_gym_id), everActivated: Boolean(license.first_activated_at) });
+    await env.DB.batch([
+      env.DB.prepare('INSERT INTO control_audit (id, action, detail_json, created_at) VALUES (?, ?, ?, ?)')
+        .bind(crypto.randomUUID(), 'license_deleted', detail, new Date().toISOString()),
+      env.DB.prepare('DELETE FROM licenses WHERE id = ?').bind(id),
+    ]);
+    return json({ ok: true, deleted: 1, warning: license.activated_gym_id ? 'قد يستمر الجهاز غير المتصل حتى انتهاء الترخيص المحلي (72 ساعة).' : null });
   }
 
   const actionMatch = url.pathname.match(/^\/api\/admin\/licenses\/([0-9a-f-]{36})\/actions$/iu);
@@ -244,9 +392,10 @@ async function handleClient(request, env, url) {
     const clientToken = randomToken(32);
     const now = new Date().toISOString();
     const activated = await env.DB.prepare(`
-      UPDATE licenses SET activation_code_hash = NULL, activated_gym_id = ?, client_token_hash = ?, last_seen_at = ?, updated_at = ?
+      UPDATE licenses SET activation_code_hash = NULL, activated_gym_id = ?, client_token_hash = ?, last_seen_at = ?, updated_at = ?,
+        first_activated_at = COALESCE(first_activated_at, ?)
       WHERE id = ? AND activation_code_hash = ? AND activated_gym_id IS NULL
-    `).bind(input.gymId, await sha256(clientToken), now, now, license.id, await sha256(input.activationCode)).run();
+    `).bind(input.gymId, await sha256(clientToken), now, now, now, license.id, await sha256(input.activationCode)).run();
     if (activated.meta?.changes !== 1) return fail('ACTIVATION_CODE_INVALID', 'Activation code is invalid or has already been used.', 403);
     const current = { ...license, activated_gym_id: input.gymId };
     const lease = await issueLease(env, current, input.gymId);

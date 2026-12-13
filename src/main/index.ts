@@ -46,7 +46,7 @@ function createWindow(): BrowserWindow {
     minHeight: 680,
     show: false,
     backgroundColor: getDefaultTheme('dark').colors.bg,
-    title: 'HERO GYM',
+    title: 'GYMORA | جيمورا',
     webPreferences: {
       preload: preloadPath,
       contextIsolation: true,

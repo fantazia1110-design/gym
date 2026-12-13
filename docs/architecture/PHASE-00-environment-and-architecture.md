@@ -2,7 +2,7 @@
 
 **التاريخ:** 2026-12-09 (UTC)
 **الفرع:** `arena/16c19949-gym` (Base: `a3f0b4731fe3c07a5ffbac50dee9680ab311ecbf`)
-**المشروع:** GYM MANAGEMENT SYSTEM — Windows 10/11 x64 · Offline First · Single Branch
+**المشروع:** GYMORA | جيمورا — Windows 10/11 x64 · Offline First · Single Branch
 
 ---
 
@@ -22,7 +22,7 @@
 
 ### قاعدة الصدق في التقارير
 - كل اختبار يُنفَّذ هنا يُسجَّل برقمه وزمنه ونتيجته الفعلية في `docs/reports/` و`docs/phases/`.
-- توليد `Gym-Management-Setup.exe` وتثبيته/تحديثه/إزالته على Windows 10/11 x64، وتشغيل النافذة الرسومية لـ Electron، والطباعة على طابعة حرارية/A4 فعلية: **لا تُوصَف بأنها Passed هنا**؛ بل تُسلَّم مع حزمة بناء NSIS كاملة وسكربت تحقق آلي على Windows (`scripts/windows/Verify-WindowsInstaller.ps1`) ومسار CI (`windows-latest`)، وتُصنَّف في جدول القبول بوضوح إلى أن تُنفَّذ على جهاز Windows.
+- توليد `GYMORA-Setup.exe` وتثبيته/تحديثه/إزالته على Windows 10/11 x64، وتشغيل النافذة الرسومية لـ Electron، والطباعة على طابعة حرارية/A4 فعلية: **لا تُوصَف بأنها Passed هنا**؛ بل تُسلَّم مع حزمة بناء NSIS كاملة وسكربت تحقق آلي على Windows (`scripts/windows/Verify-WindowsInstaller.ps1`) ومسار CI (`windows-latest`)، وتُصنَّف في جدول القبول بوضوح إلى أن تُنفَّذ على جهاز Windows.
 
 ---
 

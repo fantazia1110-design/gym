@@ -1,9 +1,9 @@
 {
-  "name": "gym-management-system",
-  "productName": "Gym Management System",
+  "name": "gymora-desktop",
+  "productName": "GYMORA",
   "version": "1.0.4",
-  "description": "Offline-first Windows desktop gym management system (Arabic RTL / English LTR)",
-  "author": "Gym Management Systems",
+  "description": "GYMORA offline-first Windows desktop gym management system (Arabic RTL / English LTR)",
+  "author": "GYMORA | جيمورا",
   "license": "UNLICENSED",
   "private": true,
   "type": "commonjs",
@@ -96,7 +96,7 @@
   },
   "build": {
     "appId": "com.fantazia1110.gym",
-    "productName": "Gym Management System",
+    "productName": "GYMORA",
     "directories": {
       "output": "release"
     },

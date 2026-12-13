@@ -1,4 +1,4 @@
-# نظام إدارة الجيم — Gym Management System
+# GYMORA | جيمورا — نظام إدارة النوادي الرياضية
 
 تطبيق سطح مكتب لإدارة النوادي الرياضية، بواجهة **عربية RTL / إنجليزية LTR** مبنية على Electron + React + TypeScript + Tailwind v4، وقاعدة بيانات **SQLite (`node:sqlite` + Drizzle ORM)** بجداول `STRICT` ومعاملات ذرّية وسجل تدقيق متسلسل الهاش ونسخ احتياطية موثّقة بـ SHA‑256.
 
