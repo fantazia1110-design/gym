@@ -1,7 +1,7 @@
 {
   "name": "gym-management-system",
   "productName": "Gym Management System",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "description": "Offline-first Windows desktop gym management system (Arabic RTL / English LTR)",
   "author": "Gym Management Systems",
   "license": "UNLICENSED",
