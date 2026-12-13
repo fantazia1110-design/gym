@@ -219,6 +219,7 @@ export const IPC_COMMANDS = {
     discountMinor: z.number().int().min(0).max(100_000_000).optional(), discountReason: z.string().trim().min(5).max(300).nullable().optional(),
     changeTiming: z.enum(['immediate', 'after_current']).optional(),
   }).strict(),
+  'memberships.cancel': z.object({ sessionToken: sessionTokenInput, membershipId: z.string().uuid(), reason: z.string().trim().min(3).max(300) }).strict(),
   'memberships.qr.reissue': z.object({ sessionToken: sessionTokenInput, membershipId: z.string().uuid() }).strict(),
   'memberships.barcode.reissue': z.object({ sessionToken: sessionTokenInput, membershipId: z.string().uuid() }).strict(),
   'memberships.barcode.cancel': z.object({ sessionToken: sessionTokenInput, barcodeId: z.string().uuid(), reason: z.string().trim().min(3).max(300) }).strict(),
@@ -653,6 +654,7 @@ export interface IpcCommandOutputs {
   'memberships.plans.create': MembershipPlanDto;
   'memberships.list': { rows: MembershipDto[]; total: number; limit: number; offset: number };
   'memberships.create': MembershipDto;
+  'memberships.cancel': { membershipId: string; membershipNo: string; status: 'cancelled' };
   'memberships.qr.reissue': { membershipId: string; membershipNo: string; qrPayload: string };
   'memberships.barcode.reissue': { membershipId: string; membershipNo: string; barcodeId: string; barcodeValue: string };
   'memberships.barcode.cancel': { barcodeId: string; status: 'cancelled' };

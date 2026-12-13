@@ -323,6 +323,9 @@ export function WorkspaceHome({
   const [membershipBarcodeHistory, setMembershipBarcodeHistory] = useState<{ membershipNo: string; rows: Awaited<ReturnType<typeof callIpc<'memberships.barcode.history'>>> } | null>(null);
   const [barcodeCancelTarget, setBarcodeCancelTarget] = useState<{ barcodeId: string; membershipNo: string } | null>(null);
   const [barcodeCancelReason, setBarcodeCancelReason] = useState('');
+  const [membershipCancelTarget, setMembershipCancelTarget] = useState<MembershipDto | null>(null);
+  const [membershipCancelReason, setMembershipCancelReason] = useState('');
+  const [membershipCancelling, setMembershipCancelling] = useState(false);
   const [planDialogOpen, setPlanDialogOpen] = useState(false);
   const [planSaving, setPlanSaving] = useState(false);
   const [attendanceRows, setAttendanceRows] = useState<AttendanceEntryDto[]>([]);
@@ -707,26 +710,23 @@ export function WorkspaceHome({
     if (activeSection === 'settings') void loadBackupPolicy();
   }, [activeSection, loadBackupPolicy]);
 
-  useEffect(() => {
-    let cancelled = false;
+  const refreshDashboardSummary = useCallback(async () => {
     setDashboardLoading(true);
-    void callIpc('dashboard.summary', {
-      sessionToken: auth.token,
-      fromDate: dashboardRange.fromDate,
-      toDate: dashboardRange.toDate,
-    }).then((summary) => {
-      if (!cancelled) setDashboardSummary(summary);
-    }).catch((err: unknown) => {
-      if (cancelled) return;
+    try {
+      setDashboardSummary(await callIpc('dashboard.summary', {
+        sessionToken: auth.token,
+        fromDate: dashboardRange.fromDate,
+        toDate: dashboardRange.toDate,
+      }));
+    } catch (err) {
       const payload = errorPayloadOf(err);
-      if (!handleAuthFailure(payload)) {
-        setNotice({ tone: 'danger', title: payload.code, body: describeError(payload, t) });
-      }
-    }).finally(() => {
-      if (!cancelled) setDashboardLoading(false);
-    });
-    return () => { cancelled = true; };
+      if (!handleAuthFailure(payload)) setNotice({ tone: 'danger', title: payload.code, body: describeError(payload, t) });
+    } finally {
+      setDashboardLoading(false);
+    }
   }, [auth.token, dashboardRange.fromDate, dashboardRange.toDate, handleAuthFailure, t]);
+
+  useEffect(() => { void refreshDashboardSummary(); }, [refreshDashboardSummary]);
 
   const loadMembers = useCallback(async () => {
     setMemberLoading(true);
@@ -1227,6 +1227,7 @@ export function WorkspaceHome({
       setMembershipDialogOpen(false);
       setMembershipSelectedMember(null);
       await loadMembershipWorkspace();
+      await refreshDashboardSummary();
     } catch (err) {
       const payload = errorPayloadOf(err);
       if (!handleAuthFailure(payload)) setNotice({ tone: 'danger', title: payload.code, body: describeError(payload, t) });
@@ -1279,6 +1280,25 @@ export function WorkspaceHome({
     } catch (err) { const payload = errorPayloadOf(err); if (!handleAuthFailure(payload)) setNotice({ tone: 'danger', title: payload.code, body: describeError(payload, t) }); }
   };
 
+  const submitMembershipCancellation = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!membershipCancelTarget || membershipCancelling) return;
+    setMembershipCancelling(true);
+    try {
+      await callIpc('memberships.cancel', { sessionToken: auth.token, membershipId: membershipCancelTarget.id, reason: membershipCancelReason });
+      setNotice({ tone: 'success', title: locale === 'ar' ? 'تم إلغاء الاشتراك' : 'Membership cancelled', body: `${membershipCancelTarget.membershipNo} · ${locale === 'ar' ? 'لم يتم رد أو إلغاء الفاتورة تلقائيًا.' : 'The invoice was not refunded or voided automatically.'}` });
+      setMembershipCancelTarget(null);
+      setMembershipCancelReason('');
+      await loadMembershipWorkspace();
+      await refreshDashboardSummary();
+    } catch (err) {
+      const payload = errorPayloadOf(err);
+      if (!handleAuthFailure(payload)) setNotice({ tone: 'danger', title: payload.code, body: describeError(payload, t) });
+    } finally {
+      setMembershipCancelling(false);
+    }
+  };
+
   const printMembershipBarcodeCard = async () => {
     if (!membershipBarcodeCard) return;
     try {
@@ -1299,6 +1319,7 @@ export function WorkspaceHome({
       setNotice({ tone: 'success', title: t('memberships.planCreated'), body: `${plan.code} · ${plan.name}` });
       setPlanDialogOpen(false);
       await loadMembershipWorkspace();
+      await refreshDashboardSummary();
     } catch (err) {
       const payload = errorPayloadOf(err);
       if (!handleAuthFailure(payload)) setNotice({ tone: 'danger', title: payload.code, body: describeError(payload, t) });
@@ -1363,6 +1384,8 @@ export function WorkspaceHome({
       if (!editingMember) setMemberQrCard({ memberId: saved.id, memberName: saved.fullName, memberNo: saved.memberNo, codeMode: memberCodeMode });
       await loadMembers();
       await loadMemberSubscriptionOptions();
+      await loadMembershipWorkspace();
+      await refreshDashboardSummary();
     } catch (err) {
       const payload = errorPayloadOf(err);
       if (!handleAuthFailure(payload)) setNotice(subscriptionCreationFailed
@@ -1956,7 +1979,10 @@ export function WorkspaceHome({
                   {membershipPlans.length === 0 ? <Alert tone="warning" title={t('memberships.noPlans')}>{t('memberships.noPlansHint')}</Alert> : null}
                   {membershipLoading && membershipRows.length === 0 ? <div aria-label={t('common.loading')} className="space-y-3"><div className="skeleton-line w-2/3" /><div className="skeleton-line w-5/6" /></div> : membershipRows.length === 0 ? <div className="border-t border-[var(--gym-border)] py-8 text-center text-sm text-[var(--gym-text-muted)]">{t('memberships.empty')}</div> : (
                     <div className="overflow-x-auto border-t border-[var(--gym-border)]"><table className="membership-table w-full min-w-[78rem] text-start text-sm text-[var(--gym-text)]"><thead className="text-[var(--gym-text-muted)]"><tr className="border-b border-[var(--gym-border)]"><th className="px-4 py-3 text-center"><TableSelectionCheckbox label={locale === 'ar' ? 'تحديد كل الاشتراكات المعروضة' : 'Select all visible memberships'} checked={tableSelectAllChecked('memberships', membershipRows.map((row) => row.id))} indeterminate={tableSelectAllMixed('memberships', membershipRows.map((row) => row.id))} onChange={(checked) => toggleAllTableRows('memberships', membershipRows.map((row) => row.id), checked)} /></th><th className="px-4 py-3 font-bold">{t('memberships.number')}</th><th className="px-4 py-3 font-bold">{t('memberships.member')}</th><th className="px-4 py-3 font-bold">{t('memberships.plan')}</th><th className="px-4 py-3 font-bold">{t('memberships.period')}</th><th className="px-4 py-3 font-bold">{t('memberships.status')}</th><th className="px-4 py-3 font-bold">{t('memberships.amount')}</th><th className="px-4 py-3 font-bold">{locale === 'ar' ? 'البطاقة' : 'Card'}</th></tr></thead><tbody className="divide-y divide-[var(--gym-border)]">{membershipRows.map((row) => <tr key={row.id}><td className="px-4 py-3 text-center"><TableSelectionCheckbox label={`${locale === 'ar' ? 'تحديد الاشتراك' : 'Select membership'} ${row.membershipNo}`} checked={isTableRowSelected('memberships', row.id)} onChange={(checked) => toggleTableRow('memberships', row.id, checked)} /></td><td dir="ltr" className="px-4 py-3 text-start font-mono">{row.membershipNo}</td><td className="px-4 py-3 font-bold">{row.memberName}</td><td className="px-4 py-3">{row.planName}</td><td dir="ltr" className="px-4 py-3 text-start font-mono">{formatDigits(row.startDate, digitStyle)} – {formatDigits(row.endDate, digitStyle)}</td><td className="px-4 py-3"><Badge dot className="px-2.5 py-1 text-xs leading-5" tone={row.status === 'active' ? 'success' : row.status === 'expired' || row.status === 'cancelled' ? 'neutral' : 'warning'}>{t(`memberships.status.${row.status}` as MessageKey)}</Badge></td><td dir="ltr" className="px-4 py-3 text-start font-mono">{new Intl.NumberFormat(numberLocale, { style: 'currency', currency: 'EGP' }).format(row.totalAmountMinor / 100)}</td><td className="px-4 py-3"><div className="min-w-[10rem]">
-                      <Button type="button" variant="primary" size="sm" className="w-full min-w-0 whitespace-normal px-2 text-[0.8125rem] leading-tight" onClick={() => setMembershipCodesTarget(row)}>{locale === 'ar' ? 'إدارة البطاقة' : 'Manage card'}</Button>
+                      <div className="flex min-w-[10rem] flex-col gap-1.5">
+                        <Button type="button" variant="primary" size="sm" className="w-full min-w-0 whitespace-normal px-2 text-[0.8125rem] leading-tight" onClick={() => setMembershipCodesTarget(row)}>{locale === 'ar' ? 'إدارة البطاقة' : 'Manage card'}</Button>
+                        {row.lifecycle === 'active' || row.lifecycle === 'suspended' ? <Button type="button" variant="danger" size="sm" className="w-full min-w-0 whitespace-normal px-2 text-[0.8125rem] leading-tight" onClick={() => { setMembershipCancelTarget(row); setMembershipCancelReason(''); }}>{locale === 'ar' ? 'إلغاء الاشتراك' : 'Cancel membership'}</Button> : null}
+                      </div>
                     </div></td></tr>)}</tbody></table></div>
                   )}
                 </Card>
@@ -2060,6 +2086,7 @@ export function WorkspaceHome({
                   </Card>
                 </div> : null}
                 {membershipBarcodeHistory ? <div className="fixed inset-0 z-[1000] flex items-center justify-center bg-black/55 p-3 backdrop-blur-sm"><Card role="dialog" aria-modal="true" aria-labelledby="barcode-history-title" className="max-h-[85vh] w-full max-w-2xl space-y-4 overflow-auto p-5"><div className="flex items-center justify-between"><h3 id="barcode-history-title" className="font-bold">{locale === 'ar' ? 'سجل الباركود' : 'Barcode history'} · {membershipBarcodeHistory.membershipNo}</h3><Button type="button" variant="outline" onClick={() => setMembershipBarcodeHistory(null)}>{t('common.cancel')}</Button></div>{membershipBarcodeHistory.rows.length === 0 ? <p className="text-sm text-[var(--gym-text-muted)]">{locale === 'ar' ? 'لا توجد سجلات باركود.' : 'No barcode records.'}</p> : membershipBarcodeHistory.rows.map((barcode) => <div key={barcode.id} className="history-record space-y-2 rounded-lg border border-[var(--gym-border)] p-3"><div className="history-record-heading flex flex-wrap items-center justify-between gap-2"><bdi dir="ltr" className="font-mono tabular-nums text-xs">{barcode.barcodeValue}</bdi><Badge tone={barcode.status === 'active' ? 'success' : 'neutral'}>{barcode.status}</Badge></div><div className="history-record-date text-xs text-[var(--gym-text-muted)]">{formatDigits(barcode.issuedAt, digitStyle)}{barcode.cancelledAt ? ` · ${formatDigits(barcode.cancelledAt, digitStyle)}` : ''}{barcode.cancellationReason ? ` · ${barcode.cancellationReason}` : ''}</div>{barcode.events.map((event, index) => <div key={`${barcode.id}-${index}`} className="history-timeline-item border-s-2 border-[var(--gym-border)] ps-2 text-xs">{event.eventType} · {formatDigits(event.createdAt, digitStyle)}{event.detail ? ` · ${event.detail}` : ''}</div>)}</div>)}</Card></div> : null}
+                {membershipCancelTarget ? <div className="fixed inset-0 z-[1050] flex items-center justify-center overflow-y-auto bg-black/60 p-3 backdrop-blur-sm"><Card role="dialog" aria-modal="true" aria-labelledby="membership-cancel-title" dir={locale === 'ar' ? 'rtl' : 'ltr'} className="w-full max-w-lg p-5"><form onSubmit={(event) => void submitMembershipCancellation(event)} className="space-y-4"><h3 id="membership-cancel-title" className="font-bold">{locale === 'ar' ? 'تأكيد إلغاء الاشتراك' : 'Confirm membership cancellation'}</h3><p className="text-sm leading-6">{membershipCancelTarget.membershipNo} · {locale === 'ar' ? 'سيُمنع استخدام الاشتراك. لا يؤدي هذا الإجراء تلقائيًا إلى رد المبلغ أو إلغاء الفاتورة؛ سجّل أي رد مالي منفصلًا.' : 'Access will be disabled. This does not automatically refund or void the invoice; record any refund separately.'}</p><Field label={locale === 'ar' ? 'سبب الإلغاء' : 'Cancellation reason'} htmlFor="membership-cancel-reason" required><TextareaInput id="membership-cancel-reason" rows={3} minLength={3} maxLength={300} required value={membershipCancelReason} onChange={(event) => setMembershipCancelReason(event.currentTarget.value)} /></Field><div className="flex justify-end gap-2"><Button type="button" variant="outline" disabled={membershipCancelling} onClick={() => setMembershipCancelTarget(null)}>{t('common.cancel')}</Button><Button type="submit" variant="danger" loading={membershipCancelling}>{locale === 'ar' ? 'تأكيد إلغاء الاشتراك' : 'Confirm cancellation'}</Button></div></form></Card></div> : null}
                 {barcodeCancelTarget ? <div className="fixed inset-0 z-[1000] flex items-center justify-center bg-black/55 p-3 backdrop-blur-sm"><Card role="dialog" aria-modal="true" aria-labelledby="barcode-cancel-title" className="w-full max-w-lg p-5"><form onSubmit={(event) => void submitBarcodeCancellation(event)} className="space-y-4"><h3 id="barcode-cancel-title" className="font-bold">{locale === 'ar' ? 'إلغاء الباركود الحالي' : 'Cancel current barcode'}</h3><p className="text-sm">{barcodeCancelTarget.membershipNo} · {locale === 'ar' ? 'سيُرفض هذا الرمز فورًا وسيبقى محفوظًا في السجل.' : 'This code will be rejected immediately and retained in history.'}</p><Field label={locale === 'ar' ? 'سبب الإلغاء' : 'Cancellation reason'} htmlFor="barcode-cancel-reason" required><TextInput id="barcode-cancel-reason" minLength={3} maxLength={300} required value={barcodeCancelReason} onChange={(event) => setBarcodeCancelReason(event.currentTarget.value)} /></Field><div className="flex justify-end gap-2"><Button type="button" variant="outline" onClick={() => setBarcodeCancelTarget(null)}>{t('common.cancel')}</Button><Button type="submit">{locale === 'ar' ? 'تأكيد الإلغاء' : 'Confirm cancel'}</Button></div></form></Card></div> : null}
                 {planDialogOpen ? <div className="fixed inset-0 z-[1000] flex items-center justify-center bg-black/55 p-3 backdrop-blur-sm"><Card role="dialog" aria-modal="true" aria-labelledby="plan-dialog-title" className="w-full max-w-xl p-5"><form onSubmit={(event) => void createPlan(event)} className="space-y-4"><h3 id="plan-dialog-title" className="text-lg font-bold">{t('memberships.addPlan')}</h3><Field label={t('memberships.planCode')} htmlFor="plan-code" required><TextInput id="plan-code" required value={planCode} onChange={(event) => setPlanCode(event.currentTarget.value.toUpperCase())} /></Field><Field label={t('memberships.planName')} htmlFor="plan-name" required><TextInput id="plan-name" required value={planName} onChange={(event) => setPlanName(event.currentTarget.value)} /></Field><Field label={t('memberships.monthlyPrice')} htmlFor="plan-price" required><TextInput id="plan-price" type="number" min="0" step="0.01" required value={planPrice} onChange={(event) => setPlanPrice(event.currentTarget.value)} /></Field><p className="text-xs text-[var(--gym-text-muted)]">{t('memberships.planDefaultDetails')}</p><div className="flex justify-end gap-2 border-t border-[var(--gym-border)] pt-4"><Button type="button" variant="outline" disabled={planSaving} onClick={() => setPlanDialogOpen(false)}>{t('common.cancel')}</Button><Button type="submit" loading={planSaving}>{t('common.save')}</Button></div></form></Card></div> : null}
               </section>

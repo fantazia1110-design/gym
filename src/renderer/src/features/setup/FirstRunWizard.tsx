@@ -75,6 +75,9 @@ export function FirstRunWizard({ info, onCompleted }: Props) {
   const [completed, setCompleted] = useState<FirstRunResultDto | null>(null);
 
   const resuming = info.setup.pendingFirstBackup;
+  // Bootstrap can update while this wizard stays mounted (for example after setup was committed
+  // but its first backup failed). Resume mode must show step 4 even if local step state is stale.
+  const visibleStep: WizardStepNumber = resuming ? 4 : step;
   const patch = (p: Partial<WizardFormState>) => setForm((prev) => ({ ...prev, ...p }));
   const patchResumePassword = (password: string) => {
     setResumePassword(password);
@@ -88,7 +91,7 @@ export function FirstRunWizard({ info, onCompleted }: Props) {
     }
   };
   const appearance = useMemo(() => ({ themeKey, locale, density }), [themeKey, locale, density]);
-  const progressPct = Math.round((step / WIZARD_STEPS.length) * 100);
+  const progressPct = Math.round((visibleStep / WIZARD_STEPS.length) * 100);
 
   const friendlyFieldError = (field: string, message: string): string => {
     if (message === 'PASSWORD_MISMATCH') return t('setup.passwordMismatch');
@@ -171,9 +174,9 @@ export function FirstRunWizard({ info, onCompleted }: Props) {
   };
 
   useEffect(() => {
-    if (step === 4 && !preflight && !preflightBusy) void runPreflight();
+    if (visibleStep === 4 && !preflight && !preflightBusy) void runPreflight();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [step]);
+  }, [visibleStep]);
 
   if (completed) return <SetupComplete result={completed} onContinue={() => onCompleted(completed)} />;
 
@@ -345,20 +348,20 @@ export function FirstRunWizard({ info, onCompleted }: Props) {
         {/* Single horizontal stepper (one accessible list across mobile & desktop). */}
         <div className="surface-card px-3 py-3 sm:px-4">
           <div className="flex items-center justify-between gap-2 text-[0.8125rem] font-semibold text-[var(--gym-text-muted)]">
-            <span className="tabular-nums">{t('common.stepOf', { current: step, total: WIZARD_STEPS.length })}</span>
+            <span className="tabular-nums">{t('common.stepOf', { current: visibleStep, total: WIZARD_STEPS.length })}</span>
             <span dir="ltr" className="font-mono tabular-nums">{progressPct}%</span>
           </div>
           <ol aria-label={t('setup.title')} className="mt-2.5 grid grid-cols-5 gap-1 sm:gap-1.5">
             {WIZARD_STEPS.map((s) => {
-              const active = s.step === step;
-              const done = s.step < step;
+              const active = s.step === visibleStep;
+              const done = s.step < visibleStep;
               return (
                 <li key={s.key} className="min-w-0">
                   <button
                     type="button"
-                    disabled={resuming || s.step > step || busy}
+                    disabled={resuming || s.step > visibleStep || busy}
                     onClick={() => {
-                      if (!resuming && s.step <= step) goToStep(s.step);
+                      if (!resuming && s.step <= visibleStep) goToStep(s.step);
                     }}
                     aria-current={active ? 'step' : undefined}
                     aria-label={t(STEP_TITLE_KEYS[s.step])}
@@ -405,7 +408,7 @@ export function FirstRunWizard({ info, onCompleted }: Props) {
         </div>
 
         <main className="flex min-w-0 flex-col gap-3">
-          {resuming && step !== 2 ? <Alert tone="warning" title={t('setup.resumeNotice')} /> : null}
+          {resuming ? <Alert tone="warning" title={t('setup.resumeNotice')} /> : null}
           {globalError ? (
             <Alert tone="danger" title={globalError.code === 'VALIDATION_ERROR' ? t('setup.validationTitle') : globalError.code}>
               <div>{globalError.code === 'VALIDATION_ERROR' ? t('setup.validationFailed') : globalError.message}</div>
@@ -414,16 +417,16 @@ export function FirstRunWizard({ info, onCompleted }: Props) {
 
           <div className="surface-card overflow-hidden">
             <div className="border-b border-[var(--gym-border)] px-4 py-3.5 sm:px-6">
-              <h2 className="text-lg font-bold">{t(STEP_TITLE_KEYS[step])}</h2>
-              <p className="mt-1 text-[0.82rem] leading-relaxed text-[var(--gym-text-muted)]">{t(STEP_DESC_KEYS[step])}</p>
+              <h2 className="text-lg font-bold">{t(STEP_TITLE_KEYS[visibleStep])}</h2>
+              <p className="mt-1 text-[0.82rem] leading-relaxed text-[var(--gym-text-muted)]">{t(STEP_DESC_KEYS[visibleStep])}</p>
             </div>
 
             <div className="density-pad">
-              <div key={step} data-wizard-step={step}>
-                {step === 1 ? <StepProfile form={form} patch={patch} errors={errors} info={info} /> : null}
-                {step === 2 ? <StepOwner form={form} patch={patch} errors={errors} resuming={resuming} /> : null}
-                {step === 3 ? <StepFinance form={form} patch={patch} errors={errors} info={info} /> : null}
-                {step === 4 ? (
+              <div key={visibleStep} data-wizard-step={visibleStep}>
+                {visibleStep === 1 ? <StepProfile form={form} patch={patch} errors={errors} info={info} /> : null}
+                {visibleStep === 2 ? <StepOwner form={form} patch={patch} errors={errors} resuming={resuming} /> : null}
+                {visibleStep === 3 ? <StepFinance form={form} patch={patch} errors={errors} info={info} /> : null}
+                {visibleStep === 4 ? (
                   <StepDatabase
                     form={form}
                     resuming={resuming}
@@ -439,7 +442,7 @@ export function FirstRunWizard({ info, onCompleted }: Props) {
                     onRunPreflight={() => void runPreflight()}
                   />
                 ) : null}
-                {step === 5 ? <StepAppearance themes={info.catalogs.themes} /> : null}
+                {visibleStep === 5 ? <StepAppearance themes={info.catalogs.themes} /> : null}
               </div>
             </div>
           </div>
@@ -450,9 +453,9 @@ export function FirstRunWizard({ info, onCompleted }: Props) {
               type="button"
               variant="ghost"
               size="sm"
-              disabled={resuming || step === 1 || busy}
+              disabled={resuming || visibleStep === 1 || busy}
               onClick={() => {
-                if (step > 1) goToStep((step - 1) as WizardStepNumber);
+                if (visibleStep > 1) goToStep((visibleStep - 1) as WizardStepNumber);
               }}
             >
               <BackArrow className="size-4" />
@@ -462,10 +465,10 @@ export function FirstRunWizard({ info, onCompleted }: Props) {
             <div className="flex items-center gap-3">
               {busy || preflightBusy ? (
                 <span className="text-xs font-medium text-[var(--gym-text-muted)]">
-                  {step === 5 && busy ? t('common.saving') : t('common.loading')}
+                  {visibleStep === 5 && busy ? t('common.saving') : t('common.loading')}
                 </span>
               ) : null}
-              {step < 5 && !resuming ? (
+              {visibleStep < 5 && !resuming ? (
                 <Button type="button" loading={busy || preflightBusy} onClick={() => void handleNext()}>
                   <span>{t('common.next')}</span>
                   <NextArrow className="size-4" />

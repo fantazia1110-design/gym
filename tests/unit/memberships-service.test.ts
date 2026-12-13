@@ -131,6 +131,37 @@ describe('MembershipsService', () => {
     expect(handle.db.raw.prepare('SELECT count(*) AS n FROM membership_events WHERE membership_id = ? AND event_type = ?').get(queued.id, 'cancelled')).toMatchObject({ n: 1 });
   });
 
+  it('cancels an active membership immediately, records the reason and audit event, and preserves the invoice', () => {
+    handle = createTestDatabase();
+    const runtime = new ServiceRuntime(handle.db, { now: () => new Date('2026-12-10T12:00:00.000Z') });
+    const membersService = new MembersService(runtime);
+    const service = new MembershipsService(runtime);
+    const member = membersService.create(SYSTEM_ACTOR, {
+      fullName: 'اختبار إلغاء', fullNameEn: null, phone: '01009998877', phoneAlt: null, email: null,
+      birthDate: null, gender: null, address: null, joinDate: '2026-12-10', status: 'active',
+      emergencyContactName: null, emergencyContactPhone: null, emergencyContactRelation: null, notes: null,
+    });
+    const plan = service.createPlan(SYSTEM_ACTOR, {
+      code: 'CANCEL-TEST', name: 'باقة الإلغاء', nameEn: null, kind: 'monthly', durationDays: null, durationMonths: 1,
+      visitCount: null, priceMinor: 25000, taxRateBps: 0, maxFreezeDays: 0, maxFreezesPerTerm: 0, minFreezeDays: 1,
+    });
+    const membership = service.create(SYSTEM_ACTOR, { memberId: member.id, planId: plan.id });
+    const invoiceBefore = handle.db.raw.prepare('SELECT status,total_minor,paid_minor FROM invoices WHERE id = ?').get(membership.invoiceId);
+
+    expect(service.cancel(SYSTEM_ACTOR, membership.id, 'طلب إلغاء العضو')).toEqual({
+      membershipId: membership.id, membershipNo: membership.membershipNo, status: 'cancelled',
+    });
+    expect(service.list(SYSTEM_ACTOR, { status: 'cancelled' }).rows).toMatchObject([{ id: membership.id, lifecycle: 'cancelled', status: 'cancelled' }]);
+    expect(handle.db.raw.prepare('SELECT lifecycle,cancellation_reason,cancelled_by FROM memberships WHERE id = ?').get(membership.id)).toMatchObject({
+      lifecycle: 'cancelled', cancellation_reason: 'طلب إلغاء العضو', cancelled_by: SYSTEM_ACTOR.userId,
+    });
+    expect(handle.db.raw.prepare('SELECT status,total_minor,paid_minor FROM invoices WHERE id = ?').get(membership.invoiceId)).toEqual(invoiceBefore);
+    expect(handle.db.raw.prepare("SELECT event_type,reason FROM membership_events WHERE membership_id = ? AND event_type = 'cancelled'").get(membership.id)).toMatchObject({ event_type: 'cancelled', reason: 'طلب إلغاء العضو' });
+    expect(() => service.cancel(SYSTEM_ACTOR, membership.id, 'إلغاء مرة أخرى')).toThrowError(expect.objectContaining({ code: 'STATE_CONFLICT' }));
+    const audit = handle.db.orm.select().from(auditLogs).orderBy(asc(auditLogs.seq)).all();
+    expect(verifyAuditChain(audit).valid).toBe(true);
+  });
+
   it('applies the main member-code setting uniformly across members and new memberships', () => {
     handle = createTestDatabase();
     const runtime = new ServiceRuntime(handle.db, { now: () => new Date('2026-12-10T12:00:00.000Z') });

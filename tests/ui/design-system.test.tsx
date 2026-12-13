@@ -361,6 +361,11 @@ describe('Modern design system primitives & shell integrity', () => {
           plans.push(plan);
           return ok(plan);
         }
+        if (cmd === 'memberships.cancel') {
+          const subscription = subscriptions.find((row) => row.id === payload?.['membershipId']);
+          if (subscription) { subscription.lifecycle = 'cancelled'; subscription.status = 'cancelled'; }
+          return ok({ membershipId: String(payload?.['membershipId']), membershipNo: subscription?.membershipNo ?? 'SUB-000001', status: 'cancelled' });
+        }
         if (cmd === 'memberships.create') {
           const member = memberRecords.find((row) => row.id === payload?.['memberId']) ?? memberRecords[0]!;
           const plan = plans.find((row) => row.id === payload?.['planId']) ?? plans[0]!;
@@ -547,7 +552,8 @@ describe('Modern design system primitives & shell integrity', () => {
     const membershipRow = screen.getByText('SUB-000001', { selector: 'td' }).closest('tr') as HTMLElement;
     expect(within(membershipRow).getByText('نشط').closest('span')).toHaveAttribute('data-tone', 'success');
     expect(within(membershipRow).getByRole('button', { name: 'إدارة البطاقة' })).toHaveAttribute('data-variant', 'primary');
-    expect(within(membershipRow).getAllByRole('button')).toHaveLength(1);
+    expect(within(membershipRow).getAllByRole('button')).toHaveLength(2);
+    expect(within(membershipRow).getByRole('button', { name: 'إلغاء الاشتراك' })).toHaveAttribute('data-variant', 'danger');
     const initialBarcodeCard = screen.getByRole('dialog', { name: 'معاينة بطاقة العضوية' });
     expect(await within(initialBarcodeCard).findByRole('img', { name: /باركود الاشتراك SUB-000002/ })).toBeInTheDocument();
     const printMock = vi.spyOn(window, 'print').mockImplementation(() => undefined);
@@ -570,6 +576,15 @@ describe('Modern design system primitives & shell integrity', () => {
     await user.click(within(renewBarcodeDialog).getByRole('button', { name: 'استبدال' }));
     expect(invokeMock).toHaveBeenCalledWith('memberships.barcode.reissue', expect.objectContaining({ membershipId: 'membership-ui-1' }));
     await user.click(within(screen.getByRole('dialog', { name: 'معاينة بطاقة العضوية' })).getByRole('button', { name: 'إلغاء' }));
+
+    const refreshedMembershipRow = screen.getByText('SUB-000001', { selector: 'td' }).closest('tr') as HTMLElement;
+    await user.click(within(refreshedMembershipRow).getByRole('button', { name: 'إلغاء الاشتراك' }));
+    const membershipCancelDialog = screen.getByRole('dialog', { name: 'تأكيد إلغاء الاشتراك' });
+    expect(within(membershipCancelDialog).getByText(/لا يؤدي هذا الإجراء تلقائيًا إلى رد المبلغ/)).toBeInTheDocument();
+    await user.type(within(membershipCancelDialog).getByLabelText('سبب الإلغاء'), 'طلب العضو');
+    await user.click(within(membershipCancelDialog).getByRole('button', { name: 'تأكيد إلغاء الاشتراك' }));
+    expect(invokeMock).toHaveBeenCalledWith('memberships.cancel', expect.objectContaining({ membershipId: 'membership-ui-1', reason: 'طلب العضو' }));
+    expect(await screen.findByText('تم إلغاء الاشتراك')).toBeInTheDocument();
 
     await user.click(within(nav).getByRole('button', { name: 'الحضور والانصراف' }));
     expect(await screen.findByRole('heading', { name: 'الحضور والانصراف' })).toBeInTheDocument();

@@ -250,6 +250,30 @@ describe('FirstRunWizard UI', () => {
     expect(screen.getByLabelText('كلمة مرور المالك')).toHaveAttribute('id', 'resume-owner-password');
   });
 
+  it('switches an already-mounted wizard to step 4 as soon as bootstrap reports a pending first backup', () => {
+    installBridge();
+    const onCompleted = vi.fn();
+    const { rerender } = render(
+      <I18nProvider initialLocale="ar">
+        <ThemeProvider initialThemeKey="dark-professional">
+          <FirstRunWizard info={makeInfo()} onCompleted={onCompleted} />
+        </ThemeProvider>
+      </I18nProvider>,
+    );
+    expect(screen.getByRole('heading', { name: 'بيانات الجيم والمواعيد', level: 2 })).toBeInTheDocument();
+
+    rerender(
+      <I18nProvider initialLocale="ar">
+        <ThemeProvider initialThemeKey="dark-professional">
+          <FirstRunWizard info={makeInfo({ hasOwner: true, pendingFirstBackup: true, nextStep: 4 })} onCompleted={onCompleted} />
+        </ThemeProvider>
+      </I18nProvider>,
+    );
+    expect(screen.getByRole('heading', { name: 'حماية البيانات والنسخة الأولى', level: 2 })).toBeInTheDocument();
+    expect(screen.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '80');
+    expect(screen.getByLabelText('كلمة مرور المالك')).toHaveAttribute('id', 'resume-owner-password');
+  });
+
   it('validates the saved Owner password and resumes only the pending backup', async () => {
     const user = userEvent.setup();
     const onComplete = vi.fn();

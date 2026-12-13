@@ -242,6 +242,31 @@ export class MembershipsService {
     return { ...result, status: deriveMembershipStatus({ lifecycle: result.lifecycle, startDate: result.startDate, endDate: result.endDate, totalVisits: result.totalVisits, usedVisits: result.usedVisits }, { todayYmd: result.today, expiringSoonDays: 7 }) };
   }
 
+  cancel(actor: Actor, id: string, reason: string): { membershipId: string; membershipNo: string; status: 'cancelled' } {
+    requirePermission(actor, 'memberships:update');
+    this.runtime.assertModuleEnabled('memberships');
+    const why = reason.trim();
+    if (why.length < 3 || why.length > 300) throw new AppError('VALIDATION_ERROR', 'Provide a cancellation reason between 3 and 300 characters.');
+    return this.runtime.db.tx((tx) => {
+      const row = tx.select().from(memberships).where(eq(memberships.id, id)).get();
+      if (!row) throw new AppError('NOT_FOUND', 'Membership was not found.');
+      if (row.lifecycle !== 'active' && row.lifecycle !== 'suspended') {
+        throw new AppError('STATE_CONFLICT', 'Only an active or suspended membership can be cancelled.');
+      }
+      const now = this.runtime.nowIso();
+      tx.update(memberships).set({ lifecycle: 'cancelled', cancelledAt: now, cancelledBy: actor.userId,
+        cancellationReason: why, updatedBy: actor.userId, updatedAt: now }).where(eq(memberships.id, id)).run();
+      tx.insert(membershipEvents).values({ id: newId(), membershipId: id, memberId: row.memberId, eventType: 'cancelled',
+        beforeJson: JSON.stringify({ lifecycle: row.lifecycle, endDate: row.endDate }),
+        afterJson: JSON.stringify({ lifecycle: 'cancelled', endDate: row.endDate }),
+        reason: why, actorUserId: actor.userId, createdAt: now }).run();
+      this.runtime.audit(tx, actor, { action: 'membership.cancelled', entityType: 'membership', entityId: id,
+        before: { lifecycle: row.lifecycle, membershipNo: row.membershipNo },
+        after: { lifecycle: 'cancelled', membershipNo: row.membershipNo }, reason: why });
+      return { membershipId: id, membershipNo: row.membershipNo, status: 'cancelled' as const };
+    });
+  }
+
   reissueQr(actor: Actor, id: string): { membershipId: string; membershipNo: string; qrPayload: string } {
     requirePermission(actor, 'memberships:update'); this.runtime.assertModuleEnabled('memberships');
     return this.runtime.db.tx((tx) => {
