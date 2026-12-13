@@ -91,12 +91,10 @@
       <form id="login-form" class="login-form">
         <div class="field"><label for="admin-token">رمز الإدارة</label><input class="input" id="admin-token" type="password" autocomplete="current-password" required minlength="32" placeholder="أدخل رمز الإدارة"></div>
         <label class="checkbox" for="remember"><input id="remember" type="checkbox"><span>تذكّرني على هذا الجهاز</span></label>
-        <div class="account-hint">يُنشأ تذكّر آمن عبر جلسة مشفّرة في ملف تعريف ارتباط محمي، ولا يُخزّن رمز الإدارة في مساحة المتصفح. اختره فقط على جهاز تثق به.</div>
+        <div class="account-hint">تُحفظ جلسة آمنة ومحدودة الصلاحية لتسهيل الدخول لاحقًا، ولا يُحفظ رمز الإدارة نفسه في المتصفح. فعّلها فقط على جهاز تثق به.</div>
         <button class="btn primary" type="submit">دخول آمن <span aria-hidden="true">←</span></button>
       </form>
     </section>
-
-    <div id="toast-host" class="toast-host" aria-live="polite" aria-atomic="true"></div>
 
     <div id="app" class="hidden">
       <section class="card hero" aria-labelledby="dashboard-heading">
@@ -137,6 +135,8 @@
     </div>
   </main>
 
+  <div id="toast-host" class="toast-host" aria-live="polite" aria-atomic="true"></div>
+
   <div id="key-modal" class="modal-backdrop hidden" role="presentation">
     <section class="modal" role="dialog" aria-modal="true" aria-labelledby="key-title" aria-describedby="key-help">
       <div class="row"><div><span class="eyebrow">تم إصدار الترخيص</span><h2 id="key-title" style="margin-top:5px">مفتاح تفعيل لمرة واحدة</h2></div><button id="key-close-x" class="btn small" type="button" aria-label="إخفاء المفتاح">×</button></div>
@@ -163,6 +163,13 @@
     let activationCodeInMemory = '';
     let deleteTarget = null;
     let adminTokenInMemory = '';
+    const PREVIEW_SESSION_STORAGE_KEY = 'gymora.preview.admin-session.v1';
+    const IS_ARENA_PREVIEW = window.location.hostname.toLowerCase().endsWith('.e2b.app');
+    let previewSessionInMemory = '';
+    if (IS_ARENA_PREVIEW) {
+      try { previewSessionInMemory = localStorage.getItem(PREVIEW_SESSION_STORAGE_KEY) || sessionStorage.getItem(PREVIEW_SESSION_STORAGE_KEY) || ''; }
+      catch { /* Preview storage can be disabled; the secure HttpOnly cookie remains the primary path. */ }
+    }
     let expiryMonth = new Date(new Date().getFullYear(), new Date().getMonth(), 1);
     let expirySelectedDate = '';
     let expiryHour = 23;
@@ -304,12 +311,33 @@
       window.addEventListener('blur', clearPointer);
     }
 
+    function clearPreviewSession() {
+      previewSessionInMemory = '';
+      if (!IS_ARENA_PREVIEW) return;
+      try { localStorage.removeItem(PREVIEW_SESSION_STORAGE_KEY); sessionStorage.removeItem(PREVIEW_SESSION_STORAGE_KEY); } catch { /* Ignore blocked preview storage. */ }
+    }
+
+    function persistPreviewSession(token, remember) {
+      if (!IS_ARENA_PREVIEW || !token) return false;
+      previewSessionInMemory = token;
+      try {
+        localStorage.removeItem(PREVIEW_SESSION_STORAGE_KEY);
+        sessionStorage.removeItem(PREVIEW_SESSION_STORAGE_KEY);
+        (remember ? localStorage : sessionStorage).setItem(PREVIEW_SESSION_STORAGE_KEY, token);
+        return true;
+      } catch { return false; }
+    }
+
     async function api(path, options = {}) {
       const headers = { 'content-type': 'application/json', ...options.headers };
-      // Keep the submitted token in memory as a same-session fallback for preview proxies that strip cookies.
+      // The admin master token stays in memory. The preview may persist only the signed, expiring session credential.
       if (adminTokenInMemory) {
         headers.authorization = `Bearer ${adminTokenInMemory}`;
         headers['x-hg-admin-token'] = adminTokenInMemory;
+      } else if (previewSessionInMemory) {
+        headers['x-hg-admin-session'] = previewSessionInMemory;
+        // The preview proxy forwards this header even when it strips Cookie and Authorization.
+        headers['x-hg-admin-token'] = previewSessionInMemory;
       }
       const response = await fetch(path, {
         ...options,
@@ -317,6 +345,7 @@
         headers,
       });
       const body = await response.json().catch(() => ({}));
+      if (response.status === 401 && path === '/api/admin/session') clearPreviewSession();
       if (!response.ok || !body.ok) throw new Error(body.error?.message || `تعذّر إكمال الطلب (${response.status}).`);
       return body;
     }
@@ -362,6 +391,34 @@
       if (title) node.title = title;
       node.addEventListener('click', () => { void Promise.resolve(handler()).catch((error) => showNotice(error.message, 'error')); });
       return node;
+    }
+
+    async function copyActivationKey() {
+      if (navigator.clipboard?.writeText) {
+        try { await navigator.clipboard.writeText(activationCodeInMemory); return true; }
+        catch { /* Fall through to the legacy copy command for embedded/insecure preview contexts. */ }
+      }
+      const field = document.createElement('textarea');
+      field.value = activationCodeInMemory;
+      field.setAttribute('readonly', '');
+      field.setAttribute('aria-hidden', 'true');
+      field.style.cssText = 'position:fixed;left:-10000px;top:0;opacity:0';
+      document.body.append(field);
+      field.focus(); field.select(); field.setSelectionRange(0, field.value.length);
+      let copied = false;
+      try { copied = document.execCommand('copy'); } catch { /* Clipboard permission may be denied. */ }
+      field.remove();
+      if (!copied) {
+        const key = $('activation-key');
+        key.setAttribute('tabindex', '-1');
+        const selection = window.getSelection();
+        const range = document.createRange();
+        range.selectNodeContents(key);
+        selection?.removeAllRanges();
+        selection?.addRange(range);
+        key.focus?.();
+      }
+      return copied;
     }
 
     function showActivationCode(license, code) {
@@ -509,14 +566,19 @@
       event.preventDefault();
       const submit = $('login-form').querySelector('button[type="submit"]');
       submit.disabled = true;
+      let previewStorageBlocked = false;
       try {
         const token = $('admin-token').value.trim();
-        await api('/api/admin/session', { method: 'POST', body: JSON.stringify({ token, remember: $('remember').checked }) });
+        const remember = $('remember').checked;
+        const session = await api('/api/admin/session', { method: 'POST', body: JSON.stringify({ token, remember, previewFallback: IS_ARENA_PREVIEW }) });
         adminTokenInMemory = token;
+        if (IS_ARENA_PREVIEW) previewStorageBlocked = !session.previewSession || !persistPreviewSession(session.previewSession, remember);
         $('admin-token').value = '';
         await loadLicenses();
         showApp(true);
-        showNotice('تم تسجيل الدخول إلى لوحة التحكم بأمان.', 'success');
+        showNotice(previewStorageBlocked
+          ? 'تم الدخول، لكن لم تُحفظ جلسة الاستعادة؛ قد يُطلب منك تسجيل الدخول بعد التحديث. تحقّق من السماح بتخزين بيانات الموقع.'
+          : 'تم تسجيل الدخول إلى لوحة التحكم بأمان.', previewStorageBlocked ? 'error' : 'success');
       } catch (error) {
         $('admin-token').value = '';
         showNotice(error.message, 'error');
@@ -526,6 +588,7 @@
     $('logout').addEventListener('click', async () => {
       try { await api('/api/admin/session', { method: 'DELETE' }); } catch { /* Clear the local view even if the service is offline. */ }
       adminTokenInMemory = '';
+      clearPreviewSession();
       showApp(false); $('admin-token').value = ''; $('remember').checked = false;
       showNotice('تم تسجيل الخروج وإغلاق الجلسة.', 'success');
     });
@@ -608,10 +671,13 @@
     });
 
     $('key-copy').addEventListener('click', async () => {
-      try {
-        await navigator.clipboard.writeText(activationCodeInMemory);
+      const copied = await copyActivationKey();
+      if (copied) {
         $('key-copy').textContent = 'تم النسخ ✓';
-      } catch { showNotice('تعذّر النسخ التلقائي. حدّد المفتاح وانسخه يدويًا.', 'error'); }
+        showNotice('تم نسخ مفتاح التفعيل.', 'success');
+      } else {
+        showNotice('تعذّر النسخ التلقائي؛ تم تحديد المفتاح. اضغط Ctrl+C أو اختر «نسخ» من القائمة.', 'error');
+      }
     });
     $('key-close').addEventListener('click', hideActivationCode);
     $('key-close-x').addEventListener('click', hideActivationCode);

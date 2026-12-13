@@ -7,6 +7,8 @@ import publicKeyConfig from '../shared/licensing/license-public.jwk.json';
 import runtimeConfig from '../shared/licensing/license-config.json';
 
 const CLOCK_SKEW_MS = 5 * 60 * 1000;
+const STATUS_POLL_INTERVAL_MS = 15_000;
+const HEARTBEAT_INTERVAL_MS = 60 * 60_000;
 const encoder = new TextEncoder();
 
 type LeasePayload = {
@@ -27,6 +29,7 @@ type StoredLicense = {
   clientToken: string;
   lease: SignedLease;
   lastObservedAt: string;
+  serverDeniedStatus?: 'blocked' | 'subscription-expired' | 'activation-required' | null;
 };
 
 export type LicenseStatusCode =
@@ -74,10 +77,20 @@ export class LicenseController {
   private status: LicenseStatus;
   private readonly listeners = new Set<(status: LicenseStatus) => void>();
   private heartbeatTimer: ReturnType<typeof setInterval> | null = null;
+  private statusTimer: ReturnType<typeof setInterval> | null = null;
+  private statusCheckInFlight = false;
+  private liveSocket: WebSocket | null = null;
+  private liveChannelReady = false;
+  private liveEnabled = false;
+  private liveReconnectTimer: ReturnType<typeof setTimeout> | null = null;
+  private serverDenied = false;
+  private serverDeniedStatus: 'blocked' | 'subscription-expired' | 'activation-required' | null = null;
 
   constructor(userDataPath = app.getPath('userData')) {
     this.statePath = path.join(userDataPath, 'gym-license.dat');
     this.stored = this.readStored();
+    this.serverDeniedStatus = this.stored?.serverDeniedStatus ?? null;
+    this.serverDenied = this.serverDeniedStatus !== null;
     this.status = {
       enforced: this.enforced,
       canUse: !this.enforced,
@@ -94,13 +107,26 @@ export class LicenseController {
     if (!this.enforced || !this.stored) return;
     await this.refreshOnline();
     if (this.heartbeatTimer) clearInterval(this.heartbeatTimer);
-    this.heartbeatTimer = setInterval(() => { void this.refreshOnline(); }, 60 * 60_000);
+    if (this.statusTimer) clearInterval(this.statusTimer);
+    this.heartbeatTimer = setInterval(() => { void this.refreshOnline(); }, HEARTBEAT_INTERVAL_MS);
+    this.statusTimer = setInterval(() => { void this.checkServerStatus(); }, STATUS_POLL_INTERVAL_MS);
     this.heartbeatTimer.unref?.();
+    this.statusTimer.unref?.();
+    this.liveEnabled = true;
+    this.connectLiveChannel();
   }
 
   stop(): void {
     if (this.heartbeatTimer) clearInterval(this.heartbeatTimer);
+    if (this.statusTimer) clearInterval(this.statusTimer);
     this.heartbeatTimer = null;
+    this.statusTimer = null;
+    this.liveEnabled = false;
+    this.liveChannelReady = false;
+    if (this.liveReconnectTimer) clearTimeout(this.liveReconnectTimer);
+    this.liveReconnectTimer = null;
+    this.liveSocket?.close();
+    this.liveSocket = null;
   }
 
   getState(): LicenseStatus {
@@ -131,6 +157,7 @@ export class LicenseController {
     }
     const stored: StoredLicense = {
       schemaVersion: 1,
+      serverDeniedStatus: null,
       licenseId: response.licenseId,
       gymId: response.gymId,
       clientToken: response.clientToken,
@@ -138,7 +165,12 @@ export class LicenseController {
       lastObservedAt: new Date().toISOString(),
     };
     if (!this.writeStored(stored)) throw new Error('SECURE_STORAGE_UNAVAILABLE');
+    this.liveSocket?.close();
+    this.liveSocket = null;
+    this.liveChannelReady = false;
     this.stored = stored;
+    this.serverDenied = false;
+    this.serverDeniedStatus = null;
     await this.refreshState('active');
     await this.start();
     return this.getState();
@@ -160,13 +192,23 @@ export class LicenseController {
       });
       if (!response.ok || !response.lease) {
         const code = response.error?.code;
-        if (code === 'SUBSCRIPTION_EXPIRED') this.setState('subscription-expired', 'انتهى الاشتراك. تواصل مع مزوّد البرنامج لتجديده.');
-        else if (code === 'LICENSE_INACTIVE') this.setState('blocked', 'تم إيقاف هذا الترخيص من لوحة التحكم.');
-        else await this.refreshState('offline');
+        if (code === 'SUBSCRIPTION_EXPIRED') {
+          this.recordServerDenial('subscription-expired');
+          this.setState('subscription-expired', 'انتهى اشتراك هذا الجيم. تواصل مع المطور لتجديده.');
+        } else if (code === 'ACTIVATION_REQUIRED') {
+          this.recordServerDenial('activation-required');
+          this.setState('activation-required', 'أُعيد ضبط تفعيل هذا الجهاز. أدخل مفتاح التفعيل الجديد من المطور.');
+        } else if (code === 'LICENSE_INACTIVE' || code === 'INVALID_CLIENT_AUTH') {
+          this.recordServerDenial('blocked');
+          this.setState('blocked', 'تم إيقاف اشتراك هذا الجيم. تم قفل البرنامج؛ تواصل مع المطور.');
+        } else if (!this.serverDenied) await this.refreshState('offline');
         return this.getState();
       }
+      this.serverDenied = false;
+      this.serverDeniedStatus = null;
       const updated: StoredLicense = {
         ...this.stored,
+        serverDeniedStatus: null,
         lease: response.lease,
         lastObservedAt: new Date().toISOString(),
       };
@@ -177,9 +219,124 @@ export class LicenseController {
       this.stored = updated;
       await this.refreshState('active');
     } catch {
-      await this.refreshState('offline');
+      if (!this.serverDenied) await this.refreshState('offline');
     }
     return this.getState();
+  }
+
+  private recordServerDenial(status: 'blocked' | 'subscription-expired' | 'activation-required'): void {
+    this.serverDenied = true;
+    this.serverDeniedStatus = status;
+    if (!this.stored) return;
+    this.stored = { ...this.stored, serverDeniedStatus: status };
+    this.writeStored(this.stored);
+  }
+
+  private connectLiveChannel(): void {
+    if (!this.liveEnabled || !this.enforced || !this.configurationReady || !this.stored) return;
+    if (this.liveSocket && this.liveSocket.readyState <= WebSocket.OPEN) return;
+    if (this.liveReconnectTimer) clearTimeout(this.liveReconnectTimer);
+    this.liveReconnectTimer = null;
+    try {
+      const stored = this.stored;
+      const endpoint = new URL('/api/client/live', apiUrl);
+      endpoint.protocol = endpoint.protocol === 'https:' ? 'wss:' : 'ws:';
+      endpoint.searchParams.set('licenseId', stored.licenseId);
+      endpoint.searchParams.set('gymId', stored.gymId);
+      const socket = new WebSocket(endpoint);
+      this.liveSocket = socket;
+      socket.addEventListener('open', () => {
+        if (this.stored !== stored || socket.readyState !== WebSocket.OPEN) return;
+        socket.send(JSON.stringify({ type: 'auth', token: stored.clientToken }));
+      });
+      socket.addEventListener('message', (event) => {
+        let message: { type?: unknown };
+        try { message = JSON.parse(String(event.data)) as { type?: unknown }; } catch { return; }
+        if (message.type === 'active') {
+          this.liveChannelReady = true;
+          if (this.serverDenied || this.status.status !== 'active') {
+            this.serverDenied = false;
+            this.serverDeniedStatus = null;
+            if (this.stored?.serverDeniedStatus) {
+              this.stored = { ...this.stored, serverDeniedStatus: null };
+              this.writeStored(this.stored);
+            }
+            void this.refreshOnline();
+          }
+        } else if (message.type === 'blocked') {
+          this.recordServerDenial('blocked');
+          this.setState('blocked', 'تم إيقاف اشتراك هذا الجيم. تم قفل البرنامج؛ تواصل مع المطور.');
+        } else if (message.type === 'subscription-expired') {
+          this.recordServerDenial('subscription-expired');
+          this.setState('subscription-expired', 'انتهى اشتراك هذا الجيم. تواصل مع المطور لتجديده.');
+        } else if (message.type === 'activation-required') {
+          this.recordServerDenial('activation-required');
+          this.setState('activation-required', 'أُعيد ضبط تفعيل هذا الجهاز. أدخل مفتاح التفعيل الجديد من المطور.');
+        }
+      });
+      socket.addEventListener('close', () => {
+        if (this.liveSocket !== socket) return;
+        this.liveSocket = null;
+        this.liveChannelReady = false;
+        this.scheduleLiveReconnect();
+      });
+      socket.addEventListener('error', () => { try { socket.close(); } catch { /* Close event schedules fallback reconnect. */ } });
+    } catch {
+      this.liveSocket = null;
+      this.liveChannelReady = false;
+      this.scheduleLiveReconnect();
+    }
+  }
+
+  private scheduleLiveReconnect(): void {
+    if (!this.liveEnabled || this.liveReconnectTimer) return;
+    this.liveReconnectTimer = setTimeout(() => {
+      this.liveReconnectTimer = null;
+      this.connectLiveChannel();
+    }, 5_000);
+    this.liveReconnectTimer.unref?.();
+  }
+
+  private async checkServerStatus(): Promise<void> {
+    if (!this.enforced || !this.stored || this.statusCheckInFlight || this.liveChannelReady) return;
+    this.statusCheckInFlight = true;
+    try {
+      const response = await this.request('/api/client/status', {
+        method: 'POST',
+        headers: {
+          authorization: `Bearer ${this.stored.clientToken}`,
+          'x-gym-license-id': this.stored.licenseId,
+          'x-gym-id': this.stored.gymId,
+        },
+        body: '{}',
+      });
+      if (response.ok) {
+        const needsLeaseRefresh = this.serverDenied || this.status.status !== 'active';
+        this.serverDenied = false;
+        this.serverDeniedStatus = null;
+        if (this.stored.serverDeniedStatus) {
+          this.stored = { ...this.stored, serverDeniedStatus: null };
+          this.writeStored(this.stored);
+        }
+        if (needsLeaseRefresh) await this.refreshOnline();
+        return;
+      }
+      if (response.error?.code === 'ACTIVATION_REQUIRED') {
+        this.recordServerDenial('activation-required');
+        this.setState('activation-required', 'أُعيد ضبط تفعيل هذا الجهاز. أدخل مفتاح التفعيل الجديد من المطور.');
+      } else if (response.error?.code === 'LICENSE_INACTIVE' || response.error?.code === 'INVALID_CLIENT_AUTH') {
+        this.recordServerDenial('blocked');
+        this.setState('blocked', 'تم إيقاف اشتراك هذا الجيم. تم قفل البرنامج؛ تواصل مع المطور.');
+      } else if (response.error?.code === 'SUBSCRIPTION_EXPIRED') {
+        this.recordServerDenial('subscription-expired');
+        this.setState('subscription-expired', 'انتهى اشتراك هذا الجيم. تواصل مع المطور لتجديده.');
+      }
+      // Temporary server/network errors do not revoke an otherwise valid offline lease.
+    } catch {
+      // Keep the current state; offline access remains available only until the signed lease expires.
+    } finally {
+      this.statusCheckInFlight = false;
+    }
   }
 
   private async request(route: string, init: RequestInit): Promise<ControlApiResponse> {
@@ -202,7 +359,9 @@ export class LicenseController {
       if (value.schemaVersion !== 1 || typeof value.licenseId !== 'string' || typeof value.gymId !== 'string'
         || typeof value.clientToken !== 'string' || !value.lease || typeof value.lease !== 'object'
         || typeof value.lease.signature !== 'string' || !value.lease.payload || typeof value.lease.payload !== 'object'
-        || typeof value.lastObservedAt !== 'string' || !Number.isFinite(Date.parse(value.lastObservedAt))) return null;
+        || typeof value.lastObservedAt !== 'string' || !Number.isFinite(Date.parse(value.lastObservedAt))
+        || (value.serverDeniedStatus !== undefined && value.serverDeniedStatus !== null
+          && !['blocked', 'subscription-expired', 'activation-required'].includes(value.serverDeniedStatus))) return null;
       return value as StoredLicense;
     } catch {
       return null;
@@ -256,6 +415,12 @@ export class LicenseController {
     }
     if (!this.stored) {
       this.setState('activation-required', 'أدخل مفتاح التفعيل الذي أصدره مزوّد البرنامج.');
+      return;
+    }
+    if (this.serverDenied) {
+      if (this.serverDeniedStatus === 'subscription-expired') this.setState('subscription-expired', 'انتهى اشتراك هذا الجيم. تواصل مع المطور لتجديده.');
+      else if (this.serverDeniedStatus === 'activation-required') this.setState('activation-required', 'أُعيد ضبط تفعيل هذا الجهاز. أدخل مفتاح التفعيل الجديد من المطور.');
+      else this.setState('blocked', 'تم إيقاف اشتراك هذا الجيم. تم قفل البرنامج؛ تواصل مع المطور.');
       return;
     }
     const now = Date.now();

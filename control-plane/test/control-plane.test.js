@@ -3,7 +3,7 @@ import { createPrivateKey, createPublicKey, generateKeyPairSync, verify } from '
 import { DatabaseSync } from 'node:sqlite';
 import { readFileSync } from 'node:fs';
 import { describe, it } from 'node:test';
-import worker from '../src/index.js';
+import worker, { LicenseStatusHub } from '../src/index.js';
 
 const initialSchema = readFileSync(new URL('../migrations/0001_initial.sql', import.meta.url), 'utf8');
 const migration2 = readFileSync(new URL('../migrations/0002_unique_gym_names_and_activation_history.sql', import.meta.url), 'utf8');
@@ -50,6 +50,15 @@ function setup() {
     LICENSE_PRIVATE_JWK: JSON.stringify(privateJwk),
     LICENSE_PUBLIC_JWK: JSON.stringify(publicJwk),
   };
+  const licenseHubEvents = [];
+  env.LICENSE_HUB = {
+    idFromName: (name) => name,
+    get: (id) => ({ fetch: async (input, init) => {
+      const request = new Request(input, init);
+      licenseHubEvents.push({ id, event: await request.json() });
+      return new Response(JSON.stringify({ ok: true }), { headers: { 'content-type': 'application/json' } });
+    } }),
+  };
   const call = async (path, { method = 'GET', body, token = ADMIN_TOKEN, headers = {} } = {}) => {
     const requestHeaders = new Headers(headers);
     if (token) requestHeaders.set('authorization', `Bearer ${token}`);
@@ -62,7 +71,7 @@ function setup() {
     const response = await worker.fetch(request, env);
     return { response, body: await response.json() };
   };
-  return { database, env, call, publicJwk };
+  return { database, env, call, publicJwk, licenseHubEvents };
 }
 
 function verifyLease(lease, publicJwk) {
@@ -72,6 +81,21 @@ function verifyLease(lease, publicJwk) {
 }
 
 describe('Cloudflare control-plane worker', () => {
+  it('broadcasts license state only to authenticated Durable Object sockets', async () => {
+    const delivered = [];
+    const state = { getWebSockets: () => [
+      { deserializeAttachment: () => ({ authenticated: true }), send: (message) => delivered.push(JSON.parse(message)) },
+      { deserializeAttachment: () => ({ authenticated: false }), send: (message) => delivered.push(JSON.parse(message)) },
+    ] };
+    const hub = new LicenseStatusHub(state, {});
+    const response = await hub.fetch(new Request('https://license-hub.internal/notify', {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ type: 'blocked' }),
+    }));
+    assert.equal(response.status, 200);
+    assert.deepEqual(delivered, [{ type: 'blocked' }]);
+    assert.equal((await response.json()).delivered, 1);
+  });
+
   it('allows desktop activation requests through the required CORS preflight', async () => {
     const { env } = setup();
     const response = await worker.fetch(new Request('https://gym-control.test/api/client/activate', { method: 'OPTIONS' }), env);
@@ -180,6 +204,30 @@ describe('Cloudflare control-plane worker', () => {
     assert.match(logout.response.headers.get('set-cookie') || '', /Max-Age=0/u);
   });
 
+  it('supports a signed Arena-preview session fallback when the preview proxy strips cookies', async () => {
+    const { call } = setup();
+    const login = await call('/api/admin/session', {
+      method: 'POST', token: '',
+      // Simulate the preview proxy omitting or rewriting Origin: UI previewFallback opt-in is authoritative.
+      body: { token: ADMIN_TOKEN, remember: true, previewFallback: true },
+    });
+    assert.equal(login.response.status, 200);
+    assert.equal(typeof login.body.previewSession, 'string');
+    assert.notEqual(login.body.previewSession, ADMIN_TOKEN);
+    const masterTokenAsSession = await call('/api/admin/session', { token: '', headers: { 'x-hg-admin-session': ADMIN_TOKEN } });
+    assert.equal(masterTokenAsSession.response.status, 401);
+    const restored = await call('/api/admin/session', { token: '', headers: { 'x-hg-admin-session': login.body.previewSession } });
+    assert.equal(restored.response.status, 200);
+    const licenses = await call('/api/admin/licenses', { token: '', headers: { 'x-hg-admin-token': login.body.previewSession } });
+    assert.equal(licenses.response.status, 200);
+
+    const nonPreview = await call('/api/admin/session', {
+      method: 'POST', token: '', headers: { origin: 'https://gym-control.test' },
+      body: { token: ADMIN_TOKEN, remember: true },
+    });
+    assert.equal(nonPreview.body.previewSession, undefined);
+  });
+
   it('consumes activation codes once and issues a verifiable 72-hour signed lease', async () => {
     const { database, call, publicJwk } = setup();
     const created = await call('/api/admin/licenses', {
@@ -204,8 +252,8 @@ describe('Cloudflare control-plane worker', () => {
     assert.equal(database.prepare('SELECT COUNT(*) AS n FROM licenses WHERE activated_gym_id = ?').get(gymId).n, 1);
   });
 
-  it('accepts only aggregate metrics, renews leases, and denies a suspended client', async () => {
-    const { call, publicJwk } = setup();
+  it('pushes license suspension to connected clients and denies future status checks', async () => {
+    const { call, publicJwk, licenseHubEvents } = setup();
     const created = await call('/api/admin/licenses', {
       method: 'POST',
       body: { gymName: 'Monthly Gym', licenseType: 'monthly', subscriptionEndsAt: new Date(Date.now() + 30 * 86400000).toISOString() },
@@ -219,6 +267,12 @@ describe('Cloudflare control-plane worker', () => {
       'x-gym-id': gymId,
       authorization: `Bearer ${activation.body.clientToken}`,
     };
+    const initialStatus = await call('/api/client/status', { method: 'POST', token: '', headers });
+    assert.equal(initialStatus.response.status, 200);
+    assert.equal(initialStatus.body.status, 'active');
+    const deniedStatus = await call('/api/client/status', { method: 'POST', token: '', headers: { ...headers, authorization: 'Bearer invalid-client-token-value-over-32-chars' } });
+    assert.equal(deniedStatus.response.status, 401);
+
     const heartbeat = await call('/api/client/heartbeat', {
       method: 'POST', token: '', headers,
       body: { metrics: { membersTotal: 80, membersActive: 61, attendanceToday: 24, subscriptionsActive: 55 } },
@@ -237,9 +291,19 @@ describe('Cloudflare control-plane worker', () => {
       method: 'POST', body: { action: 'suspend' },
     });
     assert.equal(suspended.body.license.status, 'suspended');
+    assert.deepEqual(licenseHubEvents.at(-1), { id: activation.body.licenseId, event: { type: 'blocked' } });
+    const deniedStatusAfterSuspend = await call('/api/client/status', { method: 'POST', token: '', headers });
+    assert.equal(deniedStatusAfterSuspend.response.status, 403);
+    assert.equal(deniedStatusAfterSuspend.body.error.code, 'LICENSE_INACTIVE');
     const deniedHeartbeat = await call('/api/client/heartbeat', { method: 'POST', token: '', headers, body: {} });
     assert.equal(deniedHeartbeat.response.status, 403);
     assert.equal(deniedHeartbeat.body.error.code, 'LICENSE_INACTIVE');
+    const reactivated = await call(`/api/admin/licenses/${activation.body.licenseId}/actions`, {
+      method: 'POST', body: { action: 'reactivate' },
+    });
+    assert.equal(reactivated.body.license.status, 'active');
+    assert.deepEqual(licenseHubEvents.at(-1), { id: activation.body.licenseId, event: { type: 'active' } });
+    assert.equal((await call('/api/client/status', { method: 'POST', token: '', headers })).response.status, 200);
   });
 
   it('does not let a monthly license be created without a future end date', async () => {

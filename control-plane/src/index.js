@@ -84,11 +84,17 @@ async function adminSessionSignature(secret, usage) {
 async function hasAdminSession(request, env) {
   if (typeof env.ADMIN_API_TOKEN !== 'string' || env.ADMIN_API_TOKEN.length < 32) return false;
   const cookies = request.headers.get('cookie') ?? '';
-  const sessionCookies = cookies.split(';').map((part) => part.trim()).filter((part) => part.startsWith('hg_admin_session='));
-  if (sessionCookies.length === 0) return false;
+  const sessionValues = cookies.split(';').map((part) => part.trim())
+    .filter((part) => part.startsWith('hg_admin_session='))
+    .map((part) => part.slice('hg_admin_session='.length));
+  // Preview deployments may drop cookies. Accept only a signed, expiring session credential here, never the admin token itself.
+  for (const header of ['x-hg-admin-session', 'x-hg-admin-token']) {
+    const value = request.headers.get(header);
+    if (value) sessionValues.push(value);
+  }
+  if (sessionValues.length === 0) return false;
   const key = await adminSessionSignature(env.ADMIN_API_TOKEN, 'verify');
-  for (const sessionCookie of sessionCookies) {
-    const value = sessionCookie.slice('hg_admin_session='.length);
+  for (const value of sessionValues) {
     const separator = value.lastIndexOf('.');
     if (separator <= 0) continue;
     try {
@@ -119,7 +125,10 @@ async function createAdminSession(request, env) {
   const payload = base64Url(encoder.encode(JSON.stringify({ expiresAt: Date.now() + maxAge * 1000, nonce: randomToken(16) })));
   const key = await adminSessionSignature(expected, 'sign');
   const signature = base64Url(await crypto.subtle.sign('HMAC', key, encoder.encode(payload)));
-  const response = json({ ok: true, remember });
+  // The preview server may rewrite or omit Origin; the UI opts in only when running on Arena's preview hostname.
+  // The master token has already been verified, and only this expiring signed session is returned (never the token).
+  const previewSession = input.previewFallback === true ? `${payload}.${signature}` : undefined;
+  const response = json({ ok: true, remember, ...(previewSession ? { previewSession } : {}) });
   // Remove the old unpartitioned Strict cookie and set a partitioned cookie for embedded preview origins.
   response.headers.append('set-cookie', 'hg_admin_session=; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=0');
   response.headers.append('set-cookie', `hg_admin_session=${payload}.${signature}; HttpOnly; Secure; SameSite=None; Partitioned; Path=/${remember ? `; Max-Age=${maxAge}` : ''}`);
@@ -141,6 +150,21 @@ async function audit(env, licenseId, action, detail = {}) {
   await env.DB.prepare(
     'INSERT INTO license_audit (id, license_id, action, detail_json, created_at) VALUES (?, ?, ?, ?, ?)',
   ).bind(crypto.randomUUID(), licenseId, action, JSON.stringify(detail), new Date().toISOString()).run();
+}
+
+async function notifyLicenseHub(env, licenseId, event) {
+  if (!env.LICENSE_HUB) return;
+  try {
+    const id = env.LICENSE_HUB.idFromName(licenseId);
+    const hub = env.LICENSE_HUB.get(id);
+    await hub.fetch('https://license-status-hub.internal/notify', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(event),
+    });
+  } catch {
+    // The desktop's authenticated status poll remains a fallback if push delivery is unavailable.
+  }
 }
 
 function publicLicense(row, metrics = null) {
@@ -298,12 +322,14 @@ async function handleAdmin(request, env, url) {
     `).first();
     const total = Number(counts?.total ?? 0);
     if (!total) return json({ ok: true, deleted: 0 });
+    const connected = await env.DB.prepare('SELECT id FROM licenses WHERE activated_gym_id IS NOT NULL').all();
     const detail = JSON.stringify({ total, active: Number(counts.active ?? 0), activated: Number(counts.connected ?? 0) });
     await env.DB.batch([
       env.DB.prepare('INSERT INTO control_audit (id, action, detail_json, created_at) VALUES (?, ?, ?, ?)')
         .bind(crypto.randomUUID(), 'licenses_bulk_deleted', detail, new Date().toISOString()),
       env.DB.prepare('DELETE FROM licenses'),
     ]);
+    await Promise.all((connected.results ?? []).map((license) => notifyLicenseHub(env, license.id, { type: 'blocked' })));
     return json({ ok: true, deleted: total, warning: 'قد تستمر الأجهزة غير المتصلة حتى انتهاء الترخيص المحلي (72 ساعة).' });
   }
 
@@ -323,6 +349,7 @@ async function handleAdmin(request, env, url) {
         .bind(crypto.randomUUID(), 'license_deleted', detail, new Date().toISOString()),
       env.DB.prepare('DELETE FROM licenses WHERE id = ?').bind(id),
     ]);
+    if (license.activated_gym_id) await notifyLicenseHub(env, id, { type: 'blocked' });
     return json({ ok: true, deleted: 1, warning: license.activated_gym_id ? 'قد يستمر الجهاز غير المتصل حتى انتهاء الترخيص المحلي (72 ساعة).' : null });
   }
 
@@ -360,12 +387,15 @@ async function handleAdmin(request, env, url) {
         UPDATE licenses SET activation_code_hash = ?, activated_gym_id = NULL, client_token_hash = NULL, last_seen_at = NULL, updated_at = ? WHERE id = ?
       `).bind(await sha256(activationCode), now, id).run();
       await audit(env, id, 'activation_reset', {});
+      await notifyLicenseHub(env, id, { type: 'activation-required' });
       const updated = await env.DB.prepare('SELECT * FROM licenses WHERE id = ?').bind(id).first();
       return json({ ok: true, license: publicLicense(updated), activationCode });
     } else {
       return fail('INVALID_LICENSE_ACTION', 'That action is not allowed for the license state.', 409);
     }
     await audit(env, id, action, detail);
+    if (action === 'suspended' || action === 'revoked') await notifyLicenseHub(env, id, { type: 'blocked' });
+    else if (action === 'reactivated' || action === 'renewed') await notifyLicenseHub(env, id, { type: 'active' });
     const updated = await env.DB.prepare('SELECT * FROM licenses WHERE id = ?').bind(id).first();
     return json({ ok: true, license: publicLicense(updated) });
   }
@@ -374,6 +404,16 @@ async function handleAdmin(request, env, url) {
 }
 
 async function handleClient(request, env, url) {
+  if (request.method === 'GET' && url.pathname === '/api/client/live') {
+    if (!env.LICENSE_HUB) return fail('LIVE_STATUS_UNAVAILABLE', 'Live license status is not configured.', 503);
+    if (request.headers.get('upgrade')?.toLowerCase() !== 'websocket') return fail('WEBSOCKET_REQUIRED', 'A WebSocket connection is required.', 426);
+    const licenseId = url.searchParams.get('licenseId') ?? '';
+    const gymId = url.searchParams.get('gymId') ?? '';
+    if (!validId(licenseId) || !validId(gymId)) return fail('INVALID_CLIENT_AUTH', 'License client credentials are invalid.', 401);
+    const hubId = env.LICENSE_HUB.idFromName(licenseId);
+    return env.LICENSE_HUB.get(hubId).fetch(request);
+  }
+
   if (request.method === 'POST' && url.pathname === '/api/client/activate') {
     if (!env.LICENSE_PRIVATE_JWK) return fail('LICENSE_SIGNING_NOT_CONFIGURED', 'License signing is not configured yet.', 503);
     let input;
@@ -401,6 +441,28 @@ async function handleClient(request, env, url) {
     const lease = await issueLease(env, current, input.gymId);
     await audit(env, license.id, 'activated', {});
     return json({ ok: true, licenseId: license.id, gymId: input.gymId, clientToken, lease });
+  }
+
+  if (request.method === 'POST' && url.pathname === '/api/client/status') {
+    const licenseId = request.headers.get('x-gym-license-id') ?? '';
+    const gymId = request.headers.get('x-gym-id') ?? '';
+    const clientToken = request.headers.get('authorization')?.replace(/^Bearer\s+/iu, '') ?? '';
+    if (!validId(licenseId) || !validId(gymId) || clientToken.length < 32 || clientToken.length > 100) {
+      return fail('INVALID_CLIENT_AUTH', 'License client credentials are invalid.', 401);
+    }
+    const license = await env.DB.prepare('SELECT id, activated_gym_id, client_token_hash, status, license_type, subscription_ends_at FROM licenses WHERE id = ?').bind(licenseId).first();
+    if (!license) return fail('INVALID_CLIENT_AUTH', 'License client credentials are invalid.', 401);
+    if (!license.activated_gym_id || license.activated_gym_id !== gymId || !license.client_token_hash) {
+      return fail('ACTIVATION_REQUIRED', 'This license needs activation on this device.', 403);
+    }
+    if (!constantTimeEqual(await sha256(clientToken), license.client_token_hash)) {
+      return fail('INVALID_CLIENT_AUTH', 'License client credentials are invalid.', 401);
+    }
+    if (license.status !== 'active') return fail('LICENSE_INACTIVE', 'This license has been suspended or revoked.', 403);
+    if (license.license_type === 'monthly' && Date.parse(license.subscription_ends_at) <= Date.now()) {
+      return fail('SUBSCRIPTION_EXPIRED', 'Subscription has expired. Contact the software provider to renew.', 403);
+    }
+    return json({ ok: true, status: 'active', serverTime: new Date().toISOString() });
   }
 
   if (request.method === 'POST' && url.pathname === '/api/client/heartbeat') {
@@ -444,6 +506,106 @@ async function handleClient(request, env, url) {
   return fail('NOT_FOUND', 'Client API route not found.', 404);
 }
 
+let DurableObjectBase = class {};
+try {
+  const workersModule = await import('cloudflare:workers');
+  if (workersModule.DurableObject) DurableObjectBase = workersModule.DurableObject;
+} catch {
+  // Node's Worker unit tests do not provide Cloudflare's module; Wrangler resolves it in Workers runtime.
+}
+
+export class LicenseStatusHub extends DurableObjectBase {
+  constructor(state, env) {
+    super(state, env);
+    this.state = state;
+    this.env = env;
+  }
+
+  async fetch(request) {
+    const url = new URL(request.url);
+    if (request.method === 'POST' && url.pathname === '/notify') {
+      let event;
+      try { event = await request.json(); } catch { return fail('INVALID_LIVE_EVENT', 'Invalid license status event.'); }
+      if (!event || !['active', 'blocked', 'subscription-expired', 'activation-required'].includes(event.type)) {
+        return fail('INVALID_LIVE_EVENT', 'Invalid license status event.');
+      }
+      let sent = 0;
+      for (const socket of this.state.getWebSockets()) {
+        try {
+          const attachment = socket.deserializeAttachment();
+          if (!attachment?.authenticated) continue;
+          socket.send(JSON.stringify({ type: event.type }));
+          sent += 1;
+        } catch {
+          try { socket.close(1011, 'Status delivery failed'); } catch { /* Socket is already closed. */ }
+        }
+      }
+      return json({ ok: true, delivered: sent });
+    }
+
+    if (request.headers.get('upgrade')?.toLowerCase() !== 'websocket') {
+      return new Response('WebSocket upgrade required.', { status: 426 });
+    }
+    const licenseId = url.searchParams.get('licenseId') ?? '';
+    const gymId = url.searchParams.get('gymId') ?? '';
+    if (!validId(licenseId) || !validId(gymId)) return new Response('Invalid client identity.', { status: 400 });
+    const pair = new WebSocketPair();
+    const client = pair[0];
+    const server = pair[1];
+    this.state.acceptWebSocket(server);
+    server.serializeAttachment({ licenseId, gymId, authenticated: false });
+    server.send(JSON.stringify({ type: 'authenticate' }));
+    return new Response(null, { status: 101, webSocket: client });
+  }
+
+  async webSocketMessage(socket, message) {
+    const attachment = socket.deserializeAttachment();
+    if (attachment?.authenticated) return;
+    let input;
+    try {
+      const text = typeof message === 'string' ? message : new TextDecoder().decode(message);
+      if (text.length > 1024) throw new Error('too large');
+      input = JSON.parse(text);
+    } catch {
+      socket.close(1008, 'Invalid authentication message');
+      return;
+    }
+    if (input?.type !== 'auth' || typeof input.token !== 'string' || input.token.length < 32 || input.token.length > 100) {
+      socket.close(1008, 'Invalid client credentials');
+      return;
+    }
+    try {
+      const license = await this.env.DB.prepare(
+        'SELECT id, activated_gym_id, client_token_hash, status, license_type, subscription_ends_at FROM licenses WHERE id = ?',
+      ).bind(attachment.licenseId).first();
+      if (license && (!license.activated_gym_id || license.activated_gym_id !== attachment.gymId || !license.client_token_hash)) {
+        socket.send(JSON.stringify({ type: 'activation-required' }));
+        socket.close(1008, 'Activation required');
+        return;
+      }
+      if (!license || !constantTimeEqual(await sha256(input.token), license.client_token_hash)) {
+        socket.send(JSON.stringify({ type: 'blocked' }));
+        socket.close(1008, 'Invalid client credentials');
+        return;
+      }
+      if (license.status !== 'active') {
+        socket.send(JSON.stringify({ type: 'blocked' }));
+        socket.close(1008, 'License inactive');
+        return;
+      }
+      if (license.license_type === 'monthly' && Date.parse(license.subscription_ends_at) <= Date.now()) {
+        socket.send(JSON.stringify({ type: 'subscription-expired' }));
+        socket.close(1008, 'Subscription expired');
+        return;
+      }
+      socket.serializeAttachment({ ...attachment, authenticated: true });
+      socket.send(JSON.stringify({ type: 'active' }));
+    } catch {
+      socket.close(1011, 'License verification unavailable');
+    }
+  }
+}
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
@@ -464,6 +626,10 @@ export default {
     if (url.pathname.startsWith('/api/admin/')) {
       try { return await handleAdmin(request, env, url); }
       catch { return fail('CONTROL_SERVICE_ERROR', 'Control service could not complete the request.', 500); }
+    }
+    if (url.pathname === '/api/client/live') {
+      try { return await handleClient(request, env, url); }
+      catch { return fail('LIVE_STATUS_UNAVAILABLE', 'Live license status is not available.', 503); }
     }
     if (url.pathname.startsWith('/api/client/')) {
       let response;

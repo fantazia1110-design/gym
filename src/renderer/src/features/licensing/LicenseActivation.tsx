@@ -33,7 +33,9 @@ export function LicenseActivation({ status, onStatus }: LicenseActivationProps) 
     }
   };
 
+  const blocked = status.status === 'blocked';
   const expired = status.status === 'subscription-expired';
+  const requiresActivation = status.status === 'activation-required';
   return (
     <main className="app-canvas flex min-h-full items-center justify-center p-5" dir="rtl">
       <Card className="w-full max-w-xl space-y-6 p-6 sm:p-8">
@@ -44,14 +46,15 @@ export function LicenseActivation({ status, onStatus }: LicenseActivationProps) 
           </span>
         </div>
         <div className="space-y-2">
-          <h1 className="text-2xl font-black text-[var(--gym-text)]">{expired ? 'يلزم تجديد الترخيص' : 'تفعيل ترخيص النادي'}</h1>
+          <h1 className="text-2xl font-black text-[var(--gym-text)]">{blocked ? 'تم إيقاف الترخيص' : expired ? 'يلزم تجديد الترخيص' : 'تفعيل ترخيص النادي'}</h1>
           <p className="text-sm leading-7 text-[var(--gym-text-muted)]">
             {status.message || 'أدخل رمز التفعيل الذي استلمته من مزوّد البرنامج. ستظل بيانات النادي محفوظة على هذا الجهاز.'}
           </p>
+          {blocked ? <p className="rounded-xl border border-[var(--gym-border)] bg-[var(--gym-surface)] p-4 text-sm font-bold text-[var(--gym-text)]">تم إيقاف الوصول إلى البرنامج. تواصل مع المطور لمراجعة حالة الاشتراك.</p> : null}
           {status.licenseId ? <p className="text-xs text-[var(--gym-text-muted)]">معرّف الترخيص: <span dir="ltr">{status.licenseId}</span></p> : null}
         </div>
         {error ? <Alert tone="danger" title="تعذّر التفعيل">{error}</Alert> : null}
-        <form className="space-y-4" onSubmit={(event) => void submit(event)}>
+        {requiresActivation ? <form className="space-y-4" onSubmit={(event) => void submit(event)}>
           <label className="block space-y-2">
             <span className="text-sm font-bold text-[var(--gym-text)]">رمز التفعيل</span>
             <span className="control-base flex items-center gap-2 px-3">
@@ -72,9 +75,9 @@ export function LicenseActivation({ status, onStatus }: LicenseActivationProps) 
           <Button type="submit" size="lg" className="w-full" disabled={busy || activationCode.trim().length < 24}>
             {busy ? 'جارٍ التحقق…' : 'تفعيل ومتابعة'}
           </Button>
-        </form>
+        </form> : null}
         <p className="border-t border-[var(--gym-border)] pt-4 text-xs leading-6 text-[var(--gym-text-muted)]">
-          لا تحذف بيانات النادي عند انتهاء الترخيص. عند عدم توفر الإنترنت، يستمر البرنامج مؤقتًا حتى 72 ساعة من آخر تحقق ناجح.
+          {blocked || expired ? 'بيانات النادي تظل محفوظة على هذا الجهاز. تواصل مع المطور لمراجعة الترخيص.' : 'عند عدم توفر الإنترنت، يستمر البرنامج مؤقتًا حتى 72 ساعة من آخر تحقق ناجح.'}
         </p>
       </Card>
     </main>

@@ -9,11 +9,11 @@ This folder contains a Cloudflare Worker + D1 control service and a small Arabic
 - Suspend, reactivate, permanently revoke, renew monthly plans, and reset a gym activation for device transfer.
 - One gym identity per license at a time. Activation codes and client tokens are stored only as SHA-256 hashes.
 - Client activation and heartbeat endpoints. Heartbeats accept only four integer aggregates: total members, active members, attendance today, and active subscriptions.
-- A P-256 signed offline lease valid for at most 72 hours. Monthly leases are additionally bounded by the subscription expiry. A connected client is denied on its next heartbeat after suspension/revocation; an offline client cannot receive an instant command and is expected to stop when its signed lease expires.
+- A P-256 signed offline lease valid for at most 72 hours. Monthly leases are additionally bounded by the subscription expiry. While the app is online, Durable Object WebSocket pushes suspension/revocation immediately; a 15-second read-only status check is the fallback if push is unavailable. An offline client cannot receive a remote command and is expected to stop when its signed lease expires.
 - A responsive Arabic admin panel served by the Worker Assets binding, with searchable license rows, clear account/first-activation state, floating notices, and automatic refresh.
 - Normalized, database-enforced unique gym names; historical duplicate licenses remain intact and are flagged as legacy duplicates instead of being silently deleted or renamed.
-- Optional remember-me sessions use signed `HttpOnly; Secure; SameSite=None; Partitioned` cookies so they survive the embedded preview origin (12-hour session or 30 days when remembered); the admin token is never persisted in browser storage.
-- Desktop activation screen and main-process licensing controller: stores the client credential encrypted with Electron `safeStorage`, verifies signed leases, permits valid offline leases, gates club IPC after setup, and sends only four aggregate counts (no member/contact/financial rows). Online rechecks and metrics updates run at launch and hourly.
+- Optional remember-me sessions use signed `HttpOnly; Secure; SameSite=None; Partitioned` cookies (12-hour session or 30 days when remembered). In the Arena `.e2b.app` preview only, an expiring signed session credential is stored in session or local storage as a fallback when preview cookies are unavailable (12 hours, or 30 days when remembered); the admin master token is never persisted in browser storage.
+- Desktop activation screen and main-process licensing controller: stores the client credential encrypted with Electron `safeStorage`, verifies signed leases, permits valid offline leases, gates club IPC after setup, and sends only four aggregate counts (no member/contact/financial rows). A live authenticated status socket pushes revocations while connected, with a read-only 15-second poll fallback; lease renewal and metrics updates run at launch and hourly.
 
 ## Local setup
 
@@ -41,6 +41,8 @@ For deployment, configure `ADMIN_API_TOKEN` and `LICENSE_PRIVATE_JWK` using Wran
 - `DELETE /api/admin/licenses/:id` — permanently delete one license after confirming the exact gym name; `DELETE /api/admin/licenses` requires the exact phrase `حذف الكل` and permanently deletes all license rows. Both actions retain a non-PII admin audit summary; disconnected devices may continue until their current offline lease expires (up to 72 hours).
 - `POST /api/admin/licenses/:id/actions` — `suspend`, `reactivate`, `revoke`, `renew`, or `reset-activation`.
 - `POST /api/client/activate` — `{ activationCode, gymId }`; returns a client token and signed lease.
+- `GET /api/client/live?licenseId=…&gymId=…` — authenticated-after-upgrade WebSocket for live status changes; the client sends its bearer token in the first encrypted WebSocket message.
+- `POST /api/client/status` — license ID and gym ID headers plus bearer client token; returns current active status without writing metrics.
 - `POST /api/client/heartbeat` — license ID and gym ID headers, bearer client token, optional strictly validated aggregate metrics; returns a renewed signed lease.
 
 ## Important limits
