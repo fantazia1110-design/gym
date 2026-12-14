@@ -67,6 +67,16 @@ try {
   }
 }
 
+// Remove a stale differently named installer from any earlier partial publish of this tag.
+for (const asset of release.assets) {
+  const staleInstaller = asset.name !== installerName && asset.name.toLowerCase().endsWith('.exe') && asset.name.includes(version);
+  const expectedBlockmap = `${installerName}.blockmap`;
+  const staleBlockmap = asset.name !== expectedBlockmap && asset.name.toLowerCase().endsWith('.exe.blockmap') && asset.name.includes(version);
+  if (staleInstaller || staleBlockmap) {
+    await request(`${apiBase}/repos/${owner}/${repo}/releases/assets/${asset.id}`, { method: 'DELETE' });
+  }
+}
+
 const files = [
   { name: installerName, filePath: installerPath, data: installer },
   { name: 'latest.yml', filePath: latestPath, data: Buffer.from(latest, 'utf8') },
@@ -101,8 +111,9 @@ await request(`${apiBase}/repos/${owner}/${repo}/releases/${release.id}`, {
 });
 const verified = await request(releaseUrl);
 const assetNames = new Set(verified.assets.map((asset) => asset.name));
-if (verified.draft || !assetNames.has(installerName) || !assetNames.has('latest.yml')) {
-  throw new Error(`Release ${tag} is incomplete. Draft=${verified.draft}; assets: ${[...assetNames].join(', ') || '(none)'}`);
+const installerAttached = [...assetNames].some((name) => name.toLowerCase().endsWith('.exe') && name.includes(version));
+if (verified.draft || !installerAttached || !assetNames.has('latest.yml')) {
+  throw new Error(`Release ${tag} is incomplete. Draft=${verified.draft}; selected=${installerName}; installer=${installerAttached}; latest=${assetNames.has('latest.yml')}; assets: ${[...assetNames].join(', ') || '(none)'}`);
 }
 console.log(`Verified ${tag}: installer and latest.yml are publicly attached to the GitHub Release.`);
 }
