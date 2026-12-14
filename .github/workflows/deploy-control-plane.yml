@@ -41,3 +41,28 @@ jobs:
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+
+      - name: Smoke-test deployed control plane without changing production data
+        run: |
+          node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict';
+          const origin = 'https://hero-gym-control.hossamsala711.workers.dev';
+          const health = await fetch(`${origin}/healthz`);
+          assert.equal(health.status, 200, 'health endpoint should be available');
+          assert.equal((await health.json()).ok, true, 'health endpoint should report ok');
+          const panel = await fetch(origin);
+          assert.equal(panel.status, 200, 'admin panel should be served');
+          assert.match(await panel.text(), /delete-all/u, 'admin panel should include bulk-delete UI');
+          const publicKey = await fetch(`${origin}/api/license/public-key`);
+          assert.equal(publicKey.status, 200, 'license verification key should be public');
+          assert.equal((await publicKey.json()).ok, true, 'public key endpoint should report ok');
+          const adminList = await fetch(`${origin}/api/admin/licenses`);
+          assert.equal(adminList.status, 401, 'license data should require admin authorization');
+          const protectedDelete = await fetch(`${origin}/api/admin/licenses`, {
+            method: 'DELETE',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ confirmation: 'حذف الكل' }),
+          });
+          assert.equal(protectedDelete.status, 401, 'unauthorized bulk deletion should be rejected');
+          console.log('Live smoke checks passed: health, panel, public key, and admin protection.');
+          NODE
