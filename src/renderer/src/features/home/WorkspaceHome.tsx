@@ -386,6 +386,7 @@ export function WorkspaceHome({
   const [reportsLoading, setReportsLoading] = useState(false);
   const [reportsQuery, setReportsQuery] = useState('');
   const [paymentsData, setPaymentsData] = useState<PaymentsOverviewDto | null>(null);
+  const [membershipInitialPayment, setMembershipInitialPayment] = useState('0');
   const [paymentsQuery, setPaymentsQuery] = useState('');
   const [paymentsLoading, setPaymentsLoading] = useState(false);
   const [paymentInvoice, setPaymentInvoice] = useState<PaymentsOverviewDto['outstandingInvoices'][number] | null>(null);
@@ -1137,6 +1138,28 @@ export function WorkspaceHome({
     finally { setPaymentSaving(false); }
   };
 
+  const collectMembershipInitialPayment = async (invoiceId: string | null, totalMinor: number, memberName: string, invoiceNo?: string) => {
+    const amountMinor = Math.round(Number(membershipInitialPayment || 0) * (10 ** currencyDigits));
+    if (amountMinor <= 0) return { paidMinor: 0, failed: false };
+    if (!invoiceId || amountMinor > totalMinor || !paymentCashboxId || !paymentMethodId) {
+      setNotice({ tone: 'danger', title: locale === 'ar' ? 'تعذر تسجيل الدفعة' : 'Could not record payment',
+        body: locale === 'ar' ? 'تحقق من المبلغ وطريقة الدفع والخزينة. تم إنشاء الاشتراك والفاتورة ويمكن تحصيلهما من المدفوعات.' : 'Check the amount, payment method, and cashbox. The membership and invoice were created and can be collected from Payments.' });
+      return { paidMinor: 0, failed: true };
+    }
+    try {
+      await callIpc('payments.collect', { sessionToken: auth.token, invoiceId, cashboxId: paymentCashboxId, paymentMethodId,
+        amountMinor, paidAtDate: todayYmd(), reference: paymentReference.trim() || null });
+      setMembershipInitialPayment('0'); setPaymentReference('');
+      if (activeSection === 'payments') await loadPayments();
+      return { paidMinor: amountMinor, failed: false };
+    } catch (err) {
+      const payload = errorPayloadOf(err);
+      setNotice({ tone: 'danger', title: locale === 'ar' ? 'تم إنشاء الاشتراك والفاتورة، لكن تعذر تسجيل الدفعة' : 'Membership and invoice created, but payment failed',
+        body: `${describeError(payload, t)} · ${invoiceNo ?? memberName}` });
+      return { paidMinor: 0, failed: true };
+    }
+  };
+
   const checkInLookup = useCallback(async (lookup: string, method: 'search' | 'qr' | 'barcode' | 'member_no') => {
     if (attendanceRequestRef.current || !lookup.trim()) return;
     attendanceRequestRef.current = true;
@@ -1292,7 +1315,8 @@ export function WorkspaceHome({
       const membership = await callIpc('memberships.create', {
         sessionToken: auth.token, memberId: membershipMemberId, planId: membershipPlanId, startDate: membershipStartDate,
       });
-      setNotice({ tone: 'success', title: t('memberships.created'), body: `${membership.membershipNo} · ${membership.planName} · ${formatDigits(membership.startDate, digitStyle)} → ${formatDigits(membership.endDate, digitStyle)}` });
+      const paymentResult = await collectMembershipInitialPayment(membership.invoiceId, membership.totalAmountMinor, membership.memberName);
+      setNotice({ tone: paymentResult.failed ? 'danger' : 'success', title: paymentResult.failed ? (locale === 'ar' ? 'تم إنشاء الاشتراك والفاتورة' : 'Membership and invoice created') : t('memberships.created'), body: `${membership.membershipNo} · ${membership.planName} · ${formatDigits(membership.startDate, digitStyle)} → ${formatDigits(membership.endDate, digitStyle)} · ${locale === 'ar' ? 'الإجمالي' : 'Total'} ${fmtMoney(membership.totalAmountMinor)} · ${locale === 'ar' ? 'المدفوع' : 'Paid'} ${fmtMoney(paymentResult.paidMinor)} · ${locale === 'ar' ? 'المتبقي' : 'Due'} ${fmtMoney(membership.totalAmountMinor - paymentResult.paidMinor)} · ${paymentResult.paidMinor === 0 ? (locale === 'ar' ? 'غير مدفوع' : 'Unpaid') : paymentResult.paidMinor < membership.totalAmountMinor ? (locale === 'ar' ? 'مدفوع جزئيًا' : 'Partially paid') : (locale === 'ar' ? 'مدفوع بالكامل' : 'Paid in full')}${paymentResult.failed ? ` · ${locale === 'ar' ? 'الفاتورة مفتوحة للتحصيل من قسم المدفوعات' : 'Invoice remains open for collection in Payments'}` : ''}` });
       if (membership.barcodeValue && membership.activeBarcodeId) setMembershipBarcodeCard({ memberName: membership.memberName, membershipNo: membership.membershipNo,
         planName: membership.planName, startDate: membership.startDate, endDate: membership.endDate,
         barcodeId: membership.activeBarcodeId, barcodeValue: membership.barcodeValue });
@@ -1407,6 +1431,7 @@ export function WorkspaceHome({
     setMemberOriginalPlanId('');
     setMemberSubscriptionPlanId(membershipPlans[0]?.id ?? '');
     setMemberChangeTiming('after_current');
+    setMembershipInitialPayment('0'); setPaymentReference(''); void loadPayments();
     setMemberDialogOpen(true);
   };
 
@@ -1425,6 +1450,7 @@ export function WorkspaceHome({
     setMemberOriginalPlanId(active?.planId ?? '');
     setMemberSubscriptionPlanId(selectedPlanId);
     setMemberChangeTiming('after_current');
+    setMembershipInitialPayment('0'); setPaymentReference(''); void loadPayments();
     setMemberDialogOpen(true);
   };
 
@@ -1437,6 +1463,7 @@ export function WorkspaceHome({
     setMemberSaving(true);
     setNotice(null);
     let subscriptionCreationFailed = false;
+    let membershipPaymentSummary: { totalMinor: number; paidMinor: number; failed: boolean } | null = null;
     try {
       const saved = editingMember
         ? await callIpc('members.update', { sessionToken: auth.token, id: editingMember.id, fields: memberForm })
@@ -1446,13 +1473,15 @@ export function WorkspaceHome({
         // Preserve the member if subscription issuance fails; retrying then edits this saved member rather than duplicating it.
         setEditingMember(saved);
         subscriptionCreationFailed = true;
-        await callIpc('memberships.create', {
+        const issued = await callIpc('memberships.create', {
           sessionToken: auth.token, memberId: saved.id, planId: memberSubscriptionPlanId,
           ...(editingMember && memberOriginalPlanId ? { changeTiming: memberChangeTiming } : {}),
         });
         subscriptionCreationFailed = false;
+        const paymentResult = await collectMembershipInitialPayment(issued.invoiceId, issued.totalAmountMinor, saved.fullName);
+        membershipPaymentSummary = { totalMinor: issued.totalAmountMinor, paidMinor: paymentResult.paidMinor, failed: paymentResult.failed };
       }
-      setNotice({ tone: 'success', title: t('members.saved'), body: `${saved.memberNo} · ${saved.fullName}` });
+      setNotice({ tone: membershipPaymentSummary?.failed ? 'danger' : 'success', title: membershipPaymentSummary?.failed ? (locale === 'ar' ? 'تم حفظ العضو والاشتراك؛ تعذر تسجيل الدفعة' : 'Member and membership saved; payment failed') : t('members.saved'), body: `${saved.memberNo} · ${saved.fullName}${membershipPaymentSummary ? ` · ${locale === 'ar' ? 'الإجمالي' : 'Total'} ${fmtMoney(membershipPaymentSummary.totalMinor)} · ${locale === 'ar' ? 'المدفوع' : 'Paid'} ${fmtMoney(membershipPaymentSummary.paidMinor)} · ${locale === 'ar' ? 'المتبقي' : 'Due'} ${fmtMoney(membershipPaymentSummary.totalMinor - membershipPaymentSummary.paidMinor)} · ${membershipPaymentSummary.paidMinor === 0 ? (locale === 'ar' ? 'غير مدفوع' : 'Unpaid') : membershipPaymentSummary.paidMinor < membershipPaymentSummary.totalMinor ? (locale === 'ar' ? 'مدفوع جزئيًا' : 'Partially paid') : (locale === 'ar' ? 'مدفوع بالكامل' : 'Paid in full')}` : ''}` });
       setMemberDialogOpen(false);
       if (!editingMember) setMemberQrCard({ memberId: saved.id, memberName: saved.fullName, memberNo: saved.memberNo, codeMode: memberCodeMode });
       await loadMembers();
@@ -1505,6 +1534,7 @@ export function WorkspaceHome({
     setMembershipSelectedMember(member);
     setMembershipMemberId(member.id);
     setMembershipStartDate(todayYmd());
+    setMembershipInitialPayment('0'); setPaymentReference(''); void loadPayments();
     setMemberProfile(null);
     setActiveSection('memberships');
     setMembershipDialogOpen(true);
@@ -1979,6 +2009,17 @@ export function WorkspaceHome({
                                 </label>
                               </div>
                             </div> : null}
+                            {!editingMember || memberSubscriptionPlanId !== memberOriginalPlanId ? <section className="sm:col-span-2 xl:col-span-3 rounded-xl border border-[var(--gym-border)] bg-[var(--gym-surface-alt)]/40 p-3 space-y-3" aria-label={locale === 'ar' ? 'الدفع الأولي للاشتراك' : 'Initial membership payment'}>
+                              <div className="flex flex-wrap items-center justify-between gap-2"><b className="text-sm">{locale === 'ar' ? 'الدفع الأولي للاشتراك' : 'Initial membership payment'}</b><span className="text-xs text-[var(--gym-text-muted)]">{locale === 'ar' ? 'الإجمالي' : 'Total'}: {fmtMoney(membershipPlans.find((plan) => plan.id === memberSubscriptionPlanId)?.priceMinor ?? 0)} · {locale === 'ar' ? 'المتبقي' : 'Due'}: {fmtMoney(Math.max(0, (membershipPlans.find((plan) => plan.id === memberSubscriptionPlanId)?.priceMinor ?? 0) - Math.round(Number(membershipInitialPayment || 0) * (10 ** currencyDigits))))}</span></div>
+                              <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+                                <Field label={locale === 'ar' ? 'المبلغ المدفوع الآن' : 'Paid now'} htmlFor="member-initial-payment"><TextInput id="member-initial-payment" type="number" min="0" max={((membershipPlans.find((plan) => plan.id === memberSubscriptionPlanId)?.priceMinor ?? 0) / (10 ** currencyDigits)).toFixed(currencyDigits)} step={1 / (10 ** currencyDigits)} value={membershipInitialPayment} onChange={(event) => setMembershipInitialPayment(event.currentTarget.value)} /></Field>
+                                <Field label={locale === 'ar' ? 'طريقة الدفع' : 'Payment method'} htmlFor="member-payment-method"><SelectInput id="member-payment-method" required={Number(membershipInitialPayment) > 0} value={paymentMethodId} onChange={(event) => setPaymentMethodId(event.currentTarget.value)}><option value="">{locale === 'ar' ? 'اختر طريقة الدفع' : 'Select method'}</option>{paymentsData?.paymentMethods.map((method) => <option key={method.id} value={method.id}>{locale === 'ar' ? method.name : method.nameEn}</option>)}</SelectInput></Field>
+                                <Field label={locale === 'ar' ? 'الخزينة' : 'Cashbox'} htmlFor="member-payment-cashbox"><SelectInput id="member-payment-cashbox" required={Number(membershipInitialPayment) > 0} value={paymentCashboxId} onChange={(event) => setPaymentCashboxId(event.currentTarget.value)}><option value="">{locale === 'ar' ? 'اختر الخزينة' : 'Select cashbox'}</option>{paymentsData?.cashboxes.map((box) => <option key={box.id} value={box.id}>{locale === 'ar' ? box.name : box.nameEn || box.name}</option>)}</SelectInput></Field>
+                              </div>
+                              {Number(membershipInitialPayment) > 0 && paymentsData?.paymentMethods.find((method) => method.id === paymentMethodId)?.requiresReference ? <Field label={locale === 'ar' ? 'رقم مرجعي' : 'Reference'} htmlFor="member-payment-reference" required><TextInput id="member-payment-reference" required value={paymentReference} onChange={(event) => setPaymentReference(event.currentTarget.value)} /></Field> : null}
+                              {paymentsLoading ? <p className="text-xs text-[var(--gym-text-muted)]">{locale === 'ar' ? 'جارٍ تحميل طرق الدفع والخزائن…' : 'Loading payment methods and cashboxes…'}</p> : null}
+                              <p className="text-xs text-[var(--gym-text-muted)]">{locale === 'ar' ? 'اترك المبلغ صفرًا لتسجيل الاشتراك كغير مدفوع؛ ويمكن تحصيله لاحقًا من قسم المدفوعات.' : 'Leave the amount at zero to keep the invoice unpaid; collect it later from Payments.'}</p>
+                            </section> : null}
                             <Field label={t('members.statusFilter')} htmlFor="member-status"><SelectInput id="member-status" value={memberForm.status} onChange={(event) => setMemberForm({ ...memberForm, status: event.currentTarget.value as MemberForm['status'] })}>{(['active', 'inactive', 'vip', 'blacklisted'] as const).map((status) => <option key={status} value={status}>{t(MEMBER_STATUS_KEYS[status])}</option>)}</SelectInput></Field>
                             <Field label={t('members.address')} htmlFor="member-address"><TextInput id="member-address" value={memberForm.address ?? ''} onChange={(event) => setMemberForm({ ...memberForm, address: event.currentTarget.value || null })} /></Field>
                             <Field label={t('members.notes')} htmlFor="member-notes" hint={t('members.notesHint')} className="sm:col-span-2 xl:col-span-3"><textarea id="member-notes" rows={4} className="control-base min-h-28 w-full resize-y py-2.5" value={memberForm.notes ?? ''} onChange={(event) => setMemberForm({ ...memberForm, notes: event.currentTarget.value || null })} /></Field>
@@ -2127,7 +2168,7 @@ export function WorkspaceHome({
               <section aria-labelledby="memberships-title" className="space-y-4">
                 <div className="flex flex-wrap items-end justify-between gap-3">
                   <div><h2 id="memberships-title" className="text-lg font-bold">{t('memberships.title')}</h2><p className="mt-1 text-xs text-[var(--gym-text-muted)]">{t('memberships.subtitle')}</p></div>
-                  <div className="flex gap-2"><Button type="button" variant="outline" onClick={() => setPlanDialogOpen(true)}><Plus aria-hidden="true" className="size-4" />{t('memberships.addPlan')}</Button><Button type="button" disabled={!membershipPlans.length || !memberRows.length} onClick={() => { setMembershipSelectedMember(null); setMembershipDialogOpen(true); }}><Plus aria-hidden="true" className="size-4" />{t('memberships.new')}</Button></div>
+                  <div className="flex gap-2"><Button type="button" variant="outline" onClick={() => setPlanDialogOpen(true)}><Plus aria-hidden="true" className="size-4" />{t('memberships.addPlan')}</Button><Button type="button" disabled={!membershipPlans.length || !memberRows.length} onClick={() => { setMembershipSelectedMember(null); setMembershipInitialPayment('0'); setPaymentReference(''); void loadPayments(); setMembershipDialogOpen(true); }}><Plus aria-hidden="true" className="size-4" />{t('memberships.new')}</Button></div>
                 </div>
                 <Card className="space-y-4 p-4 sm:p-5">
                   <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_220px_auto] sm:items-end">
@@ -2184,6 +2225,17 @@ export function WorkspaceHome({
                           <Field label={t('memberships.member')} htmlFor="sale-member"><SelectInput id="sale-member" required value={membershipMemberId} onChange={(event) => setMembershipMemberId(event.currentTarget.value)}>{membershipSelectedMember && !memberRows.some((member) => member.id === membershipSelectedMember.id) ? <option value={membershipSelectedMember.id}>{membershipSelectedMember.fullName} · {membershipSelectedMember.memberNo}</option> : null}{memberRows.map((member) => <option key={member.id} value={member.id}>{member.fullName} · {member.memberNo}</option>)}</SelectInput></Field>
                           <Field label={t('memberships.plan')} htmlFor="sale-plan"><SelectInput id="sale-plan" required value={membershipPlanId} onChange={(event) => setMembershipPlanId(event.currentTarget.value)}>{membershipPlans.map((plan) => <option key={plan.id} value={plan.id}>{plan.name} · {new Intl.NumberFormat(numberLocale, { style: 'currency', currency: plan.currencyCode }).format(plan.priceMinor / 100)}</option>)}</SelectInput></Field>
                           <Field label={t('memberships.startDate')} htmlFor="sale-start-date"><TextInput id="sale-start-date" type="date" required value={membershipStartDate} onChange={(event) => setMembershipStartDate(event.currentTarget.value)} /></Field>
+                          <section className="rounded-xl border border-[var(--gym-border)] bg-[var(--gym-surface-alt)]/40 p-3 space-y-3" aria-label={locale === 'ar' ? 'الدفع الأولي للاشتراك' : 'Initial membership payment'}>
+                            <div className="flex flex-wrap items-center justify-between gap-2"><b className="text-sm">{locale === 'ar' ? 'الدفع الأولي للاشتراك' : 'Initial membership payment'}</b><span className="text-xs text-[var(--gym-text-muted)]">{locale === 'ar' ? 'الإجمالي' : 'Total'}: {fmtMoney(membershipPlans.find((plan) => plan.id === membershipPlanId)?.priceMinor ?? 0)} · {locale === 'ar' ? 'المتبقي' : 'Due'}: {fmtMoney(Math.max(0, (membershipPlans.find((plan) => plan.id === membershipPlanId)?.priceMinor ?? 0) - Math.round(Number(membershipInitialPayment || 0) * (10 ** currencyDigits))))}</span></div>
+                            <div className="grid gap-3 sm:grid-cols-2">
+                              <Field label={locale === 'ar' ? 'المبلغ المدفوع الآن' : 'Paid now'} htmlFor="sale-initial-payment"><TextInput id="sale-initial-payment" type="number" min="0" max={((membershipPlans.find((plan) => plan.id === membershipPlanId)?.priceMinor ?? 0) / (10 ** currencyDigits)).toFixed(currencyDigits)} step={1 / (10 ** currencyDigits)} value={membershipInitialPayment} onChange={(event) => setMembershipInitialPayment(event.currentTarget.value)} /></Field>
+                              <Field label={locale === 'ar' ? 'طريقة الدفع' : 'Payment method'} htmlFor="sale-payment-method"><SelectInput id="sale-payment-method" required={Number(membershipInitialPayment) > 0} value={paymentMethodId} onChange={(event) => setPaymentMethodId(event.currentTarget.value)}><option value="">{locale === 'ar' ? 'اختر طريقة الدفع' : 'Select method'}</option>{paymentsData?.paymentMethods.map((method) => <option key={method.id} value={method.id}>{locale === 'ar' ? method.name : method.nameEn}</option>)}</SelectInput></Field>
+                              <Field label={locale === 'ar' ? 'الخزينة' : 'Cashbox'} htmlFor="sale-payment-cashbox"><SelectInput id="sale-payment-cashbox" required={Number(membershipInitialPayment) > 0} value={paymentCashboxId} onChange={(event) => setPaymentCashboxId(event.currentTarget.value)}><option value="">{locale === 'ar' ? 'اختر الخزينة' : 'Select cashbox'}</option>{paymentsData?.cashboxes.map((box) => <option key={box.id} value={box.id}>{locale === 'ar' ? box.name : box.nameEn || box.name}</option>)}</SelectInput></Field>
+                            </div>
+                            {Number(membershipInitialPayment) > 0 && paymentsData?.paymentMethods.find((method) => method.id === paymentMethodId)?.requiresReference ? <Field label={locale === 'ar' ? 'رقم مرجعي' : 'Reference'} htmlFor="sale-payment-reference" required><TextInput id="sale-payment-reference" required value={paymentReference} onChange={(event) => setPaymentReference(event.currentTarget.value)} /></Field> : null}
+                            {paymentsLoading ? <p className="text-xs text-[var(--gym-text-muted)]">{locale === 'ar' ? 'جارٍ تحميل طرق الدفع والخزائن…' : 'Loading payment methods and cashboxes…'}</p> : null}
+                            <p className="text-xs text-[var(--gym-text-muted)]">{locale === 'ar' ? 'اترك المبلغ صفرًا لتسجيل الاشتراك كغير مدفوع؛ ويمكن تحصيله لاحقًا من قسم المدفوعات.' : 'Leave the amount at zero to keep the invoice unpaid; collect it later from Payments.'}</p>
+                          </section>
                           <p className="rounded-lg border border-[var(--gym-border)] bg-[var(--gym-surface-alt)] px-3 py-2.5 text-xs leading-relaxed text-[var(--gym-text-muted)]">{t('memberships.invoiceNotice')}</p>
                         </div>
                         <div dir="ltr" className="sticky bottom-0 z-10 flex flex-wrap justify-end gap-2 border-t border-[var(--gym-border)] bg-[var(--gym-surface)] px-5 py-3">

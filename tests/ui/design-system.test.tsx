@@ -512,6 +512,17 @@ describe('Modern design system primitives & shell integrity', () => {
     await user.click(screen.getByRole('option', { name: 'نشط' }));
     await user.type(screen.getByLabelText('الاسم الكامل'), 'مريم صلاح');
     await user.type(screen.getByLabelText('الهاتف'), '01001234567');
+    expect(within(addMemberDialog).getByText(/الإجمالي/)).toHaveTextContent('500.00');
+    await user.clear(within(addMemberDialog).getByLabelText('المبلغ المدفوع الآن'));
+    await user.type(within(addMemberDialog).getByLabelText('المبلغ المدفوع الآن'), '100');
+    const initialPaymentMethod = within(addMemberDialog).getByLabelText('طريقة الدفع');
+    await user.click(initialPaymentMethod);
+    expect(await screen.findByRole('option', { name: 'نقدي' })).toBeInTheDocument();
+    await user.click(screen.getByRole('option', { name: 'نقدي' }));
+    const initialPaymentCashbox = within(addMemberDialog).getByLabelText('الخزينة');
+    await user.click(initialPaymentCashbox);
+    await user.click(screen.getByRole('option', { name: 'الخزينة الرئيسية' }));
+    expect(within(addMemberDialog).getByText(/المتبقي/)).toHaveTextContent('400.00');
     expect(within(addMemberDialog).queryByLabelText('اختر الرمز لبطاقة هذا العضو')).not.toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'حفظ' }));
     const generatedMemberCard = await screen.findByRole('dialog', { name: 'بطاقة العضو' });
@@ -526,6 +537,7 @@ describe('Modern design system primitives & shell integrity', () => {
     expect(await screen.findByText('مريم صلاح')).toBeInTheDocument();
     expect(screen.getByText('MEM-000001')).toBeInTheDocument();
     expect(invokeMock).toHaveBeenCalledWith('memberships.create', expect.objectContaining({ memberId: 'member-created-ui', planId: 'plan-ui-default' }));
+    expect(invokeMock).toHaveBeenCalledWith('payments.collect', expect.objectContaining({ invoiceId: 'invoice-ui', amountMinor: 10000, paymentMethodId: 'cash-ui', cashboxId: 'cashbox-ui' }));
     await user.click(screen.getByRole('button', { name: 'بطاقة العضو' }));
     const memberCard = screen.getByRole('dialog', { name: 'بطاقة العضو' });
     expect(await within(memberCard).findByRole('img', { name: 'باركود العضو MEM-000001' })).toBeInTheDocument();
@@ -650,7 +662,14 @@ describe('Modern design system primitives & shell integrity', () => {
     await user.click(within(profileDialog).getByRole('button', { name: 'تجديد الاشتراك' }));
     const renewalDialog = await screen.findByRole('dialog', { name: 'اشتراك جديد' });
     expect(within(renewalDialog).getByLabelText('العضو')).toHaveAttribute('aria-valuetext', 'مريم صلاح · MEM-000001');
-    await user.click(within(renewalDialog).getByRole('button', { name: 'إلغاء' }));
+    expect(within(renewalDialog).getByText(/الإجمالي/)).toHaveTextContent('500.00');
+    await user.clear(within(renewalDialog).getByLabelText('المبلغ المدفوع الآن'));
+    await user.type(within(renewalDialog).getByLabelText('المبلغ المدفوع الآن'), '50');
+    await user.click(within(renewalDialog).getByRole('button', { name: 'إنشاء الاشتراك والفاتورة' }));
+    expect(invokeMock).toHaveBeenCalledWith('memberships.create', expect.objectContaining({ memberId: 'member-created-ui', planId: 'plan-ui-default' }));
+    expect(invokeMock).toHaveBeenCalledWith('payments.collect', expect.objectContaining({ invoiceId: 'invoice-ui', amountMinor: 5000, paymentMethodId: 'cash-ui', cashboxId: 'cashbox-ui' }));
+    const renewedMembershipCard = await screen.findByRole('dialog', { name: 'معاينة بطاقة العضوية' });
+    await user.click(within(renewedMembershipCard).getByRole('button', { name: 'إلغاء' }));
 
     await user.click(within(nav).getByRole('button', { name: 'المدفوعات' }));
     expect(await screen.findByRole('heading', { name: 'المدفوعات والمستحقات' })).toBeInTheDocument();
