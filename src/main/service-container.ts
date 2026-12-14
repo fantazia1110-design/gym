@@ -803,7 +803,10 @@ export async function createMainServices(paths: RuntimePaths, options: MainServi
       const actor = requireSessionActor(sessionToken, 'dashboard:view');
       const profile = db.orm.select({ timezone: gymProfile.timezone }).from(gymProfile).where(eq(gymProfile.id, 'main')).get();
       const today = todayInTimezone(profile?.timezone || DEFAULT_TIMEZONE, runtime.nowDate());
-      return dashboard.getSummary({ fromDate, toDate, today }, actor.permissions.has('members:view'));
+      return dashboard.getSummary({ fromDate, toDate, today }, {
+        includeMemberRoster: actor.permissions.has('members:view'),
+        includeFinancials: actor.permissions.has('finance:view'),
+      });
     },
     'finance.overview': ({ sessionToken, fromDate, toDate }) => financeService.overview(requireSessionActor(sessionToken, 'finance:view'), { fromDate, toDate }),
     'finance.record': ({ sessionToken, ...input }) => financeService.record(requireSessionActor(sessionToken, 'finance:create'), input),

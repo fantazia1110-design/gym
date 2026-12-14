@@ -478,6 +478,8 @@ export function WorkspaceHome({
   const fmt = (iso: string | null | undefined) => formatLocalDateTime(iso, locale, tz, digitStyle, clubProfileSettings.timeFormat);
   const currencyDigits = info.catalogs.currencies.find((currency) => currency.code === info.defaults.currencyCode)?.fractionDigits ?? 2;
   const fmtNumber = (value: number) => new Intl.NumberFormat(numberLocale).format(value);
+  const dashboardTrendDays = dashboardSummary?.trends.slice(-14) ?? [];
+  const maxDashboardAttendance = Math.max(1, ...dashboardTrendDays.map((day) => day.attendance));
   const fmtMoney = (minor: number) => new Intl.NumberFormat(numberLocale, {
     style: 'currency', currency: info.defaults.currencyCode,
     minimumFractionDigits: currencyDigits, maximumFractionDigits: currencyDigits,
@@ -1761,6 +1763,27 @@ export function WorkspaceHome({
                   ))}
                 </div>
               </section>
+              <section className="dashboard-stat-group mt-6 space-y-3" aria-labelledby="dashboard-trend-heading" aria-busy={dashboardLoading}>
+                <div>
+                  <h3 id="dashboard-trend-heading" className="text-base font-bold">{t('home.dashboardTrendTitle')}</h3>
+                  <p className="mt-1 text-xs text-[var(--gym-text-muted)]">{t('home.dashboardTrendHint')}</p>
+                </div>
+                <div className="overflow-x-auto rounded-2xl border border-[var(--gym-border)] bg-[var(--gym-surface)] p-3">
+                  <div role="list" className="grid min-w-[620px] grid-cols-7 gap-2 sm:grid-cols-[repeat(14,minmax(0,1fr))]">
+                    {dashboardTrendDays.map((day) => {
+                      const barHeight = Math.max(4, Math.round((day.attendance / maxDashboardAttendance) * 64));
+                      const label = `${formatDigits(day.date, digitStyle)} · ${t('home.dashboardTrendAttendance', { count: fmtNumber(day.attendance) })} · ${t('home.dashboardTrendNewMembers', { count: fmtNumber(day.newMembers) })}`;
+                      return <div key={day.date} role="listitem" aria-label={label} className="flex min-w-0 flex-col items-center justify-end gap-1.5 text-center">
+                        <span className="text-[0.625rem] font-semibold tabular-nums text-[var(--gym-text-muted)]">{fmtNumber(day.attendance)}</span>
+                        <span aria-hidden="true" className="w-3 rounded-t-md bg-[var(--gym-primary)] transition-[height]" style={{ height: `${barHeight}px` }} />
+                        <bdi dir="ltr" className="text-[0.625rem] tabular-nums text-[var(--gym-text-muted)]">{formatDigits(day.date.slice(5), digitStyle)}</bdi>
+                        <span className="text-[0.625rem] tabular-nums text-[var(--gym-text-muted)]">+{fmtNumber(day.newMembers)}</span>
+                      </div>;
+                    })}
+                    {dashboardTrendDays.length === 0 ? <p className="col-span-7 py-4 text-center text-sm text-[var(--gym-text-muted)]">{dashboardLoading ? t('common.loading') : t('home.dashboardTrendEmpty')}</p> : null}
+                  </div>
+                </div>
+              </section>
               {auth.user.permissions.includes('members:view') ? <section className="dashboard-stat-group mt-6 space-y-3" aria-labelledby="dashboard-member-roster-heading" aria-busy={dashboardLoading}>
                 <div className="flex flex-wrap items-end justify-between gap-3">
                   <div>
@@ -1805,7 +1828,7 @@ export function WorkspaceHome({
                   </table>
                 </div>
               </section> : null}
-              <section className="dashboard-stat-group mt-6 space-y-3" aria-labelledby="dashboard-finance-heading" aria-busy={dashboardLoading}>
+              {auth.user.permissions.includes('finance:view') ? <section className="dashboard-stat-group mt-6 space-y-3" aria-labelledby="dashboard-finance-heading" aria-busy={dashboardLoading}>
                 <div>
                   <h3 id="dashboard-finance-heading" className="text-base font-bold">{t('home.dashboardFinanceGroup')}</h3>
                   <p className="mt-1 text-xs text-[var(--gym-text-muted)]">{t('home.dashboardFinanceHint')}</p>
@@ -1827,7 +1850,20 @@ export function WorkspaceHome({
                     </div>
                   ))}
                 </div>
-              </section>
+              </section> : null}
+              <nav aria-label={t('home.dashboardQuickLinksTitle')} className="flex flex-wrap items-center gap-2 border-t border-[var(--gym-border)] pt-4">
+                <span className="me-1 text-xs font-semibold text-[var(--gym-text-muted)]">{t('home.dashboardQuickLinksTitle')}</span>
+                {[
+                  { route: 'members' as const, labelKey: 'home.moduleMembers' as const, permission: 'members:view' },
+                  { route: 'memberships' as const, labelKey: 'home.moduleMemberships' as const, permission: 'memberships:view' },
+                  { route: 'attendance' as const, labelKey: 'home.moduleAttendance' as const, permission: 'attendance:view' },
+                  { route: 'finance' as const, labelKey: 'home.moduleFinance' as const, permission: 'finance:view' },
+                  { route: 'payments' as const, labelKey: 'home.modulePayments' as const, permission: 'finance:view' },
+                  { route: 'reports' as const, labelKey: 'home.moduleReports' as const, permission: 'reports:view' },
+                ].filter((item) => auth.user.permissions.includes(item.permission)).map((item) => (
+                  <Button key={item.route} type="button" size="sm" variant="outline" onClick={() => setActiveSection(item.route)}>{t(item.labelKey)}</Button>
+                ))}
+              </nav>
             </section> : null}
 
             {activeSection === 'members' ? (

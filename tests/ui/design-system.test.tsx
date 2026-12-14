@@ -79,7 +79,7 @@ function makeAuth(): AuthResultDto {
       id: 'sess-design-1', createdAt: '2026-12-09T20:30:00.000Z', lastActivityAt: '2026-12-09T20:30:00.000Z',
       idleExpiresAt: '2026-12-09T20:50:00.000Z', expiresAt: '2026-12-10T08:30:00.000Z', locked: false,
     },
-    user: { id: 'u-1', username: 'gym.owner', displayName: 'مالك النادي', roleKey: 'owner', roleNameAr: 'المالك', roleNameEn: 'Owner', permissions: ['members:view', 'members:update', 'members:archive', 'trainers:update', 'trainers:archive', 'attendance:update', 'pt:update', 'pt:cancel'], mustChangePassword: false },
+    user: { id: 'u-1', username: 'gym.owner', displayName: 'مالك النادي', roleKey: 'owner', roleNameAr: 'المالك', roleNameEn: 'Owner', permissions: ['members:view', 'members:update', 'members:archive', 'memberships:view', 'attendance:view', 'finance:view', 'reports:view', 'trainers:update', 'trainers:archive', 'attendance:update', 'pt:update', 'pt:cancel'], mustChangePassword: false },
   };
 }
 
@@ -407,6 +407,7 @@ describe('Modern design system primitives & shell integrity', () => {
         if (cmd === 'reports.overview') return ok({ range: { fromDate: '2026-12-01', toDate: '2026-12-10', today: '2026-12-10' }, summary: { totalMembers: 1, activeMembers: 1, activeMemberships: 1, expiredMemberships: 0, expiringIn7Days: 0, expiringIn30Days: 1, attendanceCount: 1, collectedMinor: 10000, outstandingMinor: 40000 }, recentMembers: [{ id: 'member-created-ui', memberNo: 'MEM-000001', fullName: 'مريم صلاح', joinDate: '2026-12-10' }], recentRenewals: [], expiryAlerts: [] });
         if (cmd === 'dashboard.summary') return ok({
           range: { fromDate: '2026-12-01', toDate: '2026-12-10', today: '2026-12-10' },
+          trends: [{ date: '2026-12-10', newMembers: 2, attendance: 7, cashInMinor: 4000, cashOutMinor: 500 }],
           members: { total: 2, active: 1, inactive: 1, newInRange: 1 },
           memberRoster: [{ memberId: 'member-created-ui', memberNo: 'MEM-000001', fullName: 'مريم صلاح', planName: 'اشتراك شهري', planNameEn: 'Monthly membership', membershipNo: 'SUB-000001', startDate: '2026-12-01', endDate: '2026-12-15', daysRemaining: 5, membershipStatus: 'active' }],
           attendance: { today: 1, insideNow: 1 },
@@ -441,8 +442,14 @@ describe('Modern design system primitives & shell integrity', () => {
     expect(screen.queryByText('UNKNOWN_COMMAND')).not.toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'مؤشرات الأعضاء والاشتراكات والحضور' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'قائمة العملاء والاشتراكات' })).toBeInTheDocument();
+    const activityTrend = screen.getByRole('heading', { name: 'اتجاه النشاط خلال آخر 14 يومًا' }).closest('section');
+    expect(activityTrend).toBeInTheDocument();
+    expect(within(activityTrend!).getByRole('listitem', { name: /حضور: .* جدد: .*/ })).toBeInTheDocument();
     expect(screen.getByText('مريم صلاح')).toBeInTheDocument();
     expect(screen.getByText(/متبقي .* يوم/)).toBeInTheDocument();
+    const dashboardLinks = screen.getByRole('navigation', { name: 'انتقال سريع للتفاصيل' });
+    expect(within(dashboardLinks).getByRole('button', { name: 'الحسابات والخزينة' })).toBeInTheDocument();
+    expect(within(dashboardLinks).getByRole('button', { name: 'التقارير والتحليلات' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'المؤشرات المالية' })).toBeInTheDocument();
     expect(screen.getByText('المقبوضات')).toBeInTheDocument();
     expect(screen.getByText('أرصدة غير محصلة')).toBeInTheDocument();

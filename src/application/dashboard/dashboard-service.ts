@@ -77,7 +77,32 @@ export class DashboardService {
     });
   }
 
-  getSummary(range: DashboardRange, includeMemberRoster = false): DashboardSummaryDto {
+  private getRecentTrends(today: string, includeFinancials: boolean): DashboardSummaryDto['trends'] {
+    const end = new Date(`${today}T00:00:00.000Z`);
+    const dates: string[] = [];
+    for (let offset = 29; offset >= 0; offset -= 1) {
+      const day = new Date(end);
+      day.setUTCDate(day.getUTCDate() - offset);
+      dates.push(day.toISOString().slice(0, 10));
+    }
+    const from = dates[0]!;
+    const attendanceByDay = this.db.raw.prepare(`SELECT business_date AS date, count(*) AS total
+      FROM attendance WHERE business_date BETWEEN ? AND ? GROUP BY business_date`).all(from, today) as Array<{ date: string; total: number | bigint }>;
+    const membersByDay = this.db.raw.prepare(`SELECT join_date AS date, count(*) AS total
+      FROM members WHERE archived_at IS NULL AND join_date BETWEEN ? AND ? GROUP BY join_date`).all(from, today) as Array<{ date: string; total: number | bigint }>;
+    const cashByDay = includeFinancials ? this.db.raw.prepare(`SELECT business_date AS date,
+        sum(CASE WHEN direction = 'in' THEN amount_minor ELSE 0 END) AS cashInMinor,
+        sum(CASE WHEN direction = 'out' THEN amount_minor ELSE 0 END) AS cashOutMinor
+      FROM cash_transactions WHERE status = 'posted' AND is_operational = 1 AND business_date BETWEEN ? AND ?
+      GROUP BY business_date`).all(from, today) as Array<{ date: string; cashInMinor: number | bigint; cashOutMinor: number | bigint }> : [];
+    const attendanceMap = new Map(attendanceByDay.map((row) => [row.date, Number(row.total)]));
+    const membersMap = new Map(membersByDay.map((row) => [row.date, Number(row.total)]));
+    const cashMap = new Map(cashByDay.map((row) => [row.date, { cashInMinor: Number(row.cashInMinor), cashOutMinor: Number(row.cashOutMinor) }]));
+    return dates.map((date) => ({ date, newMembers: membersMap.get(date) ?? 0, attendance: attendanceMap.get(date) ?? 0,
+      cashInMinor: cashMap.get(date)?.cashInMinor ?? 0, cashOutMinor: cashMap.get(date)?.cashOutMinor ?? 0 }));
+  }
+
+  getSummary(range: DashboardRange, options: { includeMemberRoster?: boolean; includeFinancials?: boolean } = {}): DashboardSummaryDto {
     const { fromDate, toDate, today } = range;
     const memberTotal = count(this.db,
       'SELECT count(*) AS count FROM members WHERE archived_at IS NULL');
@@ -100,18 +125,24 @@ export class DashboardService {
     const expiredMemberships = count(this.db,
       "SELECT count(*) AS count FROM memberships WHERE lifecycle = 'active' AND end_date < ?", today);
 
-    // Cash movement is intentionally not called profit: profit requires accrual/revenue recognition rules.
-    const cashInMinor = money(this.db,
-      "SELECT coalesce(sum(amount_minor), 0) AS total FROM cash_transactions WHERE status = 'posted' AND is_operational = 1 AND direction = 'in' AND business_date BETWEEN ? AND ?", fromDate, toDate);
-    const cashOutMinor = money(this.db,
-      "SELECT coalesce(sum(amount_minor), 0) AS total FROM cash_transactions WHERE status = 'posted' AND is_operational = 1 AND direction = 'out' AND business_date BETWEEN ? AND ?", fromDate, toDate);
-    const outstandingReceivablesMinor = money(this.db,
-      "SELECT coalesce(sum(max(total_minor - paid_minor, 0)), 0) AS total FROM invoices WHERE direction = 'receivable' AND status IN ('posted','partially_paid','paid')");
+    let cashInMinor = 0;
+    let cashOutMinor = 0;
+    let outstandingReceivablesMinor = 0;
+    if (options.includeFinancials) {
+      // Cash movement is intentionally not called profit: profit requires accrual/revenue recognition rules.
+      cashInMinor = money(this.db,
+        "SELECT coalesce(sum(amount_minor), 0) AS total FROM cash_transactions WHERE status = 'posted' AND is_operational = 1 AND direction = 'in' AND business_date BETWEEN ? AND ?", fromDate, toDate);
+      cashOutMinor = money(this.db,
+        "SELECT coalesce(sum(amount_minor), 0) AS total FROM cash_transactions WHERE status = 'posted' AND is_operational = 1 AND direction = 'out' AND business_date BETWEEN ? AND ?", fromDate, toDate);
+      outstandingReceivablesMinor = money(this.db,
+        "SELECT coalesce(sum(max(total_minor - paid_minor, 0)), 0) AS total FROM invoices WHERE direction = 'receivable' AND status IN ('posted','partially_paid','paid')");
+    }
 
     return {
       range: { fromDate, toDate, today },
+      trends: this.getRecentTrends(today, Boolean(options.includeFinancials)),
       members: { total: memberTotal, active: memberActive, inactive: memberInactive, newInRange: memberNew },
-      memberRoster: includeMemberRoster ? this.getMemberRoster(today) : [],
+      memberRoster: options.includeMemberRoster ? this.getMemberRoster(today) : [],
       attendance: { today: attendanceToday, insideNow: membersInsideNow },
       memberships: { active: activeMemberships, expiringIn7Days: expiringMemberships, expired: expiredMemberships },
       finance: {

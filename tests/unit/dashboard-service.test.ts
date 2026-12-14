@@ -50,10 +50,11 @@ describe('DashboardService', () => {
       fromDate: '2026-12-10',
       toDate: '2026-12-10',
       today: '2026-12-10',
-    }, true);
+    }, { includeMemberRoster: true, includeFinancials: true });
 
-    expect(summary).toEqual({
+    expect(summary).toMatchObject({
       range: { fromDate: '2026-12-10', toDate: '2026-12-10', today: '2026-12-10' },
+      trends: expect.arrayContaining([{ date: '2026-12-10', newMembers: 1, attendance: 1, cashInMinor: 5000, cashOutMinor: 2000 }]),
       members: { total: 2, active: 1, inactive: 1, newInRange: 1 },
       memberRoster: [
         { memberId: 'm-active', memberNo: 'M-001', fullName: 'Active Member', planName: 'Monthly plan', planNameEn: null, membershipNo: 'S-001', startDate: '2026-12-01', endDate: '2026-12-15', daysRemaining: 5, membershipStatus: 'active' },
@@ -63,5 +64,9 @@ describe('DashboardService', () => {
       memberships: { active: 1, expiringIn7Days: 1, expired: 1 },
       finance: { cashInMinor: 5000, cashOutMinor: 2000, netCashMovementMinor: 3000, outstandingReceivablesMinor: 4000 },
     });
+
+    const restricted = new DashboardService(db).getSummary({ fromDate: '2026-12-10', toDate: '2026-12-10', today: '2026-12-10' });
+    expect(restricted.finance).toEqual({ cashInMinor: 0, cashOutMinor: 0, netCashMovementMinor: 0, outstandingReceivablesMinor: 0 });
+    expect(restricted.memberRoster).toEqual([]);
   });
 });

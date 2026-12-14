@@ -70,6 +70,7 @@ describe('Sign-in, lock/unlock, live backups & Owner recovery UI', () => {
       if (command === 'app.getBootstrap') return ok(readyInfo());
       if (command === 'dashboard.summary') return ok({
         range: { fromDate: '2026-12-01', toDate: '2026-12-10', today: '2026-12-10' },
+        trends: [],
         members: { total: 0, active: 0, inactive: 0, newInRange: 0 },
         memberRoster: [],
         attendance: { today: 0, insideNow: 0 },
@@ -183,6 +184,7 @@ describe('Sign-in, lock/unlock, live backups & Owner recovery UI', () => {
       if (command === 'auth.restoreRemembered') return ok(restored);
       if (command === 'dashboard.summary') return ok({
         range: { fromDate: '2026-12-01', toDate: '2026-12-10', today: '2026-12-10' },
+        trends: [],
         members: { total: 0, active: 0, inactive: 0, newInRange: 0 },
         memberRoster: [],
         attendance: { today: 0, insideNow: 0 },
