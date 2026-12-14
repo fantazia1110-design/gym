@@ -26,7 +26,12 @@ async function request(url, init = {}) {
   return text ? JSON.parse(text) : null;
 }
 
-const installerName = `GYMORA-Setup-${version}.exe`;
+const outputFiles = await fs.readdir('release');
+const installerCandidates = outputFiles.filter((name) => name.toLowerCase().endsWith('.exe') && name.includes(version));
+if (installerCandidates.length !== 1) {
+  throw new Error(`Expected exactly one versioned Windows installer in release/. Found: ${installerCandidates.join(', ') || '(none)'}`);
+}
+const installerName = installerCandidates[0];
 const installerPath = path.join('release', installerName);
 const installer = await fs.readFile(installerPath);
 const digest = createHash('sha512').update(installer).digest('base64');
