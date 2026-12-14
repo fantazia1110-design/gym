@@ -12,6 +12,11 @@ export const GYM_UPDATE_CHANNEL = 'gym:update';
 export const GYM_UPDATE_EVENT_CHANNEL = 'gym:update-state';
 export const GYM_LICENSE_CHANNEL = 'gym:license';
 export const GYM_LICENSE_EVENT_CHANNEL = 'gym:license-state';
+export const GYM_EDIT_MENU_CHANNEL = 'gym:edit-menu';
+
+export interface EditMenuBridge {
+  open(): Promise<boolean>;
+}
 
 export interface LicenseStatusDto {
   enforced: boolean;
@@ -702,6 +707,7 @@ export interface GymBridge {
   onEvent(event: GymEventName, listener: (data: unknown) => void): () => void;
   readonly updates?: AppUpdateBridge;
   readonly license?: LicenseBridge;
+  readonly edit?: EditMenuBridge;
 }
 
 export function isAllowedCommand(command: string): command is IpcCommandKey {

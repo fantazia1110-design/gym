@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { BrowserWindow, Menu, app, dialog, ipcMain, safeStorage, session, type OpenDialogOptions } from 'electron';
+import { BrowserWindow, Menu, app, dialog, ipcMain, safeStorage, session, type MenuItemConstructorOptions, type OpenDialogOptions } from 'electron';
 import { defaultMigrationsDir } from '../db/client';
 import { getDefaultTheme } from '../shared/design-tokens/presets';
 import { toErrorPayload } from '../shared/errors';
@@ -11,7 +11,7 @@ import { createMainServices, createResilientCommandHandlers, type MainServices }
 import { AppUpdateController } from './app-updater';
 import { LicenseController } from './license-controller';
 import { createRememberedSessionVault } from './remembered-session-vault';
-import { GYM_LICENSE_CHANNEL, GYM_LICENSE_EVENT_CHANNEL, GYM_UPDATE_CHANNEL, GYM_UPDATE_EVENT_CHANNEL, type AppUpdateAction, type AppUpdateState } from '../shared/ipc/contracts';
+import { GYM_EDIT_MENU_CHANNEL, GYM_LICENSE_CHANNEL, GYM_LICENSE_EVENT_CHANNEL, GYM_UPDATE_CHANNEL, GYM_UPDATE_EVENT_CHANNEL, type AppUpdateAction, type AppUpdateState } from '../shared/ipc/contracts';
 import { applyContentSecurityPolicy, hardenWebContents, isTrustedRendererUrl } from './window-security';
 import { todayInTimezone } from '../domain/dates/gym-date';
 import { gymProfile } from '../db/schema/core';
@@ -48,6 +48,7 @@ function createWindow(): BrowserWindow {
     show: false,
     backgroundColor: getDefaultTheme('dark').colors.bg,
     title: 'GYMORA | جيمورا',
+    autoHideMenuBar: true,
     webPreferences: {
       preload: preloadPath,
       contextIsolation: true,
@@ -60,6 +61,7 @@ function createWindow(): BrowserWindow {
       spellcheck: false,
     },
   });
+  win.setMenuBarVisibility(false);
   hardenWebContents(win.webContents, rendererFilePath, devServerUrl);
   win.webContents.on('context-menu', (_event, params) => {
     const flags = params.editFlags;
@@ -145,22 +147,31 @@ async function initServices(): Promise<MainServices> {
   }
 }
 
+function editMenuItems(): MenuItemConstructorOptions[] {
+  return [
+    { label: 'تراجع', role: 'undo' },
+    { label: 'إعادة', role: 'redo' },
+    { type: 'separator' },
+    { label: 'قص', role: 'cut' },
+    { label: 'نسخ', role: 'copy' },
+    { label: 'لصق', role: 'paste' },
+    { type: 'separator' },
+    { label: 'تحديد الكل', role: 'selectAll' },
+  ];
+}
+
 function bootstrapMain(): void {
   Menu.setApplicationMenu(Menu.buildFromTemplate([
-    {
-      label: 'تحرير',
-      submenu: [
-        { label: 'تراجع', role: 'undo' },
-        { label: 'إعادة', role: 'redo' },
-        { type: 'separator' },
-        { label: 'قص', role: 'cut' },
-        { label: 'نسخ', role: 'copy' },
-        { label: 'لصق', role: 'paste' },
-        { type: 'separator' },
-        { label: 'تحديد الكل', role: 'selectAll' },
-      ],
-    },
+    { label: 'تحرير', submenu: editMenuItems() },
   ]));
+  ipcMain.handle(GYM_EDIT_MENU_CHANNEL, (event): boolean => {
+    const senderUrl = event.senderFrame?.url ?? '';
+    if (!isTrustedRendererUrl(senderUrl, rendererFilePath, devServerUrl)) return false;
+    const win = BrowserWindow.fromWebContents(event.sender);
+    if (!win || win.isDestroyed()) return false;
+    Menu.buildFromTemplate(editMenuItems()).popup({ window: win });
+    return true;
+  });
   applyContentSecurityPolicy(session.defaultSession, devServerUrl);
   // Register the gym:cmd handler exactly once; it delegates to live services or surfaces startupError.
   registerIpcMain(

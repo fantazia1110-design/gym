@@ -76,6 +76,7 @@ import { describeError, formatDigits, formatLocalDateTime } from '@renderer/lib/
 import { useTheme } from '@renderer/theme/ThemeProvider';
 import { QRCodeDisplay } from '@renderer/components/QRCodeDisplay';
 import { BarcodeDisplay } from '@renderer/components/BarcodeDisplay';
+import { EditMenu } from '@renderer/components/ui/EditMenu';
 import { CameraQrScanner } from './CameraQrScanner';
 
 type Notice = { tone: 'success' | 'warning' | 'danger'; title: string; body: string } | null;
@@ -1592,12 +1593,15 @@ export function WorkspaceHome({
                   </div>
                 </div>
               </div>
-              {activeSection !== 'overview' ? (
-                <Button type="button" variant="outline" className="shrink-0 border-[rgb(var(--gym-primary-rgb)/0.35)] text-[var(--gym-primary)]" onClick={() => setActiveSection('overview')}>
-                  <ChevronLeft aria-hidden="true" className="size-4 rtl-flip" />
-                  <span>{t('home.backToDashboard')}</span>
-                </Button>
-              ) : null}
+              <div className="flex shrink-0 items-center gap-2">
+                <EditMenu locale={locale} />
+                {activeSection !== 'overview' ? (
+                  <Button type="button" variant="outline" className="shrink-0 border-[rgb(var(--gym-primary-rgb)/0.35)] text-[var(--gym-primary)]" onClick={() => setActiveSection('overview')}>
+                    <ChevronLeft aria-hidden="true" className="size-4 rtl-flip" />
+                    <span>{t('home.backToDashboard')}</span>
+                  </Button>
+                ) : null}
+              </div>
             </div>
           </header>
 
