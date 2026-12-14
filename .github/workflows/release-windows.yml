@@ -47,8 +47,8 @@ jobs:
         run: npm run dist:win
 
       - name: Publish and verify installer and update metadata
-        shell: pwsh
-        run: ./scripts/publish-release-assets.ps1
+        run: node scripts/publish-release-assets.mjs
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GITHUB_REPOSITORY: ${{ github.repository }}
+          GITHUB_API_URL: ${{ github.api_url }}

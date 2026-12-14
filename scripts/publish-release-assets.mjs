@@ -1,0 +1,91 @@
+import { createHash } from 'node:crypto';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import process from 'node:process';
+
+const version = JSON.parse(await fs.readFile('package.json', 'utf8')).version;
+if (!/^\d+\.\d+\.\d+$/.test(version)) throw new Error(`Invalid package version: ${version}`);
+const tag = `v${version}`;
+const repository = process.env.GITHUB_REPOSITORY;
+const token = process.env.GITHUB_TOKEN;
+if (!repository || !token) throw new Error('GITHUB_REPOSITORY and GITHUB_TOKEN are required.');
+const [owner, repo] = repository.split('/');
+if (!owner || !repo || repository.split('/').length !== 2) throw new Error('Invalid GITHUB_REPOSITORY value.');
+const apiBase = process.env.GITHUB_API_URL || 'https://api.github.com';
+const headers = {
+  accept: 'application/vnd.github+json',
+  authorization: `Bearer ${token}`,
+  'x-github-api-version': '2022-11-28',
+};
+
+async function request(url, init = {}) {
+  const response = await fetch(url, { ...init, headers: { ...headers, ...init.headers } });
+  const text = await response.text();
+  if (!response.ok) throw new Error(`GitHub API ${init.method ?? 'GET'} ${url} failed (${response.status}): ${text}`);
+  return text ? JSON.parse(text) : null;
+}
+
+const installerName = `GYMORA-Setup-${version}.exe`;
+const installerPath = path.join('release', installerName);
+const installer = await fs.readFile(installerPath);
+const digest = createHash('sha512').update(installer).digest('base64');
+const latest = [
+  `version: ${version}`,
+  'files:',
+  `  - url: ${installerName}`,
+  `    sha512: ${digest}`,
+  `    size: ${installer.byteLength}`,
+  `path: ${installerName}`,
+  `sha512: ${digest}`,
+  `releaseDate: '${new Date().toISOString()}'`,
+  '',
+].join('\n');
+const latestPath = path.join('release', 'latest.yml');
+await fs.writeFile(latestPath, latest, 'utf8');
+
+const releaseUrl = `${apiBase}/repos/${owner}/${repo}/releases/tags/${tag}`;
+let release;
+try {
+  release = await request(releaseUrl);
+} catch (error) {
+  if (!(error instanceof Error) || !error.message.includes('(404)')) throw error;
+  release = await request(`${apiBase}/repos/${owner}/${repo}/releases`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ tag_name: tag, name: `GYMORA ${version}`, body: `GYMORA Windows desktop release ${version}.`, make_latest: 'true' }),
+  });
+}
+
+const files = [
+  { name: installerName, filePath: installerPath, data: installer },
+  { name: 'latest.yml', filePath: latestPath, data: Buffer.from(latest, 'utf8') },
+];
+const blockmapPath = `${installerPath}.blockmap`;
+try {
+  const blockmap = await fs.readFile(blockmapPath);
+  files.push({ name: path.basename(blockmapPath), filePath: blockmapPath, data: blockmap });
+} catch (error) {
+  if (!(error instanceof Error) || error.code !== 'ENOENT') throw error;
+  console.warn('NSIS blockmap was not generated; publishing the full-installer update metadata.');
+}
+
+const uploadBase = release.upload_url.replace(/\{.*$/, '');
+for (const file of files) {
+  const oldAsset = release.assets.find((asset) => asset.name === file.name);
+  if (oldAsset) await request(`${apiBase}/repos/${owner}/${repo}/releases/assets/${oldAsset.id}`, { method: 'DELETE' });
+  const target = new URL(uploadBase);
+  target.searchParams.set('name', file.name);
+  const uploaded = await request(target.toString(), {
+    method: 'POST',
+    headers: { 'content-type': 'application/octet-stream' },
+    body: file.data,
+  });
+  console.log(`Uploaded ${uploaded.name} (${uploaded.size} bytes).`);
+}
+
+const verified = await request(releaseUrl);
+const assetNames = new Set(verified.assets.map((asset) => asset.name));
+if (!assetNames.has(installerName) || !assetNames.has('latest.yml')) {
+  throw new Error(`Release ${tag} is incomplete. Published assets: ${[...assetNames].join(', ') || '(none)'}`);
+}
+console.log(`Verified ${tag}: installer and latest.yml are publicly attached to the GitHub Release.`);
