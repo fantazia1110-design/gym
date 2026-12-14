@@ -1,0 +1,107 @@
+@layer utilities {
+  /* One font scale and cell rhythm across tables; rem keeps the typography setting in control. */
+  table[class] {
+    width: 100%;
+    font-size: var(--gym-font-size-small, 13px) !important;
+    line-height: 1.45;
+  }
+
+  table[class] :is(th, td) {
+    padding: 0.75rem 1rem !important;
+    vertical-align: middle;
+  }
+
+  table[class] th {
+    font-weight: 700;
+    white-space: nowrap;
+    overflow-wrap: normal;
+    word-break: normal;
+  }
+
+  table[class] td {
+    overflow-wrap: break-word;
+    word-break: normal;
+  }
+
+  /* Give the subscription ledger stable columns so headings and values never stack letter by letter. */
+  table.membership-table {
+    table-layout: fixed;
+    min-width: 78rem;
+  }
+
+  table.membership-table :is(th, td):nth-child(1) { width: 9rem; }
+  table.membership-table :is(th, td):nth-child(2) { width: 12rem; }
+  table.membership-table :is(th, td):nth-child(3) { width: 13rem; }
+  table.membership-table :is(th, td):nth-child(4) { width: 12rem; }
+  table.membership-table :is(th, td):nth-child(5) { width: 8rem; }
+  table.membership-table :is(th, td):nth-child(6) { width: 9rem; }
+  table.membership-table :is(th, td):nth-child(7) { width: 15rem; }
+
+  table.membership-table tbody td:nth-child(1),
+  table.membership-table tbody td:nth-child(4),
+  table.membership-table tbody td:nth-child(6) {
+    white-space: nowrap;
+  }
+
+  table td .gym-button {
+    min-height: 2.25rem;
+    max-width: 100%;
+    height: auto;
+    flex: 0 1 auto;
+    padding-inline: 0.65rem;
+    font-size: var(--gym-font-size-small, 13px);
+    text-align: center;
+    line-height: 1.25;
+    white-space: normal;
+    overflow-wrap: break-word;
+  }
+
+  table td > .gym-button {
+    margin-inline: auto;
+  }
+
+  table td > .flex:has(> .gym-button) {
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+    gap: 0.4rem;
+  }
+
+  /* Keep every action visibly colored, including outline/ghost/secondary actions. */
+  .gym-button[data-variant='secondary'],
+  .gym-button[data-variant='outline'],
+  .gym-button[data-variant='ghost'] {
+    border-color: rgb(var(--gym-primary-rgb) / 0.34);
+    background-color: var(--gym-primary-soft);
+    color: var(--gym-primary);
+  }
+
+  .gym-button[data-variant='ghost'] {
+    border-color: transparent;
+    background-color: rgb(var(--gym-primary-rgb) / 0.11);
+  }
+
+  .gym-button[data-variant='secondary']:not(:disabled):hover,
+  .gym-button[data-variant='outline']:not(:disabled):hover,
+  .gym-button[data-variant='ghost']:not(:disabled):hover {
+    border-color: var(--gym-primary);
+    background-color: var(--gym-primary);
+    color: var(--gym-primary-foreground);
+  }
+
+  .gym-button[data-variant='secondary']:disabled,
+  .gym-button[data-variant='outline']:disabled,
+  .gym-button[data-variant='ghost']:disabled {
+    border-color: var(--gym-border);
+    background-color: var(--gym-button-disabled-bg);
+    color: var(--gym-button-disabled-text);
+  }
+
+  table td [data-tone] {
+    min-height: 1.65rem;
+    padding: 0.2rem 0.65rem;
+    border-radius: 999px;
+    font-size: var(--gym-font-size-small, 13px);
+    line-height: 1rem;
+  }
+}

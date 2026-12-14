@@ -1,0 +1,27 @@
+{
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": {
+    "module": "CommonJS",
+    "moduleResolution": "Node",
+    "types": ["node"],
+    "rootDir": ".",
+    "outDir": "dist/main",
+    "sourceMap": true,
+    "declaration": false,
+    "noEmit": false
+  },
+  "include": [
+    "src/main/**/*.ts",
+    "src/preload/**/*.ts",
+    "src/shared/**/*.ts",
+    "src/domain/**/*.ts",
+    "src/db/**/*.ts",
+    "src/application/**/*.ts",
+    "src/security/**/*.ts",
+    "src/infrastructure/**/*.ts",
+    "src/reporting/**/*.ts",
+    "src/integration/**/*.ts",
+    "scripts/**/*.ts"
+  ],
+  "exclude": ["src/renderer", "node_modules", "dist"]
+}

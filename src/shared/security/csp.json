@@ -1,0 +1,17 @@
+{
+  "directives": [
+    { "name": "default-src", "sources": ["'self'"], "devLoopback": true },
+    { "name": "script-src", "sources": ["'self'"], "devLoopback": true },
+    { "name": "style-src", "sources": ["'self'", "'unsafe-inline'"], "devLoopback": true },
+    { "name": "font-src", "sources": ["'self'", "data:"] },
+    { "name": "img-src", "sources": ["'self'", "data:", "blob:"] },
+    { "name": "connect-src", "sources": ["'self'"], "devLoopback": true, "devWebSocket": true },
+    { "name": "media-src", "sources": ["'self'", "blob:"] },
+    { "name": "worker-src", "sources": ["'self'", "blob:"] },
+    { "name": "object-src", "sources": ["'none'"] },
+    { "name": "base-uri", "sources": ["'self'"] },
+    { "name": "form-action", "sources": ["'none'"] },
+    { "name": "frame-src", "sources": ["'none'"] },
+    { "name": "frame-ancestors", "sources": ["'none'"] }
+  ]
+}

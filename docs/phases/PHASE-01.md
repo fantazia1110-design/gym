@@ -1,0 +1,27 @@
+# تقرير المرحلة PHASE 01 — إنشاء المشروع والبنية الأساسية
+
+- **المرحلة:** PHASE 1 — إنشاء المشروع وتهيئة الأدوات والعقود الأساسية.
+- **ما تم تنفيذه:**
+  - تهيئة `package.json` بالاعتماديات المطلوبة (Electron 45، React 19، TypeScript 5.9، Tailwind v4، Drizzle ORM، Zod v4، Electron Builder 26، Vitest 5، `@node-rs/argon2`، `exceljs`، `recharts`، `qrcode`، `jsbarcode`، خطوط `Cairo` و`Inter` محلية).
+  - إعداد TypeScript Strict (`strict`, `noUncheckedIndexedAccess`, `noImplicitOverride`, `noUnusedLocals/Parameters`, `useUnknownInCatchVariables`) بمسارين منفصلين: `tsconfig.node.json` (CJS لـ Main/Preload/الخدمات) و`tsconfig.web.json` (Bundler/ESM للواجهة).
+  - إعداد Vite (`base: './'` للعمل من `file://` بلا إنترنت) مع Tailwind v4 محليًا وVitest (Node + UI/jsdom).
+  - إنشاء غلاف النتائج والأخطاء `src/shared/errors.ts` مع ترجمة Zod وقيود SQLite دون تسريب SQL أو Stack أو أسرار.
+  - إنشاء سجل الوحدات (22 وحدة) وكتالوج الصلاحيات الدقيقة (145+ صلاحية) والأدوار الثمانية المدمجة + الدور المخصص عبر قاعدة البيانات.
+  - إنشاء محلل مسارات التشغيل `src/main/runtime-paths.ts`: فصل ملفات البرنامج عن قاعدة البيانات والمرفقات والسجلات ومجلد النسخ المستقل، دعم `AppData` / `ProgramData` / مسار مخصص، ورفض UNC/الشبكة ومجلد التثبيت لقاعدة SQLite.
+- **الملفات الجديدة:** `package.json`, `package-lock.json`, `.gitignore`, `tsconfig.json`, `tsconfig.base.json`, `tsconfig.node.json`, `tsconfig.web.json`, `vite.config.mts`, `vitest.config.mts`, `vitest.ui.config.mts`, `src/shared/{constants,errors,modules,permissions,ids}.ts`, `src/main/runtime-paths.ts`, `tests/setup-node.ts`, `tests/unit/phase01-foundation.test.ts`, `docs/phases/PHASE-01.md`.
+- **الملفات المعدلة:** `package.json` (إزالة تكرار `react`/`react-dom` من `devDependencies` وتحديث مسارات إعدادات `.mts`).
+- **الملفات المحذوفة وسبب الحذف:** أُعيدت تسمية `vite.config.ts` → `vite.config.mts` و`vitest.config.ts` → `vitest.config.mts` و`vitest.ui.config.ts` → `vitest.ui.config.mts` فور إنشائها؛ السبب: منع تحذير Node native TS loader لملفات ESM داخل حزمة `"type": "commonjs"` مع تحديث كل مراجعها في `package.json` (لا توجد مراجع ميتة).
+- **الجداول الجديدة أو المعدلة:** لا يوجد بعد (P03).
+- **الاختبارات التي تم تنفيذها:**
+  - `npx vitest run --config vitest.config.mts tests/unit` — 5 اختبارات (تنقية الأخطاء، فريدية الصلاحيات ومصفوفة الأدوار الثمانية + انحدار `deny=[]`، ربط الوحدات بالصلاحيات، مسارات Windows، رفض UNC ومجلد التثبيت).
+  - `npm run typecheck` — فحص مساري Node وWeb.
+  - فحص SQLite `3.51.3`: رفض `REAL` في عمود `INTEGER` داخل جدول `STRICT`، ومطابقة `FTS5 trigram` للعربية والأرقام.
+- **نتائج الاختبارات الفعلية:** **5/5 ناجحة** (~20ms للاختبارات، ~0.3s للإجمالي)، `typecheck` **ناجح**، فحص STRICT/FTS5 **ناجح**.
+- **الأخطاء المكتشفة:**
+  - `B-P01-01`: استدعاء ذاتي لا نهائي في `resolveRolePatterns` عندما تكون `deny` فارغة (`RangeError: Maximum call stack size exceeded`).
+  - `W-P01-02`: تحذير ESM/CJS عند تحميل ملفات إعداد `.ts` بواسطة Node native loader.
+- **الأخطاء التي تم إصلاحها:**
+  - `B-P01-01`: فصل `expandPatterns` غير العودية عن `resolveRolePatterns` وإضافة اختبار انحدار لحالتي `deny` فارغة وأنماط غير معروفة؛ أصبحت 5/5 ناجحة.
+  - `W-P01-02`: التحويل إلى `.mts` وتحديث الأوامر.
+- **المتبقي:** نظام التصميم والثيمات (P02) ثم قاعدة البيانات والترحيلات (P03) وبقية المراحل.
+- **قرار الانتقال للمرحلة التالية:** **ناجح — انتقال إلى PHASE 02.**

@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="150" height="57" viewBox="0 0 150 57">
+  <rect width="150" height="57" fill="#11140f"/>
+  <rect x="13" y="12" width="32" height="32" rx="9" fill="#c7f500"/>
+  <g fill="#11140f">
+    <rect x="17.2" y="24" width="2.1" height="8" rx=".8" opacity=".74"/>
+    <rect x="38.7" y="24" width="2.1" height="8" rx=".8" opacity=".74"/>
+    <rect x="21.4" y="21.5" width="2.5" height="13" rx=".9"/>
+    <rect x="33.1" y="21.5" width="2.5" height="13" rx=".9"/>
+    <rect x="24.4" y="26.2" width="8.2" height="3.1" rx="1"/>
+  </g>
+  <text x="53" y="26" fill="#f3f5ed" font-family="Arial, sans-serif" font-size="8" font-weight="700" letter-spacing=".4">GYMORA</text>
+  <text x="143" y="39" fill="#a9ad9f" font-family="Arial, sans-serif" font-size="5.2" font-weight="600" text-anchor="end" direction="rtl">جيمورا · تثبيت البرنامج</text>
+  <rect x="0" y="55" width="150" height="2" fill="#c7f500"/>
+</svg>

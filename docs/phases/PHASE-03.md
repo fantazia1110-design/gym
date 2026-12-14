@@ -1,0 +1,33 @@
+# تقرير المرحلة PHASE 03 — قاعدة البيانات وMigrations
+
+- **المرحلة:** PHASE 3 — تصميم قاعدة SQLite، تكامل Drizzle ORM، الترحيلات المرقمة القابلة للتحقق، القيود والفهارس والـ Triggers، والبذر الأساسي.
+- **ما تم تنفيذه:**
+  - محوّل `src/db/drizzle-node-sqlite.ts` مطابق لواجهة Drizzle `BetterSQLiteSession` فوق `node:sqlite` (`setReturnArrays` لفك الصفوف والـ JOIN المتداخل، ربط booleans/Date بأمان، `BEGIN IMMEDIATE` افتراضيًا، و`SAVEPOINT` للمعاملات المتداخلة مع الحفاظ على الخطأ الأصلي).
+  - مخطط Drizzle معياري (`core`, `members`, `finance`, `coaching`, `fitness`, `inventory`, `hr-ops`, `messaging-ops`) يولّد عبر `drizzle-kit` ثم `scripts/prepare-migrations.ts` ملف `migrations/0001_initial_schema.sql` بجداول `STRICT` (يمنع `REAL` في أعمدة المال `INTEGER`).
+  - `migrations/0002_search_fts.sql`: فهرس `global_search_fts` بمجزّئ `trigram` للبحث الجزئي العربي/الإنجليزي/الهاتف/الباركود دون إنترنت + `search_index_state` وفهارس `COLLATE NOCASE`.
+  - `migrations/0003_immutability_triggers.sql`: 40 Trigger تمنع تعديل/حذف `audit_logs`, `schema_migrations`, `payments`, `cash_transactions` المرحلة، `inventory_movements`, `idempotency_keys`, تواريخ الإعدادات والقواعد، أحداث الاشتراك، محاولات الحضور، الدمج، سجلات الرسائل والأحداث النظامية؛ وتفرض صحة هدف القيد العكسي (نفس الخزينة والعملة والمبلغ وعكس الاتجاه وعدم عكس عكس)، وتحصر تحديث `pending_approval` في الاعتماد/الرفض دون تغيير المبلغ، وتقفل مبالغ وبنود الفواتير المرحلة، وتمنع حذف عضو أو مستخدم له تاريخ أو دور نظام أو عملة أساسية أو ملف الجيم.
+  - `src/db/migrator.ts`: تحقق SHA-256 لكل ملف قبل الفتح/التطبيق، كشف drift بين القاعدة والحزمة، رفض قاعدة أحدث من التطبيق، تنفيذ كل ملف ذريًا مع Rollback عند الفشل، تسجيل زمن التنفيذ، وفحص `foreign_key_check` بعد الترحيل.
+  - `src/db/client.ts`: WAL، `foreign_keys=ON`, `busy_timeout`, `synchronous`, `trusted_schema=OFF`, `mmap`, `checkpoint`, `checkIntegrity(quick/full)`, `stats`, `close/reopen` للاستعادة.
+  - `src/shared/settings/policies.ts`: 12 مجموعة قواعد عمل بمخططات Zod وافتراضيات موثقة (اشتراك/تجميد/خصم/استرداد/حضور/عمولة/موافقات/تنبيهات/محاسبة/نسخ/أمان/POS).
+  - `src/db/seed.ts`: بذر Idempotent لا يمس تخصيصات الأدوار غير المالك، ويضمن اكتمال صلاحيات Owner، ولا يفعّل عملات أجنبية بسعر صرف وهمي.
+  - `src/domain/text/normalize.ts`: تطبيع عربي (تشكيل/تطويل/همزات/ة/ى/أرقام مشرقية)، تحويل هاتف مصري إلى E.164، وبناء استعلام FTS مقتبس يمنع حقن صيغة `MATCH`.
+- **الملفات الجديدة:** `drizzle.config.mts`, `migrations/drizzle/{0000_initial_schema.sql,meta/*}`, `migrations/{0001_initial_schema,0002_search_fts,0003_immutability_triggers}.sql`, `migrations/manifest.json`, `scripts/{prepare-migrations,verify-migrations}.ts`, `src/db/{drizzle-node-sqlite,migrator,client,seed}.ts`, `src/db/schema/{helpers,core,members,finance,coaching,fitness,inventory,hr-ops,messaging-ops,index}.ts`, `src/shared/settings/policies.ts`, `src/domain/text/normalize.ts`, `tests/helpers/test-db.ts`, `tests/db/{schema-migrations,constraints-triggers}.test.ts`, `docs/phases/PHASE-03.md`, `docs/reports/database-test-report.md`.
+- **الملفات المعدلة:** `package.json` / `package-lock.json` (`drizzle-kit@0.31.11`), `src/db/schema/finance.ts` (إسقاط `reversed_by_*` ليصبح القيد المرحل غير معدَّل تمامًا).
+- **الملفات المحذوفة وسبب الحذف:** أُعيد توليد `migrations/drizzle/0000_initial_schema.sql` ولقطته المؤقتة مرة واحدة قبل إصدار `0001` بعد إسقاط عمودَي `reversed_by_*`؛ السبب: منع أي UPDATE على القيود المرحلة بدل تتبع العكس في القيد الأصلي. حُذفت دالة مساعدة مؤقتة غير مستخدمة من `seed.ts` قبل اعتمادها (لا كود ميت).
+- **الجداول الجديدة أو المعدلة:** 92 جدول مجال + `schema_migrations` + `search_index_state` + `global_search_fts` (94 جدولًا عاديًا STRICT، و99 باحتساب جداول FTS الظلية)، 199 فهرسًا ثانويًا معلنًا (295 شاملة فهارس القيود التلقائية)، 40 Trigger.
+- **الاختبارات التي تم تنفيذها:**
+  - `tests/db/schema-migrations.test.ts` (7 اختبارات): ترحيل نظيف v3 + STRICT + WAL + سلامة كاملة؛ عدم التكرار ونداء `beforeMigrate` فقط عند وجود pending؛ كشف تعديل ملف الحزمة؛ كشف drift بين القاعدة والحزمة؛ Rollback ذري لترحيل `0004_bad` فاشل دون بقاء جدوله أو سجله؛ رفض `10.5` في `opening_balance_minor`؛ بذر متكرر يحافظ على تخصيص دور الاستقبال ويضمن كامل صلاحيات Owner.
+  - `tests/db/constraints-triggers.test.ts` (5 اختبارات): FK/UNIQUE/CHECK/ولي أمر القاصر/سقف المدفوع/منع تكرار حضور مفتوح جزئيًا؛ حماية audit/payments/cash/schema من UPDATE/DELETE ومنع العكس الخاطئ والمكرر؛ حصر انتقال `pending_approval`؛ قفل مبالغ وبنود الفاتورة ومنع حذف عضو له تاريخ؛ FTS5 العربي والهاتف والرقم الجزئي وتعقيم `MATCH`.
+  - `npm run verify:migrations` و`npx tsx scripts/prepare-migrations.ts --check` و`npm run typecheck`.
+- **نتائج الاختبارات الفعلية:**
+  - اختبارات DB: **12/12 ناجحة**؛ مع اختبارات P01/P02: **23/23 ناجحة** (~2.64s).
+  - `verify:migrations`: `ok=true`, SQLite `3.51.3`, `0001=13ms`, `0002=1ms`, `0003=2ms`, `quickCheckMs=1.87`, `fullCheckMs=1.94`, `elapsedMs=143.89`, `integrityOk=true`, `foreignKeysOk=true`.
+  - `typecheck` و`prepare-migrations --check`: ناجحان.
+- **الأخطاء المكتشفة:**
+  - `B-P03-01`: استيراد `paymentMethods` ناقص في `inventory.ts`.
+  - `B-P03-02`: `PRAGMA sqlite_version()` غير صالحة (`near ")": syntax error`).
+  - `B-P03-03`: حقول `reversed_by_*` كانت ستتطلب UPDATE على القيد المرحل.
+  - `T-P03-04`: اختبار drift كان يقرأ `migrationsDir` الأصلي بدل النسخة المعدلة، واستُخدم `require` لملف TS داخل Vitest.
+- **الأخطاء التي تم إصلاحها:** `B-P03-01` بإضافة الاستيراد؛ `B-P03-02` بـ `SELECT sqlite_version()`؛ `B-P03-03` بإعادة التصميم قبل الإصدار وفرض Triggers العكس؛ `T-P03-04` بتمرير `dir` إلى `getMigrationStatus` واستخدام ESM imports.
+- **المتبقي:** عند أي تغيير مخطط لاحق قبل الإصدار النهائي يُعاد توليد `0001` ما لم توجد قاعدة مستخدم؛ بعد الإصدار تُضاف `0004_*.sql` فقط (يمنع `prepare-migrations.ts` تعديل `0001` دون `--rebuild-initial` الصريح).
+- **قرار الانتقال للمرحلة التالية:** **ناجح — انتقال إلى PHASE 04** بعد بناء نواة الأمان والمعاملات اللازمة للمعالج.
