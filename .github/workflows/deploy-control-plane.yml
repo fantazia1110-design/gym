@@ -1,6 +1,12 @@
 name: Deploy Cloudflare control plane
 
 on:
+  push:
+    branches:
+      - arena/61fa3c0c-gym
+    paths:
+      - 'control-plane/**'
+      - '.github/workflows/deploy-control-plane.yml'
   workflow_dispatch:
 
 permissions:
@@ -8,6 +14,7 @@ permissions:
 
 jobs:
   deploy:
+    if: github.event_name == 'workflow_dispatch' || startsWith(github.event.head_commit.message, '[deploy-control-plane]')
     runs-on: ubuntu-latest
     steps:
       - name: Check out source
