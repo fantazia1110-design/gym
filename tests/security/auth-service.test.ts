@@ -6,6 +6,7 @@ import { asc, eq } from 'drizzle-orm';
 import { createMainServices, type MainServices } from '../../src/main/service-container';
 import { resolveRuntimePaths } from '../../src/main/runtime-paths';
 import { AuthService, fingerprintSessionToken } from '../../src/application/auth/auth-service';
+import type { RememberedSessionVault } from '../../src/main/remembered-session-vault';
 import { auditLogs, sessions, userPermissions, users } from '../../src/db/schema';
 import { AppError } from '../../src/shared/errors';
 import { hashPassword } from '../../src/security/password';
@@ -118,6 +119,49 @@ describe('P05 core — AuthService sessions, throttling, lock/unlock, one-time r
     const chain = verifyAuditChain(h.svc.db.orm.select().from(auditLogs).orderBy(asc(auditLogs.seq)).all());
     expect(chain.valid).toBe(true);
     expect(chain.checked).toBeGreaterThanOrEqual(5);
+  });
+
+  it('restores an opted-in remembered session and clears it on logout', async () => {
+    let savedToken: string | null = null;
+    const vault: RememberedSessionVault = {
+      read: () => savedToken,
+      write: (token) => { savedToken = token; },
+      clear: () => { savedToken = null; },
+    };
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'gym-auth-remembered-test-'));
+    roots.push(root);
+    const paths = resolveRuntimePaths({
+      platform: process.platform,
+      appDataDir: path.join(root, 'appdata'),
+      userHomeDir: path.join(root, 'home'),
+      installDir: path.join(root, 'install'),
+      env: { GYM_DATA_DIR: path.join(root, 'data'), GYM_BACKUP_DIR: path.join(root, 'backups') },
+    });
+    const options = {
+      appVersion: '1.0.0-test', migrationsDir, now: () => new Date(T0), rememberedSessionVault: vault,
+    };
+    let svc = await createMainServices(paths, options);
+    services.push(svc);
+    await svc.bootstrap.completeFirstRun(testFirstRunPayload(paths.backupDir));
+
+    const login = await svc.handlers['auth.login']({ username: 'gym.owner', password: TEST_OWNER_PASSWORD, remember: true });
+    expect(savedToken).toBe(login.token);
+    svc.close();
+    services.splice(services.indexOf(svc), 1);
+    svc = await createMainServices(paths, options);
+    services.push(svc);
+
+    const restored = svc.handlers['auth.restoreRemembered']({});
+    expect(restored?.token).toBe(login.token);
+    expect(restored?.user.username).toBe('gym.owner');
+
+    svc.handlers['auth.lock']({ sessionToken: login.token });
+    const lockedRestore = svc.handlers['auth.restoreRemembered']({});
+    expect(lockedRestore?.session.locked).toBe(true);
+
+    svc.handlers['auth.logout']({ sessionToken: login.token });
+    expect(savedToken).toBeNull();
+    expect(svc.handlers['auth.restoreRemembered']({})).toBeNull();
   });
 
   it('allows passwordless preview sessions only when the isolated preview runtime explicitly enables them', async () => {

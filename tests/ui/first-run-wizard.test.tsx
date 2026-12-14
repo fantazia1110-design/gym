@@ -12,6 +12,7 @@ import type { BootstrapInfoDto, FirstRunResultDto, GymBridge, SetupPreflightDto 
 import { BUILT_IN_THEMES } from '@shared/design-tokens';
 import { fail, ok } from '@shared/errors';
 import { FirstRunWizard } from '@renderer/features/setup/FirstRunWizard';
+import { LocalAccountWelcome } from '@renderer/features/setup/LocalAccountWelcome';
 import { I18nProvider } from '@renderer/i18n/I18nProvider';
 import { ThemeProvider } from '@renderer/theme/ThemeProvider';
 
@@ -183,6 +184,7 @@ describe('FirstRunWizard UI', () => {
     let submitted: unknown;
     const { invoke } = installBridge({ onComplete: (p) => { submitted = p; } });
     const { onCompleted } = renderWizard();
+    expect(screen.getByText('لم نعثر على حساب محفوظ على هذا الجهاز')).toBeInTheDocument();
 
     await advanceThroughSteps(user);
 
@@ -272,6 +274,24 @@ describe('FirstRunWizard UI', () => {
     expect(screen.getByRole('heading', { name: 'حماية البيانات والنسخة الأولى', level: 2 })).toBeInTheDocument();
     expect(screen.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '80');
     expect(screen.getByLabelText('كلمة مرور المالك')).toHaveAttribute('id', 'resume-owner-password');
+  });
+
+  it('offers existing-local-account and new-account choices and explains missing prior data', async () => {
+    const user = userEvent.setup();
+    const onCreateAccount = vi.fn();
+    render(
+      <I18nProvider initialLocale="ar">
+        <ThemeProvider initialThemeKey="dark-professional">
+          <LocalAccountWelcome onCreateAccount={onCreateAccount} />
+        </ThemeProvider>
+      </I18nProvider>,
+    );
+
+    await user.click(screen.getByRole('button', { name: /لدي حساب سابق على هذا الجهاز/ }));
+    expect(await screen.findByText(/لم نعثر على بيانات الحساب السابق/)).toBeInTheDocument();
+    expect(screen.getByText(/لا تتم مزامنتها عبر السحابة/)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /إنشاء حساب جديد على هذا الجهاز/ }));
+    expect(onCreateAccount).toHaveBeenCalledOnce();
   });
 
   it('validates the saved Owner password and resumes only the pending backup', async () => {

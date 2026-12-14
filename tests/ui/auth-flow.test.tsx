@@ -119,6 +119,8 @@ describe('Sign-in, lock/unlock, live backups & Owner recovery UI', () => {
     expect(await screen.findByRole('heading', { name: 'تسجيل الدخول' })).toBeInTheDocument();
 
     await user.type(screen.getByLabelText('اسم المستخدم'), 'gym.owner');
+    expect(screen.getByText('بيانات ناديك محفوظة على هذا الجهاز')).toBeInTheDocument();
+    await user.click(screen.getByRole('checkbox', { name: /تذكّرني على هذا الجهاز/u }));
     await user.type(screen.getByLabelText('كلمة المرور'), 'wrong-pass');
     await user.click(screen.getByRole('button', { name: 'دخول' }));
     expect((await screen.findByRole('alert')).textContent).toContain('اسم المستخدم أو كلمة المرور غير صحيحة.');
@@ -129,6 +131,9 @@ describe('Sign-in, lock/unlock, live backups & Owner recovery UI', () => {
     await user.type(screen.getByLabelText('كلمة المرور'), 'N7!kQ9-vR2-mX4');
     await user.click(screen.getByRole('button', { name: 'دخول' }));
 
+    expect(invoke).toHaveBeenCalledWith('auth.login', {
+      username: 'gym.owner', password: 'N7!kQ9-vR2-mX4', remember: true,
+    });
     expect(await screen.findByRole('heading', { name: 'لوحة التحكم' })).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'الإعدادات' }));
     await user.click(within(screen.getByRole('navigation', { name: 'أقسام الإعدادات' })).getByRole('button', { name: 'النسخ الاحتياطي' }));
@@ -167,6 +172,30 @@ describe('Sign-in, lock/unlock, live backups & Owner recovery UI', () => {
     await user.click(screen.getByRole('button', { name: 'تسجيل الخروج' }));
     expect(await screen.findByRole('heading', { name: 'تسجيل الدخول' })).toBeInTheDocument();
     expect(invoke).toHaveBeenCalledWith('auth.logout', { sessionToken: 'tok-login-abcdefghijklmnopqrstuvwxyz' });
+  });
+
+  it('restores an opted-in desktop session automatically after app startup', async () => {
+    const info = { ...readyInfo(), platform: 'win32' };
+    const restored = makeAuth('tok-remembered-session-abcdefghijklmnopqrstuvwxyz');
+    const invoke = vi.fn(async (command: string) => {
+      if (command === 'app.getBootstrap') return ok(info);
+      if (command === 'auth.restoreRemembered') return ok(restored);
+      if (command === 'dashboard.summary') return ok({
+        range: { fromDate: '2026-12-01', toDate: '2026-12-10', today: '2026-12-10' },
+        members: { total: 0, active: 0, inactive: 0, newInRange: 0 },
+        attendance: { today: 0, insideNow: 0 },
+        memberships: { active: 0, expiringIn7Days: 0, expired: 0 },
+        finance: { cashInMinor: 0, cashOutMinor: 0, netCashMovementMinor: 0, outstandingReceivablesMinor: 0 },
+      });
+      return fail({ code: 'UNKNOWN_COMMAND', message: command });
+    });
+    window.gym = { platform: 'win32', invoke, onEvent: () => () => undefined } as unknown as GymBridge;
+
+    render(<App />);
+
+    expect(await screen.findByRole('heading', { name: 'لوحة التحكم' })).toBeInTheDocument();
+    expect(invoke).toHaveBeenCalledWith('auth.restoreRemembered', {});
+    expect(screen.queryByRole('heading', { name: 'تسجيل الدخول' })).not.toBeInTheDocument();
   });
 
   it('recovers Owner with one-time key, shows rotated key once, and switches UI to English LTR', async () => {

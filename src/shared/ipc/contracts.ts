@@ -70,7 +70,9 @@ export const IPC_COMMANDS = {
   'auth.login': z.object({
     username: z.string().trim().min(1).max(80),
     password: z.string().min(1).max(256),
+    remember: z.boolean().optional(),
   }).strict(),
+  'auth.restoreRemembered': emptyInput,
   'auth.me': z.object({ sessionToken: sessionTokenInput }).strict(),
   'auth.logout': z.object({ sessionToken: z.string().max(200) }).strict(),
   'auth.lock': z.object({ sessionToken: sessionTokenInput }).strict(),
@@ -621,6 +623,7 @@ export interface IpcCommandOutputs {
   'setup.complete': FirstRunResultDto;
   'setup.resumeFirstBackup': FirstRunResultDto;
   'auth.login': AuthResultDto;
+  'auth.restoreRemembered': AuthResultDto | null;
   'auth.me': AuthResultDto;
   'auth.logout': { loggedOut: true };
   'auth.lock': SessionDto;

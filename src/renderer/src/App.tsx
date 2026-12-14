@@ -6,6 +6,7 @@ import { Alert, BrandLockup, BrandMark, Button, Card, Spinner } from '@renderer/
 import { SignInScreen } from '@renderer/features/auth/SignInScreen';
 import { WorkspaceHome } from '@renderer/features/home/WorkspaceHome';
 import { FirstRunWizard } from '@renderer/features/setup/FirstRunWizard';
+import { LocalAccountWelcome } from '@renderer/features/setup/LocalAccountWelcome';
 import { LicenseActivation } from '@renderer/features/licensing/LicenseActivation';
 import { I18nProvider, useI18n } from '@renderer/i18n/I18nProvider';
 import { callIpc, errorPayloadOf, hasBridge } from '@renderer/lib/bridge';
@@ -17,7 +18,7 @@ type LoadState =
   | { phase: 'error'; error: ErrorPayload }
   | { phase: 'ready'; info: BootstrapInfoDto };
 
-const PREVIEW_AUTO_LOGIN = import.meta.env.DEV && import.meta.env.VITE_BROWSER_PREVIEW === 'true';
+const PREVIEW_AUTO_LOGIN = import.meta.env.DEV && import.meta.env.VITE_BROWSER_PREVIEW === 'true' && new URLSearchParams(window.location.search).get('showAuth') !== '1';
 const POINTER_FOLLOW_SELECTOR = [
   '.gym-button:not(:disabled)', '.gym-nav-item:not([aria-disabled="true"])', '.gym-hero', '.surface-card', '.card-interactive',
   '.dashboard-stat', '.icon-tile', '.control-base:not(:disabled)', 'a[href]',
@@ -29,11 +30,14 @@ function AppInner() {
   const { setThemeKey, setDensity, mouseEffectsEnabled } = useTheme();
   const [state, setState] = useState<LoadState>({ phase: 'loading' });
   const [completed, setCompleted] = useState<FirstRunResultDto | null>(null);
-  // Bearer token lives only in renderer memory (never localStorage/URL/logs); reload requires sign-in.
+  const [accountChoiceResolved, setAccountChoiceResolved] = useState(false);
+  // Bearer token stays in memory only; remembered-session restore is performed through the secure Main-side vault.
   const [auth, setAuth] = useState<AuthResultDto | null>(null);
   const [licenseStatus, setLicenseStatus] = useState<LicenseStatusDto | null>(null);
   const [previewLoginFailed, setPreviewLoginFailed] = useState(false);
+  const [rememberedRestoreStatus, setRememberedRestoreStatus] = useState<'pending' | 'done'>('pending');
   const previewLoginRequested = useRef(false);
+  const rememberedRestoreRequested = useRef(false);
   const appliedPersistedDefaults = useRef(false);
 
   useEffect(() => {
@@ -147,6 +151,21 @@ function AppInner() {
 
   useEffect(() => {
     if (
+      state.phase !== 'ready' || !state.info.setup.setupCompleted ||
+      PREVIEW_AUTO_LOGIN || rememberedRestoreRequested.current
+    ) return;
+    rememberedRestoreRequested.current = true;
+    setRememberedRestoreStatus('pending');
+    let mounted = true;
+    void callIpc('auth.restoreRemembered', {})
+      .then((result) => { if (mounted && result) setAuth(result); })
+      .catch(() => undefined)
+      .finally(() => { if (mounted) setRememberedRestoreStatus('done'); });
+    return () => { mounted = false; };
+  }, [state]);
+
+  useEffect(() => {
+    if (
       !PREVIEW_AUTO_LOGIN || state.phase !== 'ready' || !state.info.setup.setupCompleted || auth ||
       previewLoginFailed || previewLoginRequested.current
     ) return;
@@ -173,13 +192,15 @@ function AppInner() {
       ? state.phase
       : !state.info.setup.setupCompleted
         ? 'setup'
-        : PREVIEW_AUTO_LOGIN && !auth && !previewLoginFailed
+        : !auth && !PREVIEW_AUTO_LOGIN && rememberedRestoreStatus !== 'done'
           ? 'loading'
-          : !auth
-            ? 'sign-in'
-          : auth.session.locked
-            ? 'locked'
-            : 'workspace';
+          : PREVIEW_AUTO_LOGIN && !auth && !previewLoginFailed
+            ? 'loading'
+            : !auth
+              ? 'sign-in'
+            : auth.session.locked
+              ? 'locked'
+              : 'workspace';
 
   // Top-level screen switches (sign-in <-> workspace <-> locked) also start from the top of [data-app-scroll].
   useEffect(() => {
@@ -235,6 +256,12 @@ function AppInner() {
   }
 
   const info = state.info;
+  if (
+    !info.setup.setupCompleted && !info.setup.hasOwner && !info.setup.pendingFirstBackup &&
+    !accountChoiceResolved && !PREVIEW_AUTO_LOGIN
+  ) {
+    return <LocalAccountWelcome onCreateAccount={() => setAccountChoiceResolved(true)} />;
+  }
   if (!info.setup.setupCompleted) {
     return (
       <FirstRunWizard

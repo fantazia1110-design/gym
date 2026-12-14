@@ -5,6 +5,7 @@ import { createMainServices, createResilientCommandHandlers, type MainServices }
 import { dispatchIpcCommand, type CommandHandlers } from '../src/main/ipc/router';
 import { resolveRuntimePaths, type RuntimePaths } from '../src/main/runtime-paths';
 import { sidecarPathFor } from '../src/shared/backup/manifest';
+import { createPreviewSessionVault } from './preview-session-vault';
 import { toErrorPayload, type ErrorPayload } from '../src/shared/errors';
 import { IPC_PAYLOAD_MAX_CHARS } from '../src/shared/ipc/contracts';
 
@@ -109,6 +110,7 @@ export async function createPreviewRuntime(options: {
 }): Promise<PreviewRuntime> {
   const root = assertIsolatedPreviewRoot(path.join(options.repoRoot, PREVIEW_RELATIVE_ROOT), options.repoRoot);
   let services: MainServices | null = null;
+  const rememberedSessionVault = createPreviewSessionVault(path.join(root, 'remembered-session.enc'));
   let startupError: ErrorPayload | null = null;
   let activePaths: RuntimePaths | null = null;
   let queue: Promise<unknown> = Promise.resolve();
@@ -131,6 +133,7 @@ export async function createPreviewRuntime(options: {
         migrationsDir: options.migrationsDir,
         platform: 'browser-preview',
         allowPreviewLogin: true,
+        rememberedSessionVault,
       });
       services = svc;
       startupError = null;

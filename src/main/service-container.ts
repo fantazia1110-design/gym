@@ -60,6 +60,7 @@ import { validatePasswordStrength } from '../security/password';
 import { requirePermission, SYSTEM_ACTOR, type Actor } from '../security/rbac';
 import { DEFAULT_THEME_KEY } from '../shared/design-tokens/presets';
 import type { RuntimePaths } from './runtime-paths';
+import type { RememberedSessionVault } from './remembered-session-vault';
 
 export interface MainServices {
   paths: RuntimePaths;
@@ -83,6 +84,7 @@ export interface MainServicesOptions {
   platform?: string;
   now?: () => Date;
   allowPreviewLogin?: boolean;
+  rememberedSessionVault?: RememberedSessionVault;
   selectBackupDirectory?: (defaultPath: string) => Promise<string | null>;
 }
 
@@ -369,6 +371,26 @@ export async function createMainServices(paths: RuntimePaths, options: MainServi
       },
     };
   };
+  const restoreRememberedSession = (): AuthResultDto | null => {
+    const vault = options.rememberedSessionVault;
+    const token = vault?.read();
+    if (!vault || !token) return null;
+    try {
+      let resolved: ReturnType<AuthService['resolveSession']>;
+      try {
+        resolved = auth.resolveSession(token, { touch: false, allowLocked: true });
+      } catch (error) {
+        // A long idle period may lock the session during the first resolution; resolve it again
+        // so the renderer can show the normal password-unlock screen instead of losing the session.
+        if (!(error instanceof AppError) || error.code !== 'SESSION_LOCKED') throw error;
+        resolved = auth.resolveSession(token, { touch: false, allowLocked: true });
+      }
+      return toAuthDto({ token, actor: resolved.actor, session: resolved.session, mustChangePassword: resolved.user.mustChangePassword });
+    } catch {
+      vault.clear();
+      return null;
+    }
+  };
   const requireSessionActor = (token: string | undefined, permission: string): Actor => {
     if (!token) throw new AppError('UNAUTHENTICATED', 'Sign in is required to perform this action.');
     const { actor } = auth.resolveSession(token);
@@ -423,7 +445,24 @@ export async function createMainServices(paths: RuntimePaths, options: MainServi
         backup: toVerifiedBackupDto(r.backup),
       };
     },
-    'auth.login': async (p) => toAuthDto(await auth.login(p)),
+    'auth.login': async ({ remember, ...credentials }) => {
+      const result = await auth.login(credentials);
+      if (remember && options.rememberedSessionVault) {
+        try {
+          options.rememberedSessionVault.write(result.token);
+        } catch {
+          auth.logout(result.token);
+          throw new AppError('STATE_CONFLICT', 'Secure remember-me storage is unavailable. Sign in without selecting remember me.');
+        }
+      } else if (remember && !options.allowPreviewLogin) {
+        auth.logout(result.token);
+        throw new AppError('STATE_CONFLICT', 'Secure remember-me storage is unavailable. Sign in without selecting remember me.');
+      } else if (!remember) {
+        options.rememberedSessionVault?.clear();
+      }
+      return toAuthDto(result);
+    },
+    'auth.restoreRemembered': () => restoreRememberedSession(),
     'auth.me': ({ sessionToken }) => {
       const r = auth.resolveSession(sessionToken);
       return toAuthDto({
@@ -435,11 +474,17 @@ export async function createMainServices(paths: RuntimePaths, options: MainServi
     },
     'auth.logout': ({ sessionToken }) => {
       auth.logout(sessionToken);
+      options.rememberedSessionVault?.clear();
       return { loggedOut: true as const };
     },
+
     'auth.lock': ({ sessionToken }) => toSessionDto(auth.lock(sessionToken)),
     'auth.unlock': async ({ sessionToken, password }) => toAuthDto(await auth.unlock(sessionToken, password)),
-    'auth.recoverOwner': (p) => auth.recoverOwner(p),
+    'auth.recoverOwner': (p) => {
+      const result = auth.recoverOwner(p);
+      options.rememberedSessionVault?.clear();
+      return result;
+    },
     'backups.list': ({ sessionToken, limit }): BackupRecordDto[] => {
       requireSessionActor(sessionToken, 'backups:view');
       return backups.list(limit ?? 100).map(toBackupRecordDto);
@@ -676,6 +721,7 @@ export function createResilientCommandHandlers(deps: ResilientHandlersDeps): Com
     'setup.complete': (p) => requireServices().handlers['setup.complete'](p),
     'setup.resumeFirstBackup': (p) => requireServices().handlers['setup.resumeFirstBackup'](p),
     'auth.login': (p) => requireServices().handlers['auth.login'](p),
+    'auth.restoreRemembered': (p) => requireServices().handlers['auth.restoreRemembered'](p),
     'auth.me': (p) => requireServices().handlers['auth.me'](p),
     'auth.logout': (p) => requireServices().handlers['auth.logout'](p),
     'auth.lock': (p) => requireServices().handlers['auth.lock'](p),

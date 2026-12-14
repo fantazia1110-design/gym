@@ -408,6 +408,11 @@ export function FirstRunWizard({ info, onCompleted }: Props) {
         </div>
 
         <main className="flex min-w-0 flex-col gap-3">
+          {!resuming && !info.setup.hasOwner ? (
+            <Alert tone="info" title={t('setup.newLocalAccountTitle')}>
+              {t('setup.newLocalAccountBody')}
+            </Alert>
+          ) : null}
           {resuming ? <Alert tone="warning" title={t('setup.resumeNotice')} /> : null}
           {globalError ? (
             <Alert tone="danger" title={globalError.code === 'VALIDATION_ERROR' ? t('setup.validationTitle') : globalError.code}>

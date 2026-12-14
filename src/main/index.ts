@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { BrowserWindow, Menu, app, dialog, ipcMain, session, type OpenDialogOptions } from 'electron';
+import { BrowserWindow, Menu, app, dialog, ipcMain, safeStorage, session, type OpenDialogOptions } from 'electron';
 import { defaultMigrationsDir } from '../db/client';
 import { getDefaultTheme } from '../shared/design-tokens/presets';
 import { toErrorPayload } from '../shared/errors';
@@ -10,6 +10,7 @@ import { resolveRuntimePaths } from './runtime-paths';
 import { createMainServices, createResilientCommandHandlers, type MainServices } from './service-container';
 import { AppUpdateController } from './app-updater';
 import { LicenseController } from './license-controller';
+import { createRememberedSessionVault } from './remembered-session-vault';
 import { GYM_LICENSE_CHANNEL, GYM_LICENSE_EVENT_CHANNEL, GYM_UPDATE_CHANNEL, GYM_UPDATE_EVENT_CHANNEL, type AppUpdateAction, type AppUpdateState } from '../shared/ipc/contracts';
 import { applyContentSecurityPolicy, hardenWebContents, isTrustedRendererUrl } from './window-security';
 import { todayInTimezone } from '../domain/dates/gym-date';
@@ -116,6 +117,10 @@ async function initServices(): Promise<MainServices> {
     const svc = await createMainServices(paths, {
       appVersion: app.getVersion(),
       migrationsDir: defaultMigrationsDir(),
+      rememberedSessionVault: createRememberedSessionVault(
+        path.join(app.getPath('userData'), 'remembered-session.bin'),
+        safeStorage,
+      ),
       selectBackupDirectory: async (defaultPath) => {
         const options: OpenDialogOptions = {
           title: 'اختيار مجلد النسخ الاحتياطية',

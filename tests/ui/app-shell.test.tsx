@@ -52,6 +52,7 @@ describe('App shell & setup completion edge states', () => {
 
     await user.click(screen.getByRole('button', { name: 'إعادة المحاولة' }));
     expect(invoke).toHaveBeenCalledWith('app.retryStartup', {});
+    await user.click(await screen.findByRole('button', { name: /Create a new account/ }));
     expect(await screen.findByRole('heading', { name: 'Gym profile & schedule', level: 2 })).toBeInTheDocument();
     expect(document.documentElement.dir).toBe('ltr');
     expect(document.documentElement.lang).toBe('en');
