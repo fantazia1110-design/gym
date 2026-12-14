@@ -1,9 +1,10 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { AuthService, type LoginResult } from '../application/auth/auth-service';
+import { purgeMemberHistory } from '../application/members/member-purge';
 import { BusinessRulesService } from '../application/business-rules';
 import { DashboardService } from '../application/dashboard/dashboard-service';
 import { MembersService } from '../application/members/members-service';
@@ -57,6 +58,7 @@ import {
 } from '../shared/setup/wizard';
 import { todayInTimezone, zonedParts } from '../domain/dates/gym-date';
 import { validatePasswordStrength } from '../security/password';
+import { DATA_MANAGEMENT_ACTIONS } from '../shared/settings/data-management';
 import { requirePermission, SYSTEM_ACTOR, type Actor } from '../security/rbac';
 import { DEFAULT_THEME_KEY } from '../shared/design-tokens/presets';
 import type { RuntimePaths } from './runtime-paths';
@@ -86,6 +88,7 @@ export interface MainServicesOptions {
   allowPreviewLogin?: boolean;
   rememberedSessionVault?: RememberedSessionVault;
   selectBackupDirectory?: (defaultPath: string) => Promise<string | null>;
+  onFactoryReset?: () => void;
 }
 
 function hasCommittedUserData(raw: import('node:sqlite').DatabaseSync): boolean {
@@ -115,6 +118,98 @@ function readJsonSetting(db: GymDatabase, key: string): string | undefined {
 
 function eqKey(key: string) {
   return eq(appSettings.key, key);
+}
+
+function listManagedFiles(rootPath: string): Array<{ absolutePath: string; relativePath: string }> {
+  if (!fs.existsSync(rootPath)) return [];
+  if (fs.lstatSync(rootPath).isSymbolicLink()) throw new AppError('STATE_CONFLICT', 'Factory reset refuses a symbolic-link attachments directory.');
+  const root = path.resolve(rootPath);
+  const files: Array<{ absolutePath: string; relativePath: string }> = [];
+  const walk = (directory: string) => {
+    for (const entry of fs.readdirSync(directory, { withFileTypes: true })) {
+      const absolutePath = path.join(directory, entry.name);
+      if (entry.isSymbolicLink()) throw new AppError('STATE_CONFLICT', 'Factory reset cannot safely archive symbolic links inside the managed attachments directory.');
+      if (entry.isDirectory()) walk(absolutePath);
+      else if (entry.isFile()) files.push({ absolutePath, relativePath: path.relative(root, absolutePath) });
+    }
+  };
+  walk(root);
+  return files;
+}
+
+function hashFile(filePath: string): Promise<{ sha256: string; sizeBytes: number }> {
+  return new Promise((resolve, reject) => {
+    const hash = createHash('sha256');
+    let sizeBytes = 0;
+    const stream = fs.createReadStream(filePath);
+    stream.on('data', (chunk: string | Buffer) => { sizeBytes += Buffer.byteLength(chunk); hash.update(chunk); });
+    stream.on('error', reject);
+    stream.on('end', () => resolve({ sha256: hash.digest('hex'), sizeBytes }));
+  });
+}
+
+async function archiveManagedFiles(rootPath: string, backupDirectory: string, backupFileName: string): Promise<string | null> {
+  const files = listManagedFiles(rootPath);
+  if (files.length === 0) return null;
+  const archiveName = `${backupFileName}.attachments`;
+  const archivePath = path.join(backupDirectory, archiveName);
+  fs.mkdirSync(archivePath, { recursive: false });
+  try {
+    const manifestFiles: Array<{ path: string; sizeBytes: number; sha256: string }> = [];
+    const mediaRoot = path.join(archivePath, 'files');
+    for (const file of files) {
+      const destination = path.resolve(mediaRoot, file.relativePath);
+      const relative = path.relative(mediaRoot, destination);
+      if (!relative || relative === '..' || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative)) {
+        throw new AppError('INTEGRITY_ERROR', 'Attachment archive path validation failed.');
+      }
+      await fs.promises.mkdir(path.dirname(destination), { recursive: true });
+      await fs.promises.copyFile(file.absolutePath, destination, fs.constants.COPYFILE_EXCL);
+      const [source, copy] = await Promise.all([hashFile(file.absolutePath), hashFile(destination)]);
+      if (source.sha256 !== copy.sha256 || source.sizeBytes !== copy.sizeBytes) {
+        throw new AppError('INTEGRITY_ERROR', 'Attachment archive verification failed.');
+      }
+      manifestFiles.push({ path: file.relativePath, sizeBytes: copy.sizeBytes, sha256: copy.sha256 });
+    }
+    fs.writeFileSync(path.join(archivePath, 'manifest.json'), JSON.stringify({
+      format: 'gym-managed-attachments-archive', version: 1, databaseBackup: backupFileName,
+      createdAt: new Date().toISOString(), files: manifestFiles,
+    }, null, 2), { flag: 'wx' });
+    return archiveName;
+  } catch (error) {
+    fs.rmSync(archivePath, { recursive: true, force: true });
+    throw error;
+  }
+}
+
+function clearManagedFiles(rootPath: string): number {
+  if (!fs.existsSync(rootPath)) return 0;
+  if (fs.lstatSync(rootPath).isSymbolicLink()) return 1;
+  let failures = 0;
+  for (const entry of fs.readdirSync(rootPath)) {
+    try { fs.rmSync(path.join(rootPath, entry), { recursive: true, force: true }); }
+    catch { failures += 1; }
+  }
+  return failures;
+}
+
+function removeManagedAttachment(attachmentsRoot: string, storagePath: string): boolean {
+  try {
+    const root = path.resolve(attachmentsRoot);
+    if (fs.existsSync(root) && fs.lstatSync(root).isSymbolicLink()) return false;
+    const target = path.resolve(root, storagePath);
+    const relative = path.relative(root, target);
+    if (!relative || relative === '..' || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative)) return false;
+    if (!fs.existsSync(target)) return true;
+    const realRoot = fs.realpathSync(root);
+    const realParent = fs.realpathSync(path.dirname(target));
+    const parentRelative = path.relative(realRoot, realParent);
+    if (parentRelative === '..' || parentRelative.startsWith(`..${path.sep}`) || path.isAbsolute(parentRelative)) return false;
+    fs.unlinkSync(target);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 /**
@@ -391,7 +486,9 @@ export async function createMainServices(paths: RuntimePaths, options: MainServi
       return null;
     }
   };
+  let dataManagementInProgress = false;
   const requireSessionActor = (token: string | undefined, permission: string): Actor => {
+    if (dataManagementInProgress) throw new AppError('STATE_CONFLICT', 'A protected data-management operation is in progress.');
     if (!token) throw new AppError('UNAUTHENTICATED', 'Sign in is required to perform this action.');
     const { actor } = auth.resolveSession(token);
     return requirePermission(actor, permission);
@@ -532,6 +629,97 @@ export async function createMainServices(paths: RuntimePaths, options: MainServi
         runtime.audit(tx, actor, { action: 'members.code_settings_updated', entityType: 'setting', entityId: 'members.code_mode', summaryAr: 'تعديل إعداد رموز الأعضاء', summaryEn: 'Update member code settings', before: { mode: previous }, after: { mode } });
       });
       return { mode };
+    },
+    'settings.dataManagement.execute': async ({ sessionToken, action, password, confirmation }) => {
+      const actor = requireSessionActor(sessionToken, 'settings:update');
+      if (actor.roleKey !== 'owner' || !actor.userId) throw new AppError('FORBIDDEN', 'Only the Owner can perform data management actions.');
+      if (confirmation !== DATA_MANAGEMENT_ACTIONS[action].confirmation) {
+        throw new AppError('VALIDATION_ERROR', 'The typed confirmation phrase does not match exactly.');
+      }
+      const reauthenticated = await auth.unlock(sessionToken, password);
+      if (reauthenticated.actor.userId !== actor.userId || reauthenticated.actor.roleKey !== 'owner') {
+        throw new AppError('FORBIDDEN', 'Owner reauthentication is required for this operation.');
+      }
+      dataManagementInProgress = true;
+      let factoryResetCompleted = false;
+      try {
+        const backup = await backups.createVerifiedBackup({
+          directory: paths.backupDir, triggerType: 'pre_destructive', actor,
+          note: action === 'customers' ? 'Before clearing all customer data' : action === 'factory' ? 'Before factory reset' : 'Before restoring default settings',
+          now: () => runtime.nowDate(),
+        });
+        const attachmentArchiveName = action === 'customers' || action === 'factory'
+          ? await archiveManagedFiles(paths.attachmentsDir, paths.backupDir, backup.fileName)
+          : null;
+        let affectedMembers = 0;
+        let attachmentFilesRemoved = 0;
+        let attachmentFileCleanupFailures = 0;
+        if (action === 'customers') {
+          const memberIds = (db.raw.prepare('SELECT id FROM members ORDER BY id').all() as Array<{ id: string }>).map((row) => row.id);
+          const storagePaths = memberIds.flatMap((memberId) => {
+            const progressIds = (db.raw.prepare('SELECT id FROM progress_photos WHERE member_id = ?').all(memberId) as Array<{ id: string }>).map((row) => row.id);
+            const attached = db.raw.prepare("SELECT storage_path AS storagePath FROM attachments WHERE owner_type = 'member' AND owner_id = ?").all(memberId) as Array<{ storagePath: string }>;
+            const progress = progressIds.flatMap((id) => db.raw.prepare("SELECT storage_path AS storagePath FROM attachments WHERE owner_type = 'progress' AND owner_id = ?").all(id) as Array<{ storagePath: string }>);
+            return [...attached, ...progress].map((row) => row.storagePath);
+          });
+          db.tx((tx) => {
+            for (const memberId of memberIds) purgeMemberHistory(db.raw, memberId);
+            runtime.audit(tx, actor, {
+              action: 'members.bulk_purged', entityType: 'member_collection', entityId: null,
+              summaryAr: 'مسح شامل لبيانات العملاء بناءً على طلب المالك', summaryEn: 'Owner-requested purge of all customer data',
+              after: { affectedMembers: memberIds.length, backupRecordId: backup.recordId },
+            });
+          });
+          affectedMembers = memberIds.length;
+          for (const storagePath of storagePaths) {
+            if (removeManagedAttachment(paths.attachmentsDir, storagePath)) attachmentFilesRemoved += 1;
+            else attachmentFileCleanupFailures += 1;
+          }
+        } else if (action === 'settings') {
+          db.tx((tx) => {
+            const keys = ['members.code_mode', 'system.time_format'];
+            const before = tx.select().from(appSettings).all().filter((row) => keys.includes(row.key));
+            for (const key of keys) tx.delete(appSettings).where(eq(appSettings.key, key)).run();
+            runtime.audit(tx, actor, {
+              action: 'settings.defaults_restored', entityType: 'setting', entityId: 'appearance_and_codes',
+              summaryAr: 'استعادة تفضيلات الرموز والتنسيق الافتراضية', summaryEn: 'Restore default code and formatting preferences',
+              before: { keys: before.map((row) => row.key) }, after: { defaults: true, backupRecordId: backup.recordId },
+            });
+          });
+        } else {
+          const retainedBackupDirectory = paths.backupDir;
+          const tableList = db.raw.prepare('PRAGMA table_list').all() as Array<{ schema: string; name: string; type: string }>;
+          const resetTables = tableList.filter((row) => row.schema === 'main' && row.type === 'table' && !row.name.startsWith('sqlite_') && !['schema_migrations', 'backup_records'].includes(row.name)).map((row) => row.name);
+          const resetVirtualTables = tableList.filter((row) => row.schema === 'main' && row.type === 'virtual' && !row.name.startsWith('sqlite_')).map((row) => row.name);
+          db.tx((tx) => {
+            const triggers = db.raw.prepare("SELECT name, sql FROM sqlite_schema WHERE type = 'trigger' AND sql IS NOT NULL").all() as Array<{ name: string; sql: string }>;
+            for (const trigger of triggers) db.raw.exec(`DROP TRIGGER \"${trigger.name.replaceAll('\"', '\"\"')}\"`);
+            try {
+              db.raw.exec('PRAGMA defer_foreign_keys = ON');
+              db.raw.prepare('UPDATE backup_records SET created_by = NULL').run();
+              for (const table of resetTables) db.raw.exec(`DELETE FROM \"${table.replaceAll('\"', '\"\"')}\"`);
+              db.raw.exec('DELETE FROM sqlite_sequence');
+              for (const table of resetVirtualTables) db.raw.exec(`DELETE FROM \"${table.replaceAll('\"', '\"\"')}\"`);
+              tx.insert(appSettings).values({ key: 'system.backup_directory', valueJson: JSON.stringify(retainedBackupDirectory), valueType: 'string', scope: 'backup', updatedBy: null, updatedAt: runtime.nowIso() }).run();
+              seedSystemData(tx);
+              // The owner row was intentionally removed; use the system identity for this final audit event.
+              runtime.audit(tx, SYSTEM_ACTOR, {
+                action: 'system.factory_reset', entityType: 'system', entityId: 'factory',
+                summaryAr: 'إعادة ضبط المصنع مع الاحتفاظ بملفات النسخ الاحتياطية', summaryEn: 'Factory reset while keeping backup files',
+                after: { backupRecordId: backup.recordId },
+              });
+            } finally {
+              for (const trigger of triggers) db.raw.exec(trigger.sql);
+            }
+          });
+          attachmentFileCleanupFailures = clearManagedFiles(paths.attachmentsDir);
+          factoryResetCompleted = true;
+          options.onFactoryReset?.();
+        }
+        return { action, affectedMembers, attachmentFilesRemoved, attachmentFileCleanupFailures, attachmentArchiveName, backupFileName: backup.fileName, restartRequired: action === 'factory' };
+      } finally {
+        if (action !== 'factory' || !factoryResetCompleted) dataManagementInProgress = false;
+      }
     },
     'club.profile.update': (input) => {
       const { sessionToken, logoImageDataUrl, ...draft } = input;
@@ -734,6 +922,7 @@ export function createResilientCommandHandlers(deps: ResilientHandlersDeps): Com
     'backups.policy.update': (p) => requireServices().handlers['backups.policy.update'](p),
     'members.codeSettings.get': (p) => requireServices().handlers['members.codeSettings.get'](p),
     'members.codeSettings.update': (p) => requireServices().handlers['members.codeSettings.update'](p),
+    'settings.dataManagement.execute': (p) => requireServices().handlers['settings.dataManagement.execute'](p),
     'club.profile.update': (p) => requireServices().handlers['club.profile.update'](p),
     'dashboard.summary': (p) => requireServices().handlers['dashboard.summary'](p),
     'finance.overview': (p) => requireServices().handlers['finance.overview'](p),

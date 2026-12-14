@@ -127,6 +127,12 @@ async function initServices(): Promise<MainServices> {
         path.join(app.getPath('userData'), 'remembered-session.bin'),
         safeStorage,
       ),
+      onFactoryReset: () => {
+        setTimeout(() => {
+          app.relaunch();
+          app.quit();
+        }, 1200);
+      },
       selectBackupDirectory: async (defaultPath) => {
         const options: OpenDialogOptions = {
           title: 'اختيار مجلد النسخ الاحتياطية',

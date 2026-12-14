@@ -25,7 +25,9 @@ export function purgeMemberHistory(raw: DatabaseSync, memberId: string): number 
   const queue: Array<{ table: string; row: Row }> = [{ table: 'members', row: first }];
   const seen = new Set([`members:${first.rowid}`]);
   // Attachments use a polymorphic owner reference instead of a foreign key.
-  const ownedAttachments = raw.prepare("SELECT rowid, * FROM attachments WHERE owner_type = 'member' AND owner_id = ?").all(memberId) as Row[];
+  const ownedAttachments = raw.prepare(`SELECT rowid, * FROM attachments
+    WHERE (owner_type = 'member' AND owner_id = ?)
+       OR (owner_type = 'progress' AND owner_id IN (SELECT id FROM progress_photos WHERE member_id = ?))`).all(memberId, memberId) as Row[];
   for (const attachment of ownedAttachments) {
     const key = `attachments:${attachment.rowid}`;
     if (!seen.has(key)) {
@@ -132,6 +134,11 @@ export function purgeMemberHistory(raw: DatabaseSync, memberId: string): number 
       throw new AppError('STATE_CONFLICT', `Member deletion is still blocked by a foreign-key reference in table ${issue.table} to ${issue.parent}.`);
     }
     const entityIds = [...new Set(nodes.map(({ row }) => row.id).filter((value): value is string => typeof value === 'string'))];
+    const hasSearchIndex = raw.prepare("SELECT name FROM sqlite_schema WHERE type = 'table' AND name = 'global_search_fts'").get();
+    if (hasSearchIndex) {
+      const removeSearchRow = raw.prepare('DELETE FROM global_search_fts WHERE entity_id = ?');
+      for (const entityId of entityIds) removeSearchRow.run(entityId);
+    }
     raw.prepare("DELETE FROM audit_logs WHERE entity_type = 'member' AND entity_id = ?").run(memberId);
     for (const entityId of entityIds) if (entityId !== memberId) raw.prepare('DELETE FROM audit_logs WHERE entity_id = ?').run(entityId);
 

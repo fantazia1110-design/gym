@@ -112,6 +112,12 @@ export const IPC_COMMANDS = {
   }).strict(),
   'members.codeSettings.get': z.object({ sessionToken: sessionTokenInput }).strict(),
   'members.codeSettings.update': z.object({ sessionToken: sessionTokenInput, mode: z.enum(['barcode', 'qr']) }).strict(),
+  'settings.dataManagement.execute': z.object({
+    sessionToken: sessionTokenInput,
+    action: z.enum(['customers', 'settings', 'factory']),
+    password: z.string().min(1).max(256),
+    confirmation: z.string().max(80),
+  }).strict(),
   'club.profile.update': z.object({
     sessionToken: sessionTokenInput,
     name: z.string().trim().min(2).max(120),
@@ -641,6 +647,7 @@ export interface IpcCommandOutputs {
   'backups.policy.update': BackupPolicySettingsDto;
   'members.codeSettings.get': { mode: MemberCodeMode };
   'members.codeSettings.update': { mode: MemberCodeMode };
+  'settings.dataManagement.execute': { action: 'customers' | 'settings' | 'factory'; affectedMembers: number; attachmentFilesRemoved: number; attachmentFileCleanupFailures: number; attachmentArchiveName: string | null; backupFileName: string; restartRequired: boolean };
   'club.profile.update': ClubProfileSettingsDto;
   'dashboard.summary': DashboardSummaryDto;
   'finance.overview': FinanceOverviewDto;

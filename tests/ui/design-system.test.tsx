@@ -133,6 +133,7 @@ describe('Modern design system primitives & shell integrity', () => {
     await user.click(screen.getByRole('option', { name: 'مدمجة' }));
     expect(densitySelect).toHaveAttribute('aria-valuetext', 'مدمجة');
     expect(container.querySelector('select.gym-select-native')).toHaveStyle({ display: 'none' });
+    await waitFor(() => expect(densitySelect).toHaveFocus());
     await user.keyboard('{ArrowDown}{ArrowDown}{Enter}');
     expect(densitySelect).toHaveAttribute('aria-valuetext', 'مريحة');
 
@@ -248,6 +249,7 @@ describe('Modern design system primitives & shell integrity', () => {
     };
     const invokeMock = vi.fn(async (cmd: string, payload?: Record<string, unknown>) => {
         if (cmd === 'backups.list') return ok(BACKUPS);
+        if (cmd === 'settings.dataManagement.execute') return ok({ action: payload?.['action'] as 'customers', affectedMembers: 1, attachmentFilesRemoved: 0, attachmentFileCleanupFailures: 0, attachmentArchiveName: null, backupFileName: 'safety.sqlite', restartRequired: false });
         if (cmd === 'members.codeSettings.get') return ok({ mode: memberCodeModeMock });
         if (cmd === 'members.codeSettings.update') {
           if (memberCodeSettingsUpdateUnavailable) return fail({ code: 'UNKNOWN_COMMAND', message: 'IPC command "members.codeSettings.update" is not in the application allowlist.' });
@@ -743,6 +745,17 @@ describe('Modern design system primitives & shell integrity', () => {
     expect(screen.getByRole('heading', { name: 'تحديث البرنامج للمستخدمين' })).toBeInTheDocument();
     expect(await screen.findByText('متاح في التطبيق المثبّت فقط')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'تحقق من التحديث' })).toBeDisabled();
+
+    await user.click(within(settingsNav).getByRole('button', { name: 'إدارة البيانات' }));
+    expect(screen.getByRole('heading', { name: 'إدارة البيانات الحساسة' })).toBeInTheDocument();
+    await user.click(screen.getAllByRole('button', { name: 'اختيار هذا الإجراء' })[0]!);
+    expect(screen.getByText('مسح بيانات العملاء بالكامل')).toBeInTheDocument();
+    await user.type(screen.getByLabelText('كلمة مرور المالك'), 'OwnerPassword!');
+    await user.type(screen.getByLabelText('عبارة التأكيد'), 'مسح بيانات العملاء بالكامل');
+    await user.click(screen.getByRole('button', { name: 'تنفيذ الإجراء' }));
+    await waitFor(() => expect(invokeMock).toHaveBeenCalledWith('settings.dataManagement.execute', expect.objectContaining({ action: 'customers', password: 'OwnerPassword!', confirmation: 'مسح بيانات العملاء بالكامل' })));
+    expect(await screen.findByText(/تم مسح بيانات 1 عميل/)).toBeInTheDocument();
+
     await user.click(within(settingsNav).getByRole('button', { name: 'النسخ الاحتياطي' }));
 
     await user.click(screen.getByRole('button', { name: 'النسخ الاحتياطية الموثّقة' }));

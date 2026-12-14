@@ -41,6 +41,8 @@ import {
   Plus,
   Printer,
   RefreshCw,
+  RotateCcw,
+  ShieldAlert,
   QrCode,
   Settings2,
   Type,
@@ -55,6 +57,7 @@ import type { ErrorPayload } from '@shared/errors';
 import type { DensityKey } from '@shared/design-tokens';
 import type { MessageKey } from '@shared/i18n/messages';
 import type { BackupTrigger } from '@shared/ipc/types';
+import { DATA_MANAGEMENT_ACTIONS, type DataManagementAction } from '@shared/settings/data-management';
 import type { AppUpdateAction, AppUpdateState, AuthResultDto, BackupPolicySettingsDto, BackupRecordDto, BootstrapInfoDto, ClubProfileSettingsDto, DashboardSummaryDto, MemberCodeMode, MemberDto, MemberProfileDto, MembershipDto, MembershipPlanDto, AttendanceEntryDto, TrainerDto, PTPackageDto, PTSessionDto, GroupClassDto, ClassScheduleDto, ClassBookingDto, PaymentsOverviewDto, ReportsOverviewDto, AttendanceCheckInDto, VerifiedBackupDto, FinanceOverviewDto } from '@shared/ipc/contracts';
 import {
   Alert,
@@ -122,7 +125,7 @@ function memberProfileLabel(value: string, locale: 'ar' | 'en'): string {
 }
 
 type HomeSection = 'overview' | 'members' | 'memberships' | 'attendance' | 'trainers' | 'pt' | 'classes' | 'finance' | 'payments' | 'reports' | 'backups' | 'session' | 'settings';
-type SettingsTab = 'profile' | 'design' | 'backups' | 'language' | 'codes' | 'updates';
+type SettingsTab = 'profile' | 'design' | 'backups' | 'language' | 'codes' | 'updates' | 'data';
 const DEFAULT_CLUB_HOURS: ClubProfileSettingsDto['workingHours'] = Object.fromEntries(
   Array.from({ length: 7 }, (_, day) => [String(day), { closed: false, open: '08:00', close: '23:00' }]),
 ) as ClubProfileSettingsDto['workingHours'];
@@ -412,6 +415,10 @@ export function WorkspaceHome({
   const [sidebarCollapsed, setSidebarCollapsed] = useState(() => typeof window !== 'undefined' && window.innerWidth < 1024);
   const [activeSection, setActiveSection] = useState<HomeSection>('overview');
   const [settingsTab, setSettingsTab] = useState<SettingsTab>('profile');
+  const [dataManagementAction, setDataManagementAction] = useState<DataManagementAction | null>(null);
+  const [dataManagementPassword, setDataManagementPassword] = useState('');
+  const [dataManagementConfirmation, setDataManagementConfirmation] = useState('');
+  const [dataManagementBusy, setDataManagementBusy] = useState(false);
   const initialClubProfile: ClubProfileSettingsDto = info.clubProfile ? {
     ...info.clubProfile,
     workingHours: { ...DEFAULT_CLUB_HOURS, ...info.clubProfile.workingHours },
@@ -595,6 +602,48 @@ export function WorkspaceHome({
       }
     } finally {
       setMemberCodeModeSaving(false);
+    }
+  };
+
+  const executeDataManagement = async () => {
+    if (!dataManagementAction) return;
+    setDataManagementBusy(true);
+    try {
+      const result = await callIpc('settings.dataManagement.execute', {
+        sessionToken: auth.token,
+        action: dataManagementAction,
+        password: dataManagementPassword,
+        confirmation: dataManagementConfirmation,
+      });
+      setDataManagementPassword('');
+      setDataManagementConfirmation('');
+      setDataManagementAction(null);
+      if (result.restartRequired) {
+        const archiveInfo = result.attachmentArchiveName
+          ? (locale === 'ar' ? ` أُرفقت نسخة الملفات في ${result.attachmentArchiveName}.` : ` Attachment archive saved as ${result.attachmentArchiveName}.`)
+          : '';
+        const cleanupWarning = result.attachmentFileCleanupFailures > 0
+          ? (locale === 'ar' ? ` تعذر تنظيف ${result.attachmentFileCleanupFailures} عنصر من مجلد المرفقات.` : ` Could not clean ${result.attachmentFileCleanupFailures} item(s) from the attachments folder.`)
+          : '';
+        setNotice({ tone: result.attachmentFileCleanupFailures > 0 ? 'warning' : 'success', title: locale === 'ar' ? 'اكتمل ضبط المصنع' : 'Factory reset complete', body: (locale === 'ar' ? 'سيعاد تشغيل التطبيق الآن. تم الاحتفاظ بملفات النسخ الاحتياطية.' : 'The app will restart now. Backup files were retained.') + archiveInfo + cleanupWarning });
+        if (window.gym?.platform === 'browser-preview') window.setTimeout(() => window.location.reload(), 1200);
+      } else {
+        const details = dataManagementAction === 'customers'
+          ? (locale === 'ar' ? `تم مسح بيانات ${result.affectedMembers} عميل. النسخة الآمنة: ${result.backupFileName}.` : `Cleared data for ${result.affectedMembers} customers. Safety backup: ${result.backupFileName}.`)
+          : (locale === 'ar' ? `أعيدت الإعدادات الافتراضية. النسخة الآمنة: ${result.backupFileName}.` : `Default settings restored. Safety backup: ${result.backupFileName}.`);
+        const archiveInfo = result.attachmentArchiveName
+          ? (locale === 'ar' ? ` وأرشيف المرفقات محفوظ باسم ${result.attachmentArchiveName}.` : ` Attachment archive saved as ${result.attachmentArchiveName}.`)
+          : '';
+        const cleanup = result.attachmentFileCleanupFailures > 0
+          ? (locale === 'ar' ? ` تعذر حذف ${result.attachmentFileCleanupFailures} ملف مرفق؛ راجع مجلد المرفقات.` : ` Could not remove ${result.attachmentFileCleanupFailures} attachment files; review the attachments folder.`)
+          : '';
+        setNotice({ tone: result.attachmentFileCleanupFailures > 0 ? 'warning' : 'success', title: locale === 'ar' ? 'اكتملت العملية' : 'Action complete', body: details + archiveInfo + cleanup });
+      }
+    } catch (err) {
+      const payload = errorPayloadOf(err);
+      if (!handleAuthFailure(payload)) setNotice({ tone: 'danger', title: payload.code, body: describeError(payload, t) });
+    } finally {
+      setDataManagementBusy(false);
     }
   };
 
@@ -2351,6 +2400,7 @@ export function WorkspaceHome({
                       { key: 'codes', label: t('home.settingsCodes'), Icon: QrCode },
                       { key: 'language', label: t('home.settingsLanguage'), Icon: Languages },
                       { key: 'updates', label: t('home.settingsUpdates'), Icon: Download },
+                      ...(auth.user.roleKey === 'owner' ? [{ key: 'data' as const, label: locale === 'ar' ? 'إدارة البيانات' : 'Data management', Icon: ShieldAlert }] : []),
                     ] as const).map(({ key, label, Icon }) => (
                       <Button key={key} type="button" variant={settingsTab === key ? 'primary' : 'ghost'} className="shrink-0 justify-start lg:w-full" aria-pressed={settingsTab === key} onClick={() => setSettingsTab(key)}>
                         <Icon aria-hidden="true" className="size-4" /><span>{label}</span>
@@ -2358,6 +2408,33 @@ export function WorkspaceHome({
                     ))}
                   </nav>
                   <div className="min-w-0 space-y-4">
+                  {settingsTab === 'data' && auth.user.roleKey === 'owner' ? <Card className="space-y-4 border-[var(--gym-danger)] p-4 sm:p-5">
+                    <div className="flex items-start gap-3"><span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-[var(--gym-danger-soft)] text-[var(--gym-danger)]"><ShieldAlert aria-hidden="true" className="size-5" /></span><div><h3 className="text-base font-bold">{locale === 'ar' ? 'إدارة البيانات الحساسة' : 'Sensitive data management'}</h3><p className="mt-1 text-sm text-[var(--gym-text-muted)]">{locale === 'ar' ? 'كل إجراء يتطلب كلمة مرور المالك وكتابة عبارة التأكيد حرفيًا. تُنشأ نسخة احتياطية موثقة قبل أي تغيير؛ النسخ القديمة تظل محتفظة بالبيانات السابقة ولا تُحذف تلقائيًا.' : 'Every action requires the Owner password and exact confirmation phrase. A verified backup is created first; older backups retain the previous data and are never deleted automatically.'}</p></div></div>
+                    <div className="grid gap-3 xl:grid-cols-3">
+                      {([
+                        { key: 'customers' as const, title: locale === 'ar' ? 'مسح بيانات العملاء فقط' : 'Clear customer data only', description: locale === 'ar' ? 'يحذف سجلات العملاء وما يرتبط بها من سجلات وملفات مرفقة؛ لا يمسح حساب المالك أو إعدادات النادي. النسخة الجديدة وأرشيف المرفقات سيحتفظان بنسخة قابلة للاسترجاع اليدوي؛ والنسخ القديمة قد تظل محتفظة ببياناتهم.' : 'Deletes customer records, dependent history, and linked files; keeps the Owner account and club settings. The new backup and separate attachment archive retain copies for manual recovery; older backups may also contain their data.', Icon: Users },
+                        { key: 'settings' as const, title: locale === 'ar' ? 'استعادة الإعدادات الافتراضية' : 'Restore default settings', description: locale === 'ar' ? 'يعيد وضع رموز الأعضاء وتنسيق الوقت إلى الافتراضي دون حذف العملاء أو الحسابات أو مسار النسخ الاحتياطي.' : 'Resets member-code mode and time format without deleting customers, accounts, or the backup location.', Icon: RotateCcw },
+                        { key: 'factory' as const, title: locale === 'ar' ? 'ضبط المصنع' : 'Factory reset', description: locale === 'ar' ? 'يمسح سجلات قاعدة التطبيق ويعيده إلى الإعداد الأولي. يحتفظ بالنسخ الاحتياطية وأرشيف المرفقات المنفصل، ويتطلب إعادة التشغيل.' : 'Clears app database records and returns to first-run setup. Keeps backup files and a separate attachment archive; requires a restart.', Icon: Database },
+                      ]).map(({ key, title, description, Icon }) => (
+                        <div key={key} className="flex flex-col gap-3 rounded-xl border border-[var(--gym-border)] bg-[var(--gym-surface-alt)] p-3">
+                          <div className="flex items-center gap-2 font-semibold"><Icon aria-hidden="true" className="size-4 text-[var(--gym-danger)]" />{title}</div>
+                          <p className="flex-1 text-xs leading-5 text-[var(--gym-text-muted)]">{description}</p>
+                          <Button type="button" size="sm" variant={key === 'settings' ? 'outline' : 'danger'} onClick={() => { setDataManagementAction(key); setDataManagementPassword(''); setDataManagementConfirmation(''); }}>
+                            {locale === 'ar' ? 'اختيار هذا الإجراء' : 'Choose this action'}
+                          </Button>
+                        </div>
+                      ))}
+                    </div>
+                    {dataManagementAction ? <div className="space-y-3 rounded-xl border border-[var(--gym-danger)]/50 bg-[var(--gym-danger-soft)] p-4">
+                      <div className="flex flex-wrap items-start justify-between gap-2"><div><h4 className="font-bold text-[var(--gym-danger)]">{locale === 'ar' ? 'تأكيد إجراء حساس' : 'Confirm sensitive action'}</h4><p className="mt-1 text-xs text-[var(--gym-text-muted)]">{locale === 'ar' ? 'لا يمكن التراجع عن المسح بعد اكتماله. تحقق من النسخة الاحتياطية قبل المتابعة.' : 'Deletion cannot be undone after completion. Verify the backup before proceeding.'}</p></div><Button type="button" variant="ghost" size="sm" onClick={() => { setDataManagementAction(null); setDataManagementPassword(''); setDataManagementConfirmation(''); }}>{locale === 'ar' ? 'إلغاء' : 'Cancel'}</Button></div>
+                      <p className="text-sm">{locale === 'ar' ? 'اكتب العبارة التالية حرفيًا:' : 'Type this exact phrase:'} <bdi dir="rtl" className="rounded bg-[var(--gym-surface)] px-2 py-1 font-mono font-bold">{DATA_MANAGEMENT_ACTIONS[dataManagementAction].confirmation}</bdi></p>
+                      <div className="grid gap-3 md:grid-cols-2">
+                        <Field label={locale === 'ar' ? 'كلمة مرور المالك' : 'Owner password'} htmlFor="data-management-password"><TextInput id="data-management-password" type="password" autoComplete="current-password" value={dataManagementPassword} onChange={(event) => setDataManagementPassword(event.currentTarget.value)} /></Field>
+                        <Field label={locale === 'ar' ? 'عبارة التأكيد' : 'Confirmation phrase'} htmlFor="data-management-confirmation"><TextInput id="data-management-confirmation" dir="rtl" value={dataManagementConfirmation} onChange={(event) => setDataManagementConfirmation(event.currentTarget.value)} /></Field>
+                      </div>
+                      <div className="flex justify-end"><Button type="button" variant="danger" loading={dataManagementBusy} disabled={dataManagementConfirmation !== DATA_MANAGEMENT_ACTIONS[dataManagementAction].confirmation || !dataManagementPassword} onClick={() => void executeDataManagement()}><ShieldAlert aria-hidden="true" className="size-4" />{locale === 'ar' ? 'تنفيذ الإجراء' : 'Perform action'}</Button></div>
+                    </div> : null}
+                  </Card> : null}
                   {settingsTab === 'codes' ? <Card className="space-y-4 p-4 sm:p-5">
                     <div className="flex items-center gap-3"><span className="icon-tile size-10"><QrCode aria-hidden="true" className="size-5" /></span><div><h3 className="text-sm font-bold">{t('home.settingsCodes')}</h3><p className="mt-1 text-xs text-[var(--gym-text-muted)]">{t('home.codeSettingsHint')}</p></div></div>
                     <Field label={t('home.memberCodeMode')} htmlFor="member-code-mode">
