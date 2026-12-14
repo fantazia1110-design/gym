@@ -25,7 +25,8 @@ export class AppUpdateController {
     autoUpdater.on('update-not-available', (info) => this.setState({ status: 'not-available', availableVersion: info.version, percent: null, message: null }));
     autoUpdater.on('download-progress', (progress) => this.setState({ status: 'downloading', percent: Math.max(0, Math.min(100, progress.percent)), message: null }));
     autoUpdater.on('update-downloaded', (info) => this.setState({ status: 'downloaded', availableVersion: info.version, percent: 100, message: null }));
-    autoUpdater.on('error', (error) => this.setState({ status: 'error', percent: null, message: error.message.slice(0, 240) || 'Update check failed.' }));
+    // Never surface updater/library errors: they may contain URLs, local paths, or server diagnostics.
+    autoUpdater.on('error', () => this.setState({ status: 'error', percent: null, message: null }));
 
     if (app.isPackaged) {
       const startupCheck = setTimeout(() => { void this.run('check'); }, 12_000);
@@ -65,12 +66,8 @@ export class AppUpdateController {
         this.setState({ status: 'installing', message: null });
         setTimeout(() => autoUpdater.quitAndInstall(), 0);
       }
-    } catch (error) {
-      this.setState({
-        status: 'error',
-        percent: null,
-        message: error instanceof Error ? error.message.slice(0, 240) : 'Update check failed.',
-      });
+    } catch {
+      this.setState({ status: 'error', percent: null, message: null });
     }
     return this.getState();
   }

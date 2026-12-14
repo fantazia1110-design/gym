@@ -6,6 +6,7 @@ import {
   GYM_UPDATE_EVENT_CHANNEL,
   GYM_LICENSE_CHANNEL,
   GYM_LICENSE_EVENT_CHANNEL,
+  GYM_EDIT_MENU_CHANNEL,
   type LicenseStatusDto,
   type AppUpdateAction,
   type AppUpdateState,
@@ -41,6 +42,9 @@ function isLicenseStatus(value: unknown): value is LicenseStatusDto {
 
 const bridge: GymBridge = {
   platform: process.platform,
+  edit: Object.freeze({
+    open: () => ipcRenderer.invoke(GYM_EDIT_MENU_CHANNEL) as Promise<boolean>,
+  }),
   license: Object.freeze({
     getState: () => ipcRenderer.invoke(GYM_LICENSE_CHANNEL, { action: 'state' }) as Promise<LicenseStatusDto>,
     activate: (activationCode: string) => ipcRenderer.invoke(GYM_LICENSE_CHANNEL, { action: 'activate', activationCode }) as Promise<LicenseStatusDto>,

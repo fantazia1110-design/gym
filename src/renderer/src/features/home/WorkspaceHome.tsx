@@ -41,6 +41,8 @@ import {
   Plus,
   Printer,
   RefreshCw,
+  RotateCcw,
+  ShieldAlert,
   QrCode,
   Settings2,
   Type,
@@ -55,6 +57,7 @@ import type { ErrorPayload } from '@shared/errors';
 import type { DensityKey } from '@shared/design-tokens';
 import type { MessageKey } from '@shared/i18n/messages';
 import type { BackupTrigger } from '@shared/ipc/types';
+import { DATA_MANAGEMENT_ACTIONS, type DataManagementAction } from '@shared/settings/data-management';
 import type { AppUpdateAction, AppUpdateState, AuthResultDto, BackupPolicySettingsDto, BackupRecordDto, BootstrapInfoDto, ClubProfileSettingsDto, DashboardSummaryDto, MemberCodeMode, MemberDto, MemberProfileDto, MembershipDto, MembershipPlanDto, AttendanceEntryDto, TrainerDto, PTPackageDto, PTSessionDto, GroupClassDto, ClassScheduleDto, ClassBookingDto, PaymentsOverviewDto, ReportsOverviewDto, AttendanceCheckInDto, VerifiedBackupDto, FinanceOverviewDto } from '@shared/ipc/contracts';
 import {
   Alert,
@@ -77,6 +80,7 @@ import { useTheme } from '@renderer/theme/ThemeProvider';
 import { QRCodeDisplay } from '@renderer/components/QRCodeDisplay';
 import { BarcodeDisplay } from '@renderer/components/BarcodeDisplay';
 import { CameraQrScanner } from './CameraQrScanner';
+import { UpdateErrorNotice } from './UpdateErrorNotice';
 
 type Notice = { tone: 'success' | 'warning' | 'danger'; title: string; body: string } | null;
 
@@ -121,7 +125,7 @@ function memberProfileLabel(value: string, locale: 'ar' | 'en'): string {
 }
 
 type HomeSection = 'overview' | 'members' | 'memberships' | 'attendance' | 'trainers' | 'pt' | 'classes' | 'finance' | 'payments' | 'reports' | 'backups' | 'session' | 'settings';
-type SettingsTab = 'profile' | 'design' | 'backups' | 'language' | 'codes' | 'updates';
+type SettingsTab = 'profile' | 'design' | 'backups' | 'language' | 'codes' | 'updates' | 'data';
 const DEFAULT_CLUB_HOURS: ClubProfileSettingsDto['workingHours'] = Object.fromEntries(
   Array.from({ length: 7 }, (_, day) => [String(day), { closed: false, open: '08:00', close: '23:00' }]),
 ) as ClubProfileSettingsDto['workingHours'];
@@ -382,6 +386,7 @@ export function WorkspaceHome({
   const [reportsLoading, setReportsLoading] = useState(false);
   const [reportsQuery, setReportsQuery] = useState('');
   const [paymentsData, setPaymentsData] = useState<PaymentsOverviewDto | null>(null);
+  const [membershipInitialPayment, setMembershipInitialPayment] = useState('0');
   const [paymentsQuery, setPaymentsQuery] = useState('');
   const [paymentsLoading, setPaymentsLoading] = useState(false);
   const [paymentInvoice, setPaymentInvoice] = useState<PaymentsOverviewDto['outstandingInvoices'][number] | null>(null);
@@ -411,6 +416,10 @@ export function WorkspaceHome({
   const [sidebarCollapsed, setSidebarCollapsed] = useState(() => typeof window !== 'undefined' && window.innerWidth < 1024);
   const [activeSection, setActiveSection] = useState<HomeSection>('overview');
   const [settingsTab, setSettingsTab] = useState<SettingsTab>('profile');
+  const [dataManagementAction, setDataManagementAction] = useState<DataManagementAction | null>(null);
+  const [dataManagementPassword, setDataManagementPassword] = useState('');
+  const [dataManagementConfirmation, setDataManagementConfirmation] = useState('');
+  const [dataManagementBusy, setDataManagementBusy] = useState(false);
   const initialClubProfile: ClubProfileSettingsDto = info.clubProfile ? {
     ...info.clubProfile,
     workingHours: { ...DEFAULT_CLUB_HOURS, ...info.clubProfile.workingHours },
@@ -470,6 +479,8 @@ export function WorkspaceHome({
   const fmt = (iso: string | null | undefined) => formatLocalDateTime(iso, locale, tz, digitStyle, clubProfileSettings.timeFormat);
   const currencyDigits = info.catalogs.currencies.find((currency) => currency.code === info.defaults.currencyCode)?.fractionDigits ?? 2;
   const fmtNumber = (value: number) => new Intl.NumberFormat(numberLocale).format(value);
+  const dashboardTrendDays = dashboardSummary?.trends.slice(-14) ?? [];
+  const maxDashboardAttendance = Math.max(1, ...dashboardTrendDays.map((day) => day.attendance));
   const fmtMoney = (minor: number) => new Intl.NumberFormat(numberLocale, {
     style: 'currency', currency: info.defaults.currencyCode,
     minimumFractionDigits: currencyDigits, maximumFractionDigits: currencyDigits,
@@ -597,6 +608,48 @@ export function WorkspaceHome({
     }
   };
 
+  const executeDataManagement = async () => {
+    if (!dataManagementAction) return;
+    setDataManagementBusy(true);
+    try {
+      const result = await callIpc('settings.dataManagement.execute', {
+        sessionToken: auth.token,
+        action: dataManagementAction,
+        password: dataManagementPassword,
+        confirmation: dataManagementConfirmation,
+      });
+      setDataManagementPassword('');
+      setDataManagementConfirmation('');
+      setDataManagementAction(null);
+      if (result.restartRequired) {
+        const archiveInfo = result.attachmentArchiveName
+          ? (locale === 'ar' ? ` أُرفقت نسخة الملفات في ${result.attachmentArchiveName}.` : ` Attachment archive saved as ${result.attachmentArchiveName}.`)
+          : '';
+        const cleanupWarning = result.attachmentFileCleanupFailures > 0
+          ? (locale === 'ar' ? ` تعذر تنظيف ${result.attachmentFileCleanupFailures} عنصر من مجلد المرفقات.` : ` Could not clean ${result.attachmentFileCleanupFailures} item(s) from the attachments folder.`)
+          : '';
+        setNotice({ tone: result.attachmentFileCleanupFailures > 0 ? 'warning' : 'success', title: locale === 'ar' ? 'اكتمل ضبط المصنع' : 'Factory reset complete', body: (locale === 'ar' ? 'سيعاد تشغيل التطبيق الآن. تم الاحتفاظ بملفات النسخ الاحتياطية.' : 'The app will restart now. Backup files were retained.') + archiveInfo + cleanupWarning });
+        if (window.gym?.platform === 'browser-preview') window.setTimeout(() => window.location.reload(), 1200);
+      } else {
+        const details = dataManagementAction === 'customers'
+          ? (locale === 'ar' ? `تم مسح بيانات ${result.affectedMembers} عميل. النسخة الآمنة: ${result.backupFileName}.` : `Cleared data for ${result.affectedMembers} customers. Safety backup: ${result.backupFileName}.`)
+          : (locale === 'ar' ? `أعيدت الإعدادات الافتراضية. النسخة الآمنة: ${result.backupFileName}.` : `Default settings restored. Safety backup: ${result.backupFileName}.`);
+        const archiveInfo = result.attachmentArchiveName
+          ? (locale === 'ar' ? ` وأرشيف المرفقات محفوظ باسم ${result.attachmentArchiveName}.` : ` Attachment archive saved as ${result.attachmentArchiveName}.`)
+          : '';
+        const cleanup = result.attachmentFileCleanupFailures > 0
+          ? (locale === 'ar' ? ` تعذر حذف ${result.attachmentFileCleanupFailures} ملف مرفق؛ راجع مجلد المرفقات.` : ` Could not remove ${result.attachmentFileCleanupFailures} attachment files; review the attachments folder.`)
+          : '';
+        setNotice({ tone: result.attachmentFileCleanupFailures > 0 ? 'warning' : 'success', title: locale === 'ar' ? 'اكتملت العملية' : 'Action complete', body: details + archiveInfo + cleanup });
+      }
+    } catch (err) {
+      const payload = errorPayloadOf(err);
+      if (!handleAuthFailure(payload)) setNotice({ tone: 'danger', title: payload.code, body: describeError(payload, t) });
+    } finally {
+      setDataManagementBusy(false);
+    }
+  };
+
   const saveClubLogo = (file: File | undefined) => {
     if (!file) return;
     const allowedTypes = ['image/png', 'image/jpeg', 'image/webp'];
@@ -692,8 +745,8 @@ export function WorkspaceHome({
     try {
       const state = action === 'check' ? await updater.check() : action === 'download' ? await updater.download() : await updater.install();
       setAppUpdateState(state);
-    } catch (error) {
-      setAppUpdateState({ status: 'error', currentVersion: info.appVersion, availableVersion: null, percent: null, message: error instanceof Error ? error.message : 'Update failed.' });
+    } catch {
+      setAppUpdateState({ status: 'error', currentVersion: info.appVersion, availableVersion: null, percent: null, message: null });
     } finally {
       setAppUpdateBusy(false);
     }
@@ -707,8 +760,8 @@ export function WorkspaceHome({
       return () => { cancelled = true; };
     }
     const unsubscribe = updater.onState((state) => { if (!cancelled) setAppUpdateState(state); });
-    void updater.getState().then((state) => { if (!cancelled) setAppUpdateState(state); }).catch((error: unknown) => {
-      if (!cancelled) setAppUpdateState({ status: 'error', currentVersion: info.appVersion, availableVersion: null, percent: null, message: error instanceof Error ? error.message : 'Update status unavailable.' });
+    void updater.getState().then((state) => { if (!cancelled) setAppUpdateState(state); }).catch(() => {
+      if (!cancelled) setAppUpdateState({ status: 'error', currentVersion: info.appVersion, availableVersion: null, percent: null, message: null });
     });
     return () => { cancelled = true; unsubscribe(); };
   }, [info.appVersion]);
@@ -1085,6 +1138,28 @@ export function WorkspaceHome({
     finally { setPaymentSaving(false); }
   };
 
+  const collectMembershipInitialPayment = async (invoiceId: string | null, totalMinor: number, memberName: string, invoiceNo?: string) => {
+    const amountMinor = Math.round(Number(membershipInitialPayment || 0) * (10 ** currencyDigits));
+    if (amountMinor <= 0) return { paidMinor: 0, failed: false };
+    if (!invoiceId || amountMinor > totalMinor || !paymentCashboxId || !paymentMethodId) {
+      setNotice({ tone: 'danger', title: locale === 'ar' ? 'تعذر تسجيل الدفعة' : 'Could not record payment',
+        body: locale === 'ar' ? 'تحقق من المبلغ وطريقة الدفع والخزينة. تم إنشاء الاشتراك والفاتورة ويمكن تحصيلهما من المدفوعات.' : 'Check the amount, payment method, and cashbox. The membership and invoice were created and can be collected from Payments.' });
+      return { paidMinor: 0, failed: true };
+    }
+    try {
+      await callIpc('payments.collect', { sessionToken: auth.token, invoiceId, cashboxId: paymentCashboxId, paymentMethodId,
+        amountMinor, paidAtDate: todayYmd(), reference: paymentReference.trim() || null });
+      setMembershipInitialPayment('0'); setPaymentReference('');
+      if (activeSection === 'payments') await loadPayments();
+      return { paidMinor: amountMinor, failed: false };
+    } catch (err) {
+      const payload = errorPayloadOf(err);
+      setNotice({ tone: 'danger', title: locale === 'ar' ? 'تم إنشاء الاشتراك والفاتورة، لكن تعذر تسجيل الدفعة' : 'Membership and invoice created, but payment failed',
+        body: `${describeError(payload, t)} · ${invoiceNo ?? memberName}` });
+      return { paidMinor: 0, failed: true };
+    }
+  };
+
   const checkInLookup = useCallback(async (lookup: string, method: 'search' | 'qr' | 'barcode' | 'member_no') => {
     if (attendanceRequestRef.current || !lookup.trim()) return;
     attendanceRequestRef.current = true;
@@ -1240,7 +1315,8 @@ export function WorkspaceHome({
       const membership = await callIpc('memberships.create', {
         sessionToken: auth.token, memberId: membershipMemberId, planId: membershipPlanId, startDate: membershipStartDate,
       });
-      setNotice({ tone: 'success', title: t('memberships.created'), body: `${membership.membershipNo} · ${membership.planName} · ${formatDigits(membership.startDate, digitStyle)} → ${formatDigits(membership.endDate, digitStyle)}` });
+      const paymentResult = await collectMembershipInitialPayment(membership.invoiceId, membership.totalAmountMinor, membership.memberName);
+      setNotice({ tone: paymentResult.failed ? 'danger' : 'success', title: paymentResult.failed ? (locale === 'ar' ? 'تم إنشاء الاشتراك والفاتورة' : 'Membership and invoice created') : t('memberships.created'), body: `${membership.membershipNo} · ${membership.planName} · ${formatDigits(membership.startDate, digitStyle)} → ${formatDigits(membership.endDate, digitStyle)} · ${locale === 'ar' ? 'الإجمالي' : 'Total'} ${fmtMoney(membership.totalAmountMinor)} · ${locale === 'ar' ? 'المدفوع' : 'Paid'} ${fmtMoney(paymentResult.paidMinor)} · ${locale === 'ar' ? 'المتبقي' : 'Due'} ${fmtMoney(membership.totalAmountMinor - paymentResult.paidMinor)} · ${paymentResult.paidMinor === 0 ? (locale === 'ar' ? 'غير مدفوع' : 'Unpaid') : paymentResult.paidMinor < membership.totalAmountMinor ? (locale === 'ar' ? 'مدفوع جزئيًا' : 'Partially paid') : (locale === 'ar' ? 'مدفوع بالكامل' : 'Paid in full')}${paymentResult.failed ? ` · ${locale === 'ar' ? 'الفاتورة مفتوحة للتحصيل من قسم المدفوعات' : 'Invoice remains open for collection in Payments'}` : ''}` });
       if (membership.barcodeValue && membership.activeBarcodeId) setMembershipBarcodeCard({ memberName: membership.memberName, membershipNo: membership.membershipNo,
         planName: membership.planName, startDate: membership.startDate, endDate: membership.endDate,
         barcodeId: membership.activeBarcodeId, barcodeValue: membership.barcodeValue });
@@ -1355,6 +1431,7 @@ export function WorkspaceHome({
     setMemberOriginalPlanId('');
     setMemberSubscriptionPlanId(membershipPlans[0]?.id ?? '');
     setMemberChangeTiming('after_current');
+    setMembershipInitialPayment('0'); setPaymentReference(''); void loadPayments();
     setMemberDialogOpen(true);
   };
 
@@ -1373,6 +1450,7 @@ export function WorkspaceHome({
     setMemberOriginalPlanId(active?.planId ?? '');
     setMemberSubscriptionPlanId(selectedPlanId);
     setMemberChangeTiming('after_current');
+    setMembershipInitialPayment('0'); setPaymentReference(''); void loadPayments();
     setMemberDialogOpen(true);
   };
 
@@ -1385,6 +1463,7 @@ export function WorkspaceHome({
     setMemberSaving(true);
     setNotice(null);
     let subscriptionCreationFailed = false;
+    let membershipPaymentSummary: { totalMinor: number; paidMinor: number; failed: boolean } | null = null;
     try {
       const saved = editingMember
         ? await callIpc('members.update', { sessionToken: auth.token, id: editingMember.id, fields: memberForm })
@@ -1394,13 +1473,15 @@ export function WorkspaceHome({
         // Preserve the member if subscription issuance fails; retrying then edits this saved member rather than duplicating it.
         setEditingMember(saved);
         subscriptionCreationFailed = true;
-        await callIpc('memberships.create', {
+        const issued = await callIpc('memberships.create', {
           sessionToken: auth.token, memberId: saved.id, planId: memberSubscriptionPlanId,
           ...(editingMember && memberOriginalPlanId ? { changeTiming: memberChangeTiming } : {}),
         });
         subscriptionCreationFailed = false;
+        const paymentResult = await collectMembershipInitialPayment(issued.invoiceId, issued.totalAmountMinor, saved.fullName);
+        membershipPaymentSummary = { totalMinor: issued.totalAmountMinor, paidMinor: paymentResult.paidMinor, failed: paymentResult.failed };
       }
-      setNotice({ tone: 'success', title: t('members.saved'), body: `${saved.memberNo} · ${saved.fullName}` });
+      setNotice({ tone: membershipPaymentSummary?.failed ? 'danger' : 'success', title: membershipPaymentSummary?.failed ? (locale === 'ar' ? 'تم حفظ العضو والاشتراك؛ تعذر تسجيل الدفعة' : 'Member and membership saved; payment failed') : t('members.saved'), body: `${saved.memberNo} · ${saved.fullName}${membershipPaymentSummary ? ` · ${locale === 'ar' ? 'الإجمالي' : 'Total'} ${fmtMoney(membershipPaymentSummary.totalMinor)} · ${locale === 'ar' ? 'المدفوع' : 'Paid'} ${fmtMoney(membershipPaymentSummary.paidMinor)} · ${locale === 'ar' ? 'المتبقي' : 'Due'} ${fmtMoney(membershipPaymentSummary.totalMinor - membershipPaymentSummary.paidMinor)} · ${membershipPaymentSummary.paidMinor === 0 ? (locale === 'ar' ? 'غير مدفوع' : 'Unpaid') : membershipPaymentSummary.paidMinor < membershipPaymentSummary.totalMinor ? (locale === 'ar' ? 'مدفوع جزئيًا' : 'Partially paid') : (locale === 'ar' ? 'مدفوع بالكامل' : 'Paid in full')}` : ''}` });
       setMemberDialogOpen(false);
       if (!editingMember) setMemberQrCard({ memberId: saved.id, memberName: saved.fullName, memberNo: saved.memberNo, codeMode: memberCodeMode });
       await loadMembers();
@@ -1453,6 +1534,7 @@ export function WorkspaceHome({
     setMembershipSelectedMember(member);
     setMembershipMemberId(member.id);
     setMembershipStartDate(todayYmd());
+    setMembershipInitialPayment('0'); setPaymentReference(''); void loadPayments();
     setMemberProfile(null);
     setActiveSection('memberships');
     setMembershipDialogOpen(true);
@@ -1581,7 +1663,7 @@ export function WorkspaceHome({
         )}
       >
         <main dir={locale === 'ar' ? 'rtl' : 'ltr'} className="min-w-0 px-4 pb-8 sm:px-6 lg:px-8">
-          <header className="workspace-topbar sticky top-0 z-20 -mx-4 mb-5 border-b border-[var(--gym-border)] bg-[var(--gym-topbar-bg)]/95 px-4 py-3 backdrop-blur-sm sm:-mx-6 sm:px-6 sm:py-4 lg:-mx-8 lg:px-8">
+          <header className="workspace-topbar sticky top-9 z-20 -mx-4 mb-5 border-b border-[var(--gym-border)] bg-[var(--gym-topbar-bg)]/95 px-4 py-3 backdrop-blur-sm sm:-mx-6 sm:px-6 sm:py-4 lg:-mx-8 lg:px-8">
             <div className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-3 sm:gap-5">
               <div className="flex min-w-0 items-center gap-3">
                 {clubLogoPreview ? <img src={clubLogoPreview} alt="" aria-hidden="true" className="size-[42px] shrink-0 rounded-xl object-contain" /> : <BrandMark size={42} />}
@@ -1711,7 +1793,72 @@ export function WorkspaceHome({
                   ))}
                 </div>
               </section>
-              <section className="dashboard-stat-group mt-6 space-y-3" aria-labelledby="dashboard-finance-heading" aria-busy={dashboardLoading}>
+              <section className="dashboard-stat-group mt-6 space-y-3" aria-labelledby="dashboard-trend-heading" aria-busy={dashboardLoading}>
+                <div>
+                  <h3 id="dashboard-trend-heading" className="text-base font-bold">{t('home.dashboardTrendTitle')}</h3>
+                  <p className="mt-1 text-xs text-[var(--gym-text-muted)]">{t('home.dashboardTrendHint')}</p>
+                </div>
+                <div className="overflow-x-auto rounded-2xl border border-[var(--gym-border)] bg-[var(--gym-surface)] p-3">
+                  <div role="list" className="grid min-w-[620px] grid-cols-7 gap-2 sm:grid-cols-[repeat(14,minmax(0,1fr))]">
+                    {dashboardTrendDays.map((day) => {
+                      const barHeight = Math.max(4, Math.round((day.attendance / maxDashboardAttendance) * 64));
+                      const label = `${formatDigits(day.date, digitStyle)} · ${t('home.dashboardTrendAttendance', { count: fmtNumber(day.attendance) })} · ${t('home.dashboardTrendNewMembers', { count: fmtNumber(day.newMembers) })}`;
+                      return <div key={day.date} role="listitem" aria-label={label} className="flex min-w-0 flex-col items-center justify-end gap-1.5 text-center">
+                        <span className="text-[0.625rem] font-semibold tabular-nums text-[var(--gym-text-muted)]">{fmtNumber(day.attendance)}</span>
+                        <span aria-hidden="true" className="w-3 rounded-t-md bg-[var(--gym-primary)] transition-[height]" style={{ height: `${barHeight}px` }} />
+                        <bdi dir="ltr" className="text-[0.625rem] tabular-nums text-[var(--gym-text-muted)]">{formatDigits(day.date.slice(5), digitStyle)}</bdi>
+                        <span className="text-[0.625rem] tabular-nums text-[var(--gym-text-muted)]">+{fmtNumber(day.newMembers)}</span>
+                      </div>;
+                    })}
+                    {dashboardTrendDays.length === 0 ? <p className="col-span-7 py-4 text-center text-sm text-[var(--gym-text-muted)]">{dashboardLoading ? t('common.loading') : t('home.dashboardTrendEmpty')}</p> : null}
+                  </div>
+                </div>
+              </section>
+              {auth.user.permissions.includes('members:view') ? <section className="dashboard-stat-group mt-6 space-y-3" aria-labelledby="dashboard-member-roster-heading" aria-busy={dashboardLoading}>
+                <div className="flex flex-wrap items-end justify-between gap-3">
+                  <div>
+                    <h3 id="dashboard-member-roster-heading" className="text-base font-bold">{t('home.dashboardMemberRosterTitle')}</h3>
+                    <p className="mt-1 text-xs text-[var(--gym-text-muted)]">{t('home.dashboardMemberRosterHint')}</p>
+                  </div>
+                  <Button type="button" size="sm" variant="outline" onClick={() => { setMemberQuery(''); setActiveSection('members'); }}>
+                    <Users aria-hidden="true" className="size-4" />{t('home.dashboardShowAllMembers')}
+                  </Button>
+                </div>
+                <div className="overflow-x-auto rounded-2xl border border-[var(--gym-border)] bg-[var(--gym-surface)]">
+                  <table className="w-full min-w-[620px] text-start text-sm">
+                    <thead className="bg-[var(--gym-surface-alt)] text-xs text-[var(--gym-text-muted)]"><tr>
+                      <th className="px-4 py-3 font-semibold">{t('home.dashboardRosterMember')}</th>
+                      <th className="px-4 py-3 font-semibold">{t('home.dashboardRosterMembership')}</th>
+                      <th className="px-4 py-3 font-semibold">{t('home.dashboardRosterRemaining')}</th>
+                    </tr></thead>
+                    <tbody className="divide-y divide-[var(--gym-border)]">
+                      {dashboardSummary?.memberRoster.map((row) => {
+                        const statusKey = row.membershipStatus === 'active' ? 'home.dashboardRosterActive'
+                          : row.membershipStatus === 'expired' ? 'home.dashboardRosterExpired'
+                            : row.membershipStatus === 'upcoming' ? 'home.dashboardRosterUpcoming'
+                              : row.membershipStatus === 'cancelled' ? 'home.dashboardRosterCancelled'
+                                : row.membershipStatus === 'suspended' ? 'home.dashboardRosterSuspended'
+                                  : row.membershipStatus === 'completed' ? 'home.dashboardRosterCompleted' : 'home.dashboardRosterNone';
+                        const tone = row.membershipStatus === 'active' ? 'success'
+                          : row.membershipStatus === 'expired' ? 'danger'
+                            : row.membershipStatus === 'upcoming' || row.membershipStatus === 'suspended' ? 'warning' : 'neutral';
+                        const remaining = row.daysRemaining === null ? '—'
+                          : row.daysRemaining === 0 ? t('home.dashboardRosterExpiresToday')
+                            : row.daysRemaining > 0 ? t('home.dashboardRosterRemainingDays', { count: fmtNumber(row.daysRemaining) })
+                              : t('home.dashboardRosterExpiredDays', { count: fmtNumber(Math.abs(row.daysRemaining)) });
+                        return <tr key={row.memberId}>
+                          <td className="px-4 py-3"><div className="font-semibold">{row.fullName}</div><bdi dir="ltr" className="mt-1 block font-mono text-xs text-[var(--gym-text-muted)]">{row.memberNo}</bdi></td>
+                          <td className="px-4 py-3"><div>{locale === 'ar' ? row.planName ?? '—' : row.planNameEn?.trim() || row.planName || '—'}</div>{row.membershipNo ? <bdi dir="ltr" className="mt-1 block font-mono text-xs text-[var(--gym-text-muted)]">{row.membershipNo}</bdi> : null}</td>
+                          <td className="px-4 py-3"><div className="flex flex-wrap items-center gap-2"><Badge tone={tone}>{t(statusKey)}</Badge><span className="text-xs text-[var(--gym-text-muted)]">{remaining}</span></div>{row.endDate ? <bdi dir="ltr" className="mt-1 block text-xs text-[var(--gym-text-muted)]">{formatDigits(row.endDate, digitStyle)}</bdi> : null}</td>
+                        </tr>;
+                      })}
+                      {!dashboardLoading && (dashboardSummary?.memberRoster.length ?? 0) === 0 ? <tr><td colSpan={3} className="px-4 py-8 text-center text-sm text-[var(--gym-text-muted)]">{t('home.dashboardRosterEmpty')}</td></tr> : null}
+                      {dashboardLoading && !dashboardSummary ? <tr><td colSpan={3} className="px-4 py-8 text-center text-sm text-[var(--gym-text-muted)]">{t('common.loading')}</td></tr> : null}
+                    </tbody>
+                  </table>
+                </div>
+              </section> : null}
+              {auth.user.permissions.includes('finance:view') ? <section className="dashboard-stat-group mt-6 space-y-3" aria-labelledby="dashboard-finance-heading" aria-busy={dashboardLoading}>
                 <div>
                   <h3 id="dashboard-finance-heading" className="text-base font-bold">{t('home.dashboardFinanceGroup')}</h3>
                   <p className="mt-1 text-xs text-[var(--gym-text-muted)]">{t('home.dashboardFinanceHint')}</p>
@@ -1733,7 +1880,20 @@ export function WorkspaceHome({
                     </div>
                   ))}
                 </div>
-              </section>
+              </section> : null}
+              <nav aria-label={t('home.dashboardQuickLinksTitle')} className="flex flex-wrap items-center gap-2 border-t border-[var(--gym-border)] pt-4">
+                <span className="me-1 text-xs font-semibold text-[var(--gym-text-muted)]">{t('home.dashboardQuickLinksTitle')}</span>
+                {[
+                  { route: 'members' as const, labelKey: 'home.moduleMembers' as const, permission: 'members:view' },
+                  { route: 'memberships' as const, labelKey: 'home.moduleMemberships' as const, permission: 'memberships:view' },
+                  { route: 'attendance' as const, labelKey: 'home.moduleAttendance' as const, permission: 'attendance:view' },
+                  { route: 'finance' as const, labelKey: 'home.moduleFinance' as const, permission: 'finance:view' },
+                  { route: 'payments' as const, labelKey: 'home.modulePayments' as const, permission: 'finance:view' },
+                  { route: 'reports' as const, labelKey: 'home.moduleReports' as const, permission: 'reports:view' },
+                ].filter((item) => auth.user.permissions.includes(item.permission)).map((item) => (
+                  <Button key={item.route} type="button" size="sm" variant="outline" onClick={() => setActiveSection(item.route)}>{t(item.labelKey)}</Button>
+                ))}
+              </nav>
             </section> : null}
 
             {activeSection === 'members' ? (
@@ -1849,6 +2009,17 @@ export function WorkspaceHome({
                                 </label>
                               </div>
                             </div> : null}
+                            {!editingMember || memberSubscriptionPlanId !== memberOriginalPlanId ? <section className="sm:col-span-2 xl:col-span-3 rounded-xl border border-[var(--gym-border)] bg-[var(--gym-surface-alt)]/40 p-3 space-y-3" aria-label={locale === 'ar' ? 'الدفع الأولي للاشتراك' : 'Initial membership payment'}>
+                              <div className="flex flex-wrap items-center justify-between gap-2"><b className="text-sm">{locale === 'ar' ? 'الدفع الأولي للاشتراك' : 'Initial membership payment'}</b><span className="text-xs text-[var(--gym-text-muted)]">{locale === 'ar' ? 'الإجمالي' : 'Total'}: {fmtMoney(membershipPlans.find((plan) => plan.id === memberSubscriptionPlanId)?.priceMinor ?? 0)} · {locale === 'ar' ? 'المتبقي' : 'Due'}: {fmtMoney(Math.max(0, (membershipPlans.find((plan) => plan.id === memberSubscriptionPlanId)?.priceMinor ?? 0) - Math.round(Number(membershipInitialPayment || 0) * (10 ** currencyDigits))))}</span></div>
+                              <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+                                <Field label={locale === 'ar' ? 'المبلغ المدفوع الآن' : 'Paid now'} htmlFor="member-initial-payment"><TextInput id="member-initial-payment" type="number" min="0" max={((membershipPlans.find((plan) => plan.id === memberSubscriptionPlanId)?.priceMinor ?? 0) / (10 ** currencyDigits)).toFixed(currencyDigits)} step={1 / (10 ** currencyDigits)} value={membershipInitialPayment} onChange={(event) => setMembershipInitialPayment(event.currentTarget.value)} /></Field>
+                                <Field label={locale === 'ar' ? 'طريقة الدفع' : 'Payment method'} htmlFor="member-payment-method"><SelectInput id="member-payment-method" required={Number(membershipInitialPayment) > 0} value={paymentMethodId} onChange={(event) => setPaymentMethodId(event.currentTarget.value)}><option value="">{locale === 'ar' ? 'اختر طريقة الدفع' : 'Select method'}</option>{paymentsData?.paymentMethods.map((method) => <option key={method.id} value={method.id}>{locale === 'ar' ? method.name : method.nameEn}</option>)}</SelectInput></Field>
+                                <Field label={locale === 'ar' ? 'الخزينة' : 'Cashbox'} htmlFor="member-payment-cashbox"><SelectInput id="member-payment-cashbox" required={Number(membershipInitialPayment) > 0} value={paymentCashboxId} onChange={(event) => setPaymentCashboxId(event.currentTarget.value)}><option value="">{locale === 'ar' ? 'اختر الخزينة' : 'Select cashbox'}</option>{paymentsData?.cashboxes.map((box) => <option key={box.id} value={box.id}>{locale === 'ar' ? box.name : box.nameEn || box.name}</option>)}</SelectInput></Field>
+                              </div>
+                              {Number(membershipInitialPayment) > 0 && paymentsData?.paymentMethods.find((method) => method.id === paymentMethodId)?.requiresReference ? <Field label={locale === 'ar' ? 'رقم مرجعي' : 'Reference'} htmlFor="member-payment-reference" required><TextInput id="member-payment-reference" required value={paymentReference} onChange={(event) => setPaymentReference(event.currentTarget.value)} /></Field> : null}
+                              {paymentsLoading ? <p className="text-xs text-[var(--gym-text-muted)]">{locale === 'ar' ? 'جارٍ تحميل طرق الدفع والخزائن…' : 'Loading payment methods and cashboxes…'}</p> : null}
+                              <p className="text-xs text-[var(--gym-text-muted)]">{locale === 'ar' ? 'اترك المبلغ صفرًا لتسجيل الاشتراك كغير مدفوع؛ ويمكن تحصيله لاحقًا من قسم المدفوعات.' : 'Leave the amount at zero to keep the invoice unpaid; collect it later from Payments.'}</p>
+                            </section> : null}
                             <Field label={t('members.statusFilter')} htmlFor="member-status"><SelectInput id="member-status" value={memberForm.status} onChange={(event) => setMemberForm({ ...memberForm, status: event.currentTarget.value as MemberForm['status'] })}>{(['active', 'inactive', 'vip', 'blacklisted'] as const).map((status) => <option key={status} value={status}>{t(MEMBER_STATUS_KEYS[status])}</option>)}</SelectInput></Field>
                             <Field label={t('members.address')} htmlFor="member-address"><TextInput id="member-address" value={memberForm.address ?? ''} onChange={(event) => setMemberForm({ ...memberForm, address: event.currentTarget.value || null })} /></Field>
                             <Field label={t('members.notes')} htmlFor="member-notes" hint={t('members.notesHint')} className="sm:col-span-2 xl:col-span-3"><textarea id="member-notes" rows={4} className="control-base min-h-28 w-full resize-y py-2.5" value={memberForm.notes ?? ''} onChange={(event) => setMemberForm({ ...memberForm, notes: event.currentTarget.value || null })} /></Field>
@@ -1997,7 +2168,7 @@ export function WorkspaceHome({
               <section aria-labelledby="memberships-title" className="space-y-4">
                 <div className="flex flex-wrap items-end justify-between gap-3">
                   <div><h2 id="memberships-title" className="text-lg font-bold">{t('memberships.title')}</h2><p className="mt-1 text-xs text-[var(--gym-text-muted)]">{t('memberships.subtitle')}</p></div>
-                  <div className="flex gap-2"><Button type="button" variant="outline" onClick={() => setPlanDialogOpen(true)}><Plus aria-hidden="true" className="size-4" />{t('memberships.addPlan')}</Button><Button type="button" disabled={!membershipPlans.length || !memberRows.length} onClick={() => { setMembershipSelectedMember(null); setMembershipDialogOpen(true); }}><Plus aria-hidden="true" className="size-4" />{t('memberships.new')}</Button></div>
+                  <div className="flex gap-2"><Button type="button" variant="outline" onClick={() => setPlanDialogOpen(true)}><Plus aria-hidden="true" className="size-4" />{t('memberships.addPlan')}</Button><Button type="button" disabled={!membershipPlans.length || !memberRows.length} onClick={() => { setMembershipSelectedMember(null); setMembershipInitialPayment('0'); setPaymentReference(''); void loadPayments(); setMembershipDialogOpen(true); }}><Plus aria-hidden="true" className="size-4" />{t('memberships.new')}</Button></div>
                 </div>
                 <Card className="space-y-4 p-4 sm:p-5">
                   <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_220px_auto] sm:items-end">
@@ -2054,6 +2225,17 @@ export function WorkspaceHome({
                           <Field label={t('memberships.member')} htmlFor="sale-member"><SelectInput id="sale-member" required value={membershipMemberId} onChange={(event) => setMembershipMemberId(event.currentTarget.value)}>{membershipSelectedMember && !memberRows.some((member) => member.id === membershipSelectedMember.id) ? <option value={membershipSelectedMember.id}>{membershipSelectedMember.fullName} · {membershipSelectedMember.memberNo}</option> : null}{memberRows.map((member) => <option key={member.id} value={member.id}>{member.fullName} · {member.memberNo}</option>)}</SelectInput></Field>
                           <Field label={t('memberships.plan')} htmlFor="sale-plan"><SelectInput id="sale-plan" required value={membershipPlanId} onChange={(event) => setMembershipPlanId(event.currentTarget.value)}>{membershipPlans.map((plan) => <option key={plan.id} value={plan.id}>{plan.name} · {new Intl.NumberFormat(numberLocale, { style: 'currency', currency: plan.currencyCode }).format(plan.priceMinor / 100)}</option>)}</SelectInput></Field>
                           <Field label={t('memberships.startDate')} htmlFor="sale-start-date"><TextInput id="sale-start-date" type="date" required value={membershipStartDate} onChange={(event) => setMembershipStartDate(event.currentTarget.value)} /></Field>
+                          <section className="rounded-xl border border-[var(--gym-border)] bg-[var(--gym-surface-alt)]/40 p-3 space-y-3" aria-label={locale === 'ar' ? 'الدفع الأولي للاشتراك' : 'Initial membership payment'}>
+                            <div className="flex flex-wrap items-center justify-between gap-2"><b className="text-sm">{locale === 'ar' ? 'الدفع الأولي للاشتراك' : 'Initial membership payment'}</b><span className="text-xs text-[var(--gym-text-muted)]">{locale === 'ar' ? 'الإجمالي' : 'Total'}: {fmtMoney(membershipPlans.find((plan) => plan.id === membershipPlanId)?.priceMinor ?? 0)} · {locale === 'ar' ? 'المتبقي' : 'Due'}: {fmtMoney(Math.max(0, (membershipPlans.find((plan) => plan.id === membershipPlanId)?.priceMinor ?? 0) - Math.round(Number(membershipInitialPayment || 0) * (10 ** currencyDigits))))}</span></div>
+                            <div className="grid gap-3 sm:grid-cols-2">
+                              <Field label={locale === 'ar' ? 'المبلغ المدفوع الآن' : 'Paid now'} htmlFor="sale-initial-payment"><TextInput id="sale-initial-payment" type="number" min="0" max={((membershipPlans.find((plan) => plan.id === membershipPlanId)?.priceMinor ?? 0) / (10 ** currencyDigits)).toFixed(currencyDigits)} step={1 / (10 ** currencyDigits)} value={membershipInitialPayment} onChange={(event) => setMembershipInitialPayment(event.currentTarget.value)} /></Field>
+                              <Field label={locale === 'ar' ? 'طريقة الدفع' : 'Payment method'} htmlFor="sale-payment-method"><SelectInput id="sale-payment-method" required={Number(membershipInitialPayment) > 0} value={paymentMethodId} onChange={(event) => setPaymentMethodId(event.currentTarget.value)}><option value="">{locale === 'ar' ? 'اختر طريقة الدفع' : 'Select method'}</option>{paymentsData?.paymentMethods.map((method) => <option key={method.id} value={method.id}>{locale === 'ar' ? method.name : method.nameEn}</option>)}</SelectInput></Field>
+                              <Field label={locale === 'ar' ? 'الخزينة' : 'Cashbox'} htmlFor="sale-payment-cashbox"><SelectInput id="sale-payment-cashbox" required={Number(membershipInitialPayment) > 0} value={paymentCashboxId} onChange={(event) => setPaymentCashboxId(event.currentTarget.value)}><option value="">{locale === 'ar' ? 'اختر الخزينة' : 'Select cashbox'}</option>{paymentsData?.cashboxes.map((box) => <option key={box.id} value={box.id}>{locale === 'ar' ? box.name : box.nameEn || box.name}</option>)}</SelectInput></Field>
+                            </div>
+                            {Number(membershipInitialPayment) > 0 && paymentsData?.paymentMethods.find((method) => method.id === paymentMethodId)?.requiresReference ? <Field label={locale === 'ar' ? 'رقم مرجعي' : 'Reference'} htmlFor="sale-payment-reference" required><TextInput id="sale-payment-reference" required value={paymentReference} onChange={(event) => setPaymentReference(event.currentTarget.value)} /></Field> : null}
+                            {paymentsLoading ? <p className="text-xs text-[var(--gym-text-muted)]">{locale === 'ar' ? 'جارٍ تحميل طرق الدفع والخزائن…' : 'Loading payment methods and cashboxes…'}</p> : null}
+                            <p className="text-xs text-[var(--gym-text-muted)]">{locale === 'ar' ? 'اترك المبلغ صفرًا لتسجيل الاشتراك كغير مدفوع؛ ويمكن تحصيله لاحقًا من قسم المدفوعات.' : 'Leave the amount at zero to keep the invoice unpaid; collect it later from Payments.'}</p>
+                          </section>
                           <p className="rounded-lg border border-[var(--gym-border)] bg-[var(--gym-surface-alt)] px-3 py-2.5 text-xs leading-relaxed text-[var(--gym-text-muted)]">{t('memberships.invoiceNotice')}</p>
                         </div>
                         <div dir="ltr" className="sticky bottom-0 z-10 flex flex-wrap justify-end gap-2 border-t border-[var(--gym-border)] bg-[var(--gym-surface)] px-5 py-3">
@@ -2350,6 +2532,7 @@ export function WorkspaceHome({
                       { key: 'codes', label: t('home.settingsCodes'), Icon: QrCode },
                       { key: 'language', label: t('home.settingsLanguage'), Icon: Languages },
                       { key: 'updates', label: t('home.settingsUpdates'), Icon: Download },
+                      ...(auth.user.roleKey === 'owner' ? [{ key: 'data' as const, label: locale === 'ar' ? 'إدارة البيانات' : 'Data management', Icon: ShieldAlert }] : []),
                     ] as const).map(({ key, label, Icon }) => (
                       <Button key={key} type="button" variant={settingsTab === key ? 'primary' : 'ghost'} className="shrink-0 justify-start lg:w-full" aria-pressed={settingsTab === key} onClick={() => setSettingsTab(key)}>
                         <Icon aria-hidden="true" className="size-4" /><span>{label}</span>
@@ -2357,6 +2540,33 @@ export function WorkspaceHome({
                     ))}
                   </nav>
                   <div className="min-w-0 space-y-4">
+                  {settingsTab === 'data' && auth.user.roleKey === 'owner' ? <Card className="space-y-4 border-[var(--gym-danger)] p-4 sm:p-5">
+                    <div className="flex items-start gap-3"><span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-[var(--gym-danger-soft)] text-[var(--gym-danger)]"><ShieldAlert aria-hidden="true" className="size-5" /></span><div><h3 className="text-base font-bold">{locale === 'ar' ? 'إدارة البيانات الحساسة' : 'Sensitive data management'}</h3><p className="mt-1 text-sm text-[var(--gym-text-muted)]">{locale === 'ar' ? 'كل إجراء يتطلب كلمة مرور المالك وكتابة عبارة التأكيد حرفيًا. تُنشأ نسخة احتياطية موثقة قبل أي تغيير؛ النسخ القديمة تظل محتفظة بالبيانات السابقة ولا تُحذف تلقائيًا.' : 'Every action requires the Owner password and exact confirmation phrase. A verified backup is created first; older backups retain the previous data and are never deleted automatically.'}</p></div></div>
+                    <div className="grid gap-3 xl:grid-cols-3">
+                      {([
+                        { key: 'customers' as const, title: locale === 'ar' ? 'مسح بيانات العملاء فقط' : 'Clear customer data only', description: locale === 'ar' ? 'يحذف سجلات العملاء وما يرتبط بها من سجلات وملفات مرفقة؛ لا يمسح حساب المالك أو إعدادات النادي. النسخة الجديدة وأرشيف المرفقات سيحتفظان بنسخة قابلة للاسترجاع اليدوي؛ والنسخ القديمة قد تظل محتفظة ببياناتهم.' : 'Deletes customer records, dependent history, and linked files; keeps the Owner account and club settings. The new backup and separate attachment archive retain copies for manual recovery; older backups may also contain their data.', Icon: Users },
+                        { key: 'settings' as const, title: locale === 'ar' ? 'استعادة الإعدادات الافتراضية' : 'Restore default settings', description: locale === 'ar' ? 'يعيد وضع رموز الأعضاء وتنسيق الوقت إلى الافتراضي دون حذف العملاء أو الحسابات أو مسار النسخ الاحتياطي.' : 'Resets member-code mode and time format without deleting customers, accounts, or the backup location.', Icon: RotateCcw },
+                        { key: 'factory' as const, title: locale === 'ar' ? 'ضبط المصنع' : 'Factory reset', description: locale === 'ar' ? 'يمسح سجلات قاعدة التطبيق ويعيده إلى الإعداد الأولي. يحتفظ بالنسخ الاحتياطية وأرشيف المرفقات المنفصل، ويتطلب إعادة التشغيل.' : 'Clears app database records and returns to first-run setup. Keeps backup files and a separate attachment archive; requires a restart.', Icon: Database },
+                      ]).map(({ key, title, description, Icon }) => (
+                        <div key={key} className="flex flex-col gap-3 rounded-xl border border-[var(--gym-border)] bg-[var(--gym-surface-alt)] p-3">
+                          <div className="flex items-center gap-2 font-semibold"><Icon aria-hidden="true" className="size-4 text-[var(--gym-danger)]" />{title}</div>
+                          <p className="flex-1 text-xs leading-5 text-[var(--gym-text-muted)]">{description}</p>
+                          <Button type="button" size="sm" variant={key === 'settings' ? 'outline' : 'danger'} onClick={() => { setDataManagementAction(key); setDataManagementPassword(''); setDataManagementConfirmation(''); }}>
+                            {locale === 'ar' ? 'اختيار هذا الإجراء' : 'Choose this action'}
+                          </Button>
+                        </div>
+                      ))}
+                    </div>
+                    {dataManagementAction ? <div className="space-y-3 rounded-xl border border-[var(--gym-danger)]/50 bg-[var(--gym-danger-soft)] p-4">
+                      <div className="flex flex-wrap items-start justify-between gap-2"><div><h4 className="font-bold text-[var(--gym-danger)]">{locale === 'ar' ? 'تأكيد إجراء حساس' : 'Confirm sensitive action'}</h4><p className="mt-1 text-xs text-[var(--gym-text-muted)]">{locale === 'ar' ? 'لا يمكن التراجع عن المسح بعد اكتماله. تحقق من النسخة الاحتياطية قبل المتابعة.' : 'Deletion cannot be undone after completion. Verify the backup before proceeding.'}</p></div><Button type="button" variant="ghost" size="sm" onClick={() => { setDataManagementAction(null); setDataManagementPassword(''); setDataManagementConfirmation(''); }}>{locale === 'ar' ? 'إلغاء' : 'Cancel'}</Button></div>
+                      <p className="text-sm">{locale === 'ar' ? 'اكتب العبارة التالية حرفيًا:' : 'Type this exact phrase:'} <bdi dir="rtl" className="rounded bg-[var(--gym-surface)] px-2 py-1 font-mono font-bold">{DATA_MANAGEMENT_ACTIONS[dataManagementAction].confirmation}</bdi></p>
+                      <div className="grid gap-3 md:grid-cols-2">
+                        <Field label={locale === 'ar' ? 'كلمة مرور المالك' : 'Owner password'} htmlFor="data-management-password"><TextInput id="data-management-password" type="password" autoComplete="current-password" value={dataManagementPassword} onChange={(event) => setDataManagementPassword(event.currentTarget.value)} /></Field>
+                        <Field label={locale === 'ar' ? 'عبارة التأكيد' : 'Confirmation phrase'} htmlFor="data-management-confirmation"><TextInput id="data-management-confirmation" dir="rtl" value={dataManagementConfirmation} onChange={(event) => setDataManagementConfirmation(event.currentTarget.value)} /></Field>
+                      </div>
+                      <div className="flex justify-end"><Button type="button" variant="danger" loading={dataManagementBusy} disabled={dataManagementConfirmation !== DATA_MANAGEMENT_ACTIONS[dataManagementAction].confirmation || !dataManagementPassword} onClick={() => void executeDataManagement()}><ShieldAlert aria-hidden="true" className="size-4" />{locale === 'ar' ? 'تنفيذ الإجراء' : 'Perform action'}</Button></div>
+                    </div> : null}
+                  </Card> : null}
                   {settingsTab === 'codes' ? <Card className="space-y-4 p-4 sm:p-5">
                     <div className="flex items-center gap-3"><span className="icon-tile size-10"><QrCode aria-hidden="true" className="size-5" /></span><div><h3 className="text-sm font-bold">{t('home.settingsCodes')}</h3><p className="mt-1 text-xs text-[var(--gym-text-muted)]">{t('home.codeSettingsHint')}</p></div></div>
                     <Field label={t('home.memberCodeMode')} htmlFor="member-code-mode">
@@ -2380,7 +2590,7 @@ export function WorkspaceHome({
                       {appUpdateState?.availableVersion ? <p><span className="text-[var(--gym-text-muted)]">{t('home.updateAvailableVersion')}: </span><bdi dir="ltr" className="font-mono">{appUpdateState.availableVersion}</bdi></p> : null}
                     </div>
                     {appUpdateState?.status === 'downloading' && appUpdateState.percent !== null ? <div className="space-y-1"><progress className="h-2 w-full accent-[var(--gym-primary)]" max={100} value={appUpdateState.percent} aria-label={t('home.updateDownload')} /><p className="text-xs text-[var(--gym-text-muted)]">{Math.round(appUpdateState.percent)}%</p></div> : null}
-                    {appUpdateState?.message ? <p role={appUpdateState.status === 'error' ? 'alert' : undefined} className="rounded-lg border border-[var(--gym-border)] p-3 text-sm text-[var(--gym-text-muted)]">{appUpdateState.message}</p> : null}
+                    {appUpdateState?.status === 'error' ? <UpdateErrorNotice /> : appUpdateState?.message ? <p className="rounded-lg border border-[var(--gym-border)] p-3 text-sm text-[var(--gym-text-muted)]">{appUpdateState.message}</p> : null}
                     <div className="flex flex-wrap justify-end gap-2 border-t border-[var(--gym-border)] pt-3">
                       {appUpdateState?.status === 'downloaded' ? <Button type="button" loading={appUpdateBusy} onClick={() => void runAppUpdateAction('install')}>{t('home.updateInstall')}</Button> : null}
                       <Button type="button" variant="outline" disabled={!window.gym?.updates || appUpdateBusy || appUpdateState?.status === 'installing'} loading={appUpdateBusy && appUpdateState?.status !== 'downloading'} onClick={() => void runAppUpdateAction('check')}><RefreshCw aria-hidden="true" className="size-4" />{t('home.updateCheck')}</Button>

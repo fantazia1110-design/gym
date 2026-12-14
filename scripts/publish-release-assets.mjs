@@ -4,8 +4,11 @@ import path from 'node:path';
 import process from 'node:process';
 
 async function main() {
-const version = JSON.parse(await fs.readFile('package.json', 'utf8')).version;
+const packageJson = JSON.parse(await fs.readFile('package.json', 'utf8'));
+const version = packageJson.version;
+const productName = packageJson.productName;
 if (!/^\d+\.\d+\.\d+$/.test(version)) throw new Error(`Invalid package version: ${version}`);
+if (typeof productName !== 'string' || !productName.trim()) throw new Error('Invalid product name.');
 const tag = `v${version}`;
 const repository = process.env.GITHUB_REPOSITORY;
 const token = process.env.GITHUB_TOKEN;
@@ -32,6 +35,10 @@ if (installerCandidates.length !== 1) {
   throw new Error(`Expected exactly one versioned Windows installer in release/. Found: ${installerCandidates.join(', ') || '(none)'}`);
 }
 const installerName = installerCandidates[0];
+const expectedInstallerName = `${productName}-Setup-${version}.exe`;
+if (installerName !== expectedInstallerName) {
+  throw new Error(`Installer filename mismatch. Expected ${expectedInstallerName}; found ${installerName}.`);
+}
 const installerPath = path.join('release', installerName);
 const installer = await fs.readFile(installerPath);
 const digest = createHash('sha512').update(installer).digest('base64');

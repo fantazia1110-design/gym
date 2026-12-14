@@ -12,6 +12,11 @@ export const GYM_UPDATE_CHANNEL = 'gym:update';
 export const GYM_UPDATE_EVENT_CHANNEL = 'gym:update-state';
 export const GYM_LICENSE_CHANNEL = 'gym:license';
 export const GYM_LICENSE_EVENT_CHANNEL = 'gym:license-state';
+export const GYM_EDIT_MENU_CHANNEL = 'gym:edit-menu';
+
+export interface EditMenuBridge {
+  open(): Promise<boolean>;
+}
 
 export interface LicenseStatusDto {
   enforced: boolean;
@@ -107,6 +112,12 @@ export const IPC_COMMANDS = {
   }).strict(),
   'members.codeSettings.get': z.object({ sessionToken: sessionTokenInput }).strict(),
   'members.codeSettings.update': z.object({ sessionToken: sessionTokenInput, mode: z.enum(['barcode', 'qr']) }).strict(),
+  'settings.dataManagement.execute': z.object({
+    sessionToken: sessionTokenInput,
+    action: z.enum(['customers', 'settings', 'factory']),
+    password: z.string().min(1).max(256),
+    confirmation: z.string().max(80),
+  }).strict(),
   'club.profile.update': z.object({
     sessionToken: sessionTokenInput,
     name: z.string().trim().min(2).max(120),
@@ -465,9 +476,24 @@ export interface BackupVerifyResultDto {
   errors: string[];
 }
 
+export interface DashboardMemberRowDto {
+  memberId: string;
+  memberNo: string;
+  fullName: string;
+  planName: string | null;
+  planNameEn: string | null;
+  membershipNo: string | null;
+  startDate: string | null;
+  endDate: string | null;
+  daysRemaining: number | null;
+  membershipStatus: 'active' | 'expired' | 'upcoming' | 'cancelled' | 'suspended' | 'completed' | 'none';
+}
+
 export interface DashboardSummaryDto {
   range: { fromDate: string; toDate: string; today: string };
+  trends: Array<{ date: string; newMembers: number; attendance: number; cashInMinor: number; cashOutMinor: number }>;
   members: { total: number; active: number; inactive: number; newInRange: number };
+  memberRoster: DashboardMemberRowDto[];
   attendance: { today: number; insideNow: number };
   memberships: { active: number; expiringIn7Days: number; expired: number };
   finance: {
@@ -636,6 +662,7 @@ export interface IpcCommandOutputs {
   'backups.policy.update': BackupPolicySettingsDto;
   'members.codeSettings.get': { mode: MemberCodeMode };
   'members.codeSettings.update': { mode: MemberCodeMode };
+  'settings.dataManagement.execute': { action: 'customers' | 'settings' | 'factory'; affectedMembers: number; attachmentFilesRemoved: number; attachmentFileCleanupFailures: number; attachmentArchiveName: string | null; backupFileName: string; restartRequired: boolean };
   'club.profile.update': ClubProfileSettingsDto;
   'dashboard.summary': DashboardSummaryDto;
   'finance.overview': FinanceOverviewDto;
@@ -702,6 +729,7 @@ export interface GymBridge {
   onEvent(event: GymEventName, listener: (data: unknown) => void): () => void;
   readonly updates?: AppUpdateBridge;
   readonly license?: LicenseBridge;
+  readonly edit?: EditMenuBridge;
 }
 
 export function isAllowedCommand(command: string): command is IpcCommandKey {

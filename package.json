@@ -1,7 +1,7 @@
 {
   "name": "gymora-desktop",
   "productName": "GYMORA",
-  "version": "1.0.7",
+  "version": "1.0.10",
   "description": "GYMORA offline-first Windows desktop gym management system (Arabic RTL / English LTR)",
   "author": "GYMORA | جيمورا",
   "license": "UNLICENSED",
@@ -37,7 +37,7 @@
     "db:prepare": "tsx scripts/prepare-migrations.ts",
     "db:check": "tsx scripts/prepare-migrations.ts --check",
     "verify:migrations": "tsx scripts/verify-migrations.ts",
-    "audit:dead-code": "knip --config knip.json",
+    "audit:dead-code": "node scripts/run-knip.mjs --config knip.json",
     "dist:win": "npm run build && electron-builder --win nsis --x64 --publish never",
     "release:win": "npm run build && electron-builder --win nsis --x64 --publish always",
     "dist:dir": "npm run build && electron-builder --dir"
@@ -57,17 +57,13 @@
     "@zxing/browser": "^0.1.5",
     "@zxing/library": "^0.21.3",
     "clsx": "^2.1.1",
-    "date-fns": "^4.4.0",
     "drizzle-orm": "^0.45.4",
     "electron-updater": "^6.8.11",
-    "exceljs": "^4.4.0",
     "jsbarcode": "^3.12.3",
     "lucide-react": "^1.89.0",
     "qrcode": "^1.5.4",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
-    "react-router-dom": "^7.18.7",
-    "recharts": "^3.11.3",
     "tailwind-merge": "^3.3.1",
     "zod": "^4.6.7"
   },
@@ -109,6 +105,7 @@
       }
     ],
     "win": {
+      "artifactName": "${productName}-Setup-${version}.${ext}",
       "target": [
         {
           "target": "nsis",

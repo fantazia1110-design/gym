@@ -79,7 +79,7 @@ function makeAuth(): AuthResultDto {
       id: 'sess-design-1', createdAt: '2026-12-09T20:30:00.000Z', lastActivityAt: '2026-12-09T20:30:00.000Z',
       idleExpiresAt: '2026-12-09T20:50:00.000Z', expiresAt: '2026-12-10T08:30:00.000Z', locked: false,
     },
-    user: { id: 'u-1', username: 'gym.owner', displayName: 'مالك النادي', roleKey: 'owner', roleNameAr: 'المالك', roleNameEn: 'Owner', permissions: ['members:update', 'members:archive', 'trainers:update', 'trainers:archive', 'attendance:update', 'pt:update', 'pt:cancel'], mustChangePassword: false },
+    user: { id: 'u-1', username: 'gym.owner', displayName: 'مالك النادي', roleKey: 'owner', roleNameAr: 'المالك', roleNameEn: 'Owner', permissions: ['members:view', 'members:update', 'members:archive', 'memberships:view', 'attendance:view', 'finance:view', 'reports:view', 'trainers:update', 'trainers:archive', 'attendance:update', 'pt:update', 'pt:cancel'], mustChangePassword: false },
   };
 }
 
@@ -133,6 +133,7 @@ describe('Modern design system primitives & shell integrity', () => {
     await user.click(screen.getByRole('option', { name: 'مدمجة' }));
     expect(densitySelect).toHaveAttribute('aria-valuetext', 'مدمجة');
     expect(container.querySelector('select.gym-select-native')).toHaveStyle({ display: 'none' });
+    await waitFor(() => expect(densitySelect).toHaveFocus());
     await user.keyboard('{ArrowDown}{ArrowDown}{Enter}');
     expect(densitySelect).toHaveAttribute('aria-valuetext', 'مريحة');
 
@@ -248,6 +249,7 @@ describe('Modern design system primitives & shell integrity', () => {
     };
     const invokeMock = vi.fn(async (cmd: string, payload?: Record<string, unknown>) => {
         if (cmd === 'backups.list') return ok(BACKUPS);
+        if (cmd === 'settings.dataManagement.execute') return ok({ action: payload?.['action'] as 'customers', affectedMembers: 1, attachmentFilesRemoved: 0, attachmentFileCleanupFailures: 0, attachmentArchiveName: null, backupFileName: 'safety.sqlite', restartRequired: false });
         if (cmd === 'members.codeSettings.get') return ok({ mode: memberCodeModeMock });
         if (cmd === 'members.codeSettings.update') {
           if (memberCodeSettingsUpdateUnavailable) return fail({ code: 'UNKNOWN_COMMAND', message: 'IPC command "members.codeSettings.update" is not in the application allowlist.' });
@@ -405,7 +407,9 @@ describe('Modern design system primitives & shell integrity', () => {
         if (cmd === 'reports.overview') return ok({ range: { fromDate: '2026-12-01', toDate: '2026-12-10', today: '2026-12-10' }, summary: { totalMembers: 1, activeMembers: 1, activeMemberships: 1, expiredMemberships: 0, expiringIn7Days: 0, expiringIn30Days: 1, attendanceCount: 1, collectedMinor: 10000, outstandingMinor: 40000 }, recentMembers: [{ id: 'member-created-ui', memberNo: 'MEM-000001', fullName: 'مريم صلاح', joinDate: '2026-12-10' }], recentRenewals: [], expiryAlerts: [] });
         if (cmd === 'dashboard.summary') return ok({
           range: { fromDate: '2026-12-01', toDate: '2026-12-10', today: '2026-12-10' },
+          trends: [{ date: '2026-12-10', newMembers: 2, attendance: 7, cashInMinor: 4000, cashOutMinor: 500 }],
           members: { total: 2, active: 1, inactive: 1, newInRange: 1 },
+          memberRoster: [{ memberId: 'member-created-ui', memberNo: 'MEM-000001', fullName: 'مريم صلاح', planName: 'اشتراك شهري', planNameEn: 'Monthly membership', membershipNo: 'SUB-000001', startDate: '2026-12-01', endDate: '2026-12-15', daysRemaining: 5, membershipStatus: 'active' }],
           attendance: { today: 1, insideNow: 1 },
           memberships: { active: 1, expiringIn7Days: 0, expired: 0 },
           finance: { cashInMinor: 10000, cashOutMinor: 2500, netCashMovementMinor: 7500, outstandingReceivablesMinor: 3000 },
@@ -437,6 +441,15 @@ describe('Modern design system primitives & shell integrity', () => {
     dashboardIntervalSpy.mockRestore();
     expect(screen.queryByText('UNKNOWN_COMMAND')).not.toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'مؤشرات الأعضاء والاشتراكات والحضور' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'قائمة العملاء والاشتراكات' })).toBeInTheDocument();
+    const activityTrend = screen.getByRole('heading', { name: 'اتجاه النشاط خلال آخر 14 يومًا' }).closest('section');
+    expect(activityTrend).toBeInTheDocument();
+    expect(within(activityTrend!).getByRole('listitem', { name: /حضور: .* جدد: .*/ })).toBeInTheDocument();
+    expect(screen.getByText('مريم صلاح')).toBeInTheDocument();
+    expect(screen.getByText(/متبقي .* يوم/)).toBeInTheDocument();
+    const dashboardLinks = screen.getByRole('navigation', { name: 'انتقال سريع للتفاصيل' });
+    expect(within(dashboardLinks).getByRole('button', { name: 'الحسابات والخزينة' })).toBeInTheDocument();
+    expect(within(dashboardLinks).getByRole('button', { name: 'التقارير والتحليلات' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'المؤشرات المالية' })).toBeInTheDocument();
     expect(screen.getByText('المقبوضات')).toBeInTheDocument();
     expect(screen.getByText('أرصدة غير محصلة')).toBeInTheDocument();
@@ -499,6 +512,17 @@ describe('Modern design system primitives & shell integrity', () => {
     await user.click(screen.getByRole('option', { name: 'نشط' }));
     await user.type(screen.getByLabelText('الاسم الكامل'), 'مريم صلاح');
     await user.type(screen.getByLabelText('الهاتف'), '01001234567');
+    expect(within(addMemberDialog).getByText(/الإجمالي/)).toHaveTextContent('500.00');
+    await user.clear(within(addMemberDialog).getByLabelText('المبلغ المدفوع الآن'));
+    await user.type(within(addMemberDialog).getByLabelText('المبلغ المدفوع الآن'), '100');
+    const initialPaymentMethod = within(addMemberDialog).getByLabelText('طريقة الدفع');
+    await user.click(initialPaymentMethod);
+    expect(await screen.findByRole('option', { name: 'نقدي' })).toBeInTheDocument();
+    await user.click(screen.getByRole('option', { name: 'نقدي' }));
+    const initialPaymentCashbox = within(addMemberDialog).getByLabelText('الخزينة');
+    await user.click(initialPaymentCashbox);
+    await user.click(screen.getByRole('option', { name: 'الخزينة الرئيسية' }));
+    expect(within(addMemberDialog).getByText(/المتبقي/)).toHaveTextContent('400.00');
     expect(within(addMemberDialog).queryByLabelText('اختر الرمز لبطاقة هذا العضو')).not.toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'حفظ' }));
     const generatedMemberCard = await screen.findByRole('dialog', { name: 'بطاقة العضو' });
@@ -513,6 +537,7 @@ describe('Modern design system primitives & shell integrity', () => {
     expect(await screen.findByText('مريم صلاح')).toBeInTheDocument();
     expect(screen.getByText('MEM-000001')).toBeInTheDocument();
     expect(invokeMock).toHaveBeenCalledWith('memberships.create', expect.objectContaining({ memberId: 'member-created-ui', planId: 'plan-ui-default' }));
+    expect(invokeMock).toHaveBeenCalledWith('payments.collect', expect.objectContaining({ invoiceId: 'invoice-ui', amountMinor: 10000, paymentMethodId: 'cash-ui', cashboxId: 'cashbox-ui' }));
     await user.click(screen.getByRole('button', { name: 'بطاقة العضو' }));
     const memberCard = screen.getByRole('dialog', { name: 'بطاقة العضو' });
     expect(await within(memberCard).findByRole('img', { name: 'باركود العضو MEM-000001' })).toBeInTheDocument();
@@ -637,7 +662,14 @@ describe('Modern design system primitives & shell integrity', () => {
     await user.click(within(profileDialog).getByRole('button', { name: 'تجديد الاشتراك' }));
     const renewalDialog = await screen.findByRole('dialog', { name: 'اشتراك جديد' });
     expect(within(renewalDialog).getByLabelText('العضو')).toHaveAttribute('aria-valuetext', 'مريم صلاح · MEM-000001');
-    await user.click(within(renewalDialog).getByRole('button', { name: 'إلغاء' }));
+    expect(within(renewalDialog).getByText(/الإجمالي/)).toHaveTextContent('500.00');
+    await user.clear(within(renewalDialog).getByLabelText('المبلغ المدفوع الآن'));
+    await user.type(within(renewalDialog).getByLabelText('المبلغ المدفوع الآن'), '50');
+    await user.click(within(renewalDialog).getByRole('button', { name: 'إنشاء الاشتراك والفاتورة' }));
+    expect(invokeMock).toHaveBeenCalledWith('memberships.create', expect.objectContaining({ memberId: 'member-created-ui', planId: 'plan-ui-default' }));
+    expect(invokeMock).toHaveBeenCalledWith('payments.collect', expect.objectContaining({ invoiceId: 'invoice-ui', amountMinor: 5000, paymentMethodId: 'cash-ui', cashboxId: 'cashbox-ui' }));
+    const renewedMembershipCard = await screen.findByRole('dialog', { name: 'معاينة بطاقة العضوية' });
+    await user.click(within(renewedMembershipCard).getByRole('button', { name: 'إلغاء' }));
 
     await user.click(within(nav).getByRole('button', { name: 'المدفوعات' }));
     expect(await screen.findByRole('heading', { name: 'المدفوعات والمستحقات' })).toBeInTheDocument();
@@ -743,6 +775,17 @@ describe('Modern design system primitives & shell integrity', () => {
     expect(screen.getByRole('heading', { name: 'تحديث البرنامج للمستخدمين' })).toBeInTheDocument();
     expect(await screen.findByText('متاح في التطبيق المثبّت فقط')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'تحقق من التحديث' })).toBeDisabled();
+
+    await user.click(within(settingsNav).getByRole('button', { name: 'إدارة البيانات' }));
+    expect(screen.getByRole('heading', { name: 'إدارة البيانات الحساسة' })).toBeInTheDocument();
+    await user.click(screen.getAllByRole('button', { name: 'اختيار هذا الإجراء' })[0]!);
+    expect(screen.getByText('مسح بيانات العملاء بالكامل')).toBeInTheDocument();
+    await user.type(screen.getByLabelText('كلمة مرور المالك'), 'OwnerPassword!');
+    await user.type(screen.getByLabelText('عبارة التأكيد'), 'مسح بيانات العملاء بالكامل');
+    await user.click(screen.getByRole('button', { name: 'تنفيذ الإجراء' }));
+    await waitFor(() => expect(invokeMock).toHaveBeenCalledWith('settings.dataManagement.execute', expect.objectContaining({ action: 'customers', password: 'OwnerPassword!', confirmation: 'مسح بيانات العملاء بالكامل' })));
+    expect(await screen.findByText(/تم مسح بيانات 1 عميل/)).toBeInTheDocument();
+
     await user.click(within(settingsNav).getByRole('button', { name: 'النسخ الاحتياطي' }));
 
     await user.click(screen.getByRole('button', { name: 'النسخ الاحتياطية الموثّقة' }));
