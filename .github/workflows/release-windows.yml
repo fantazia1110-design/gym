@@ -43,7 +43,12 @@ jobs:
             throw "Tag $tag must match package.json version v$version."
           }
 
-      - name: Build and publish release metadata and installer
-        run: npm run release:win
+      - name: Build Windows installer
+        run: npm run dist:win
+
+      - name: Publish and verify installer and update metadata
+        shell: pwsh
+        run: ./scripts/publish-release-assets.ps1
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
