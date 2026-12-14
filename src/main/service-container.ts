@@ -800,10 +800,10 @@ export async function createMainServices(paths: RuntimePaths, options: MainServi
       return result;
     },
     'dashboard.summary': ({ sessionToken, fromDate, toDate }) => {
-      requireSessionActor(sessionToken, 'dashboard:view');
+      const actor = requireSessionActor(sessionToken, 'dashboard:view');
       const profile = db.orm.select({ timezone: gymProfile.timezone }).from(gymProfile).where(eq(gymProfile.id, 'main')).get();
       const today = todayInTimezone(profile?.timezone || DEFAULT_TIMEZONE, runtime.nowDate());
-      return dashboard.getSummary({ fromDate, toDate, today });
+      return dashboard.getSummary({ fromDate, toDate, today }, actor.permissions.has('members:view'));
     },
     'finance.overview': ({ sessionToken, fromDate, toDate }) => financeService.overview(requireSessionActor(sessionToken, 'finance:view'), { fromDate, toDate }),
     'finance.record': ({ sessionToken, ...input }) => financeService.record(requireSessionActor(sessionToken, 'finance:create'), input),

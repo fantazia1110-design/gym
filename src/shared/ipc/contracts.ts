@@ -476,9 +476,23 @@ export interface BackupVerifyResultDto {
   errors: string[];
 }
 
+export interface DashboardMemberRowDto {
+  memberId: string;
+  memberNo: string;
+  fullName: string;
+  planName: string | null;
+  planNameEn: string | null;
+  membershipNo: string | null;
+  startDate: string | null;
+  endDate: string | null;
+  daysRemaining: number | null;
+  membershipStatus: 'active' | 'expired' | 'upcoming' | 'cancelled' | 'suspended' | 'completed' | 'none';
+}
+
 export interface DashboardSummaryDto {
   range: { fromDate: string; toDate: string; today: string };
   members: { total: number; active: number; inactive: number; newInRange: number };
+  memberRoster: DashboardMemberRowDto[];
   attendance: { today: number; insideNow: number };
   memberships: { active: number; expiringIn7Days: number; expired: number };
   finance: {

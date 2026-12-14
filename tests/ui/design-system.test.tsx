@@ -79,7 +79,7 @@ function makeAuth(): AuthResultDto {
       id: 'sess-design-1', createdAt: '2026-12-09T20:30:00.000Z', lastActivityAt: '2026-12-09T20:30:00.000Z',
       idleExpiresAt: '2026-12-09T20:50:00.000Z', expiresAt: '2026-12-10T08:30:00.000Z', locked: false,
     },
-    user: { id: 'u-1', username: 'gym.owner', displayName: 'مالك النادي', roleKey: 'owner', roleNameAr: 'المالك', roleNameEn: 'Owner', permissions: ['members:update', 'members:archive', 'trainers:update', 'trainers:archive', 'attendance:update', 'pt:update', 'pt:cancel'], mustChangePassword: false },
+    user: { id: 'u-1', username: 'gym.owner', displayName: 'مالك النادي', roleKey: 'owner', roleNameAr: 'المالك', roleNameEn: 'Owner', permissions: ['members:view', 'members:update', 'members:archive', 'trainers:update', 'trainers:archive', 'attendance:update', 'pt:update', 'pt:cancel'], mustChangePassword: false },
   };
 }
 
@@ -408,6 +408,7 @@ describe('Modern design system primitives & shell integrity', () => {
         if (cmd === 'dashboard.summary') return ok({
           range: { fromDate: '2026-12-01', toDate: '2026-12-10', today: '2026-12-10' },
           members: { total: 2, active: 1, inactive: 1, newInRange: 1 },
+          memberRoster: [{ memberId: 'member-created-ui', memberNo: 'MEM-000001', fullName: 'مريم صلاح', planName: 'اشتراك شهري', planNameEn: 'Monthly membership', membershipNo: 'SUB-000001', startDate: '2026-12-01', endDate: '2026-12-15', daysRemaining: 5, membershipStatus: 'active' }],
           attendance: { today: 1, insideNow: 1 },
           memberships: { active: 1, expiringIn7Days: 0, expired: 0 },
           finance: { cashInMinor: 10000, cashOutMinor: 2500, netCashMovementMinor: 7500, outstandingReceivablesMinor: 3000 },
@@ -439,6 +440,9 @@ describe('Modern design system primitives & shell integrity', () => {
     dashboardIntervalSpy.mockRestore();
     expect(screen.queryByText('UNKNOWN_COMMAND')).not.toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'مؤشرات الأعضاء والاشتراكات والحضور' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'قائمة العملاء والاشتراكات' })).toBeInTheDocument();
+    expect(screen.getByText('مريم صلاح')).toBeInTheDocument();
+    expect(screen.getByText(/متبقي .* يوم/)).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'المؤشرات المالية' })).toBeInTheDocument();
     expect(screen.getByText('المقبوضات')).toBeInTheDocument();
     expect(screen.getByText('أرصدة غير محصلة')).toBeInTheDocument();

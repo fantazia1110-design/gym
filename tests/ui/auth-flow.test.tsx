@@ -71,6 +71,7 @@ describe('Sign-in, lock/unlock, live backups & Owner recovery UI', () => {
       if (command === 'dashboard.summary') return ok({
         range: { fromDate: '2026-12-01', toDate: '2026-12-10', today: '2026-12-10' },
         members: { total: 0, active: 0, inactive: 0, newInRange: 0 },
+        memberRoster: [],
         attendance: { today: 0, insideNow: 0 },
         memberships: { active: 0, expiringIn7Days: 0, expired: 0 },
         finance: { cashInMinor: 0, cashOutMinor: 0, netCashMovementMinor: 0, outstandingReceivablesMinor: 0 },
@@ -183,6 +184,7 @@ describe('Sign-in, lock/unlock, live backups & Owner recovery UI', () => {
       if (command === 'dashboard.summary') return ok({
         range: { fromDate: '2026-12-01', toDate: '2026-12-10', today: '2026-12-10' },
         members: { total: 0, active: 0, inactive: 0, newInRange: 0 },
+        memberRoster: [],
         attendance: { today: 0, insideNow: 0 },
         memberships: { active: 0, expiringIn7Days: 0, expired: 0 },
         finance: { cashInMinor: 0, cashOutMinor: 0, netCashMovementMinor: 0, outstandingReceivablesMinor: 0 },

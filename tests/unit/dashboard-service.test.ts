@@ -50,11 +50,15 @@ describe('DashboardService', () => {
       fromDate: '2026-12-10',
       toDate: '2026-12-10',
       today: '2026-12-10',
-    });
+    }, true);
 
     expect(summary).toEqual({
       range: { fromDate: '2026-12-10', toDate: '2026-12-10', today: '2026-12-10' },
       members: { total: 2, active: 1, inactive: 1, newInRange: 1 },
+      memberRoster: [
+        { memberId: 'm-active', memberNo: 'M-001', fullName: 'Active Member', planName: 'Monthly plan', planNameEn: null, membershipNo: 'S-001', startDate: '2026-12-01', endDate: '2026-12-15', daysRemaining: 5, membershipStatus: 'active' },
+        { memberId: 'm-inactive', memberNo: 'M-002', fullName: 'Inactive Member', planName: 'Monthly plan', planNameEn: null, membershipNo: 'S-002', startDate: '2026-11-01', endDate: '2026-12-09', daysRemaining: -1, membershipStatus: 'expired' },
+      ],
       attendance: { today: 1, insideNow: 1 },
       memberships: { active: 1, expiringIn7Days: 1, expired: 1 },
       finance: { cashInMinor: 5000, cashOutMinor: 2000, netCashMovementMinor: 3000, outstandingReceivablesMinor: 4000 },

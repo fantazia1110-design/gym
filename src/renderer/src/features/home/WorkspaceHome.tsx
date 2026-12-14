@@ -1761,6 +1761,50 @@ export function WorkspaceHome({
                   ))}
                 </div>
               </section>
+              {auth.user.permissions.includes('members:view') ? <section className="dashboard-stat-group mt-6 space-y-3" aria-labelledby="dashboard-member-roster-heading" aria-busy={dashboardLoading}>
+                <div className="flex flex-wrap items-end justify-between gap-3">
+                  <div>
+                    <h3 id="dashboard-member-roster-heading" className="text-base font-bold">{t('home.dashboardMemberRosterTitle')}</h3>
+                    <p className="mt-1 text-xs text-[var(--gym-text-muted)]">{t('home.dashboardMemberRosterHint')}</p>
+                  </div>
+                  <Button type="button" size="sm" variant="outline" onClick={() => { setMemberQuery(''); setActiveSection('members'); }}>
+                    <Users aria-hidden="true" className="size-4" />{t('home.dashboardShowAllMembers')}
+                  </Button>
+                </div>
+                <div className="overflow-x-auto rounded-2xl border border-[var(--gym-border)] bg-[var(--gym-surface)]">
+                  <table className="w-full min-w-[620px] text-start text-sm">
+                    <thead className="bg-[var(--gym-surface-alt)] text-xs text-[var(--gym-text-muted)]"><tr>
+                      <th className="px-4 py-3 font-semibold">{t('home.dashboardRosterMember')}</th>
+                      <th className="px-4 py-3 font-semibold">{t('home.dashboardRosterMembership')}</th>
+                      <th className="px-4 py-3 font-semibold">{t('home.dashboardRosterRemaining')}</th>
+                    </tr></thead>
+                    <tbody className="divide-y divide-[var(--gym-border)]">
+                      {dashboardSummary?.memberRoster.map((row) => {
+                        const statusKey = row.membershipStatus === 'active' ? 'home.dashboardRosterActive'
+                          : row.membershipStatus === 'expired' ? 'home.dashboardRosterExpired'
+                            : row.membershipStatus === 'upcoming' ? 'home.dashboardRosterUpcoming'
+                              : row.membershipStatus === 'cancelled' ? 'home.dashboardRosterCancelled'
+                                : row.membershipStatus === 'suspended' ? 'home.dashboardRosterSuspended'
+                                  : row.membershipStatus === 'completed' ? 'home.dashboardRosterCompleted' : 'home.dashboardRosterNone';
+                        const tone = row.membershipStatus === 'active' ? 'success'
+                          : row.membershipStatus === 'expired' ? 'danger'
+                            : row.membershipStatus === 'upcoming' || row.membershipStatus === 'suspended' ? 'warning' : 'neutral';
+                        const remaining = row.daysRemaining === null ? '—'
+                          : row.daysRemaining === 0 ? t('home.dashboardRosterExpiresToday')
+                            : row.daysRemaining > 0 ? t('home.dashboardRosterRemainingDays', { count: fmtNumber(row.daysRemaining) })
+                              : t('home.dashboardRosterExpiredDays', { count: fmtNumber(Math.abs(row.daysRemaining)) });
+                        return <tr key={row.memberId}>
+                          <td className="px-4 py-3"><div className="font-semibold">{row.fullName}</div><bdi dir="ltr" className="mt-1 block font-mono text-xs text-[var(--gym-text-muted)]">{row.memberNo}</bdi></td>
+                          <td className="px-4 py-3"><div>{locale === 'ar' ? row.planName ?? '—' : row.planNameEn?.trim() || row.planName || '—'}</div>{row.membershipNo ? <bdi dir="ltr" className="mt-1 block font-mono text-xs text-[var(--gym-text-muted)]">{row.membershipNo}</bdi> : null}</td>
+                          <td className="px-4 py-3"><div className="flex flex-wrap items-center gap-2"><Badge tone={tone}>{t(statusKey)}</Badge><span className="text-xs text-[var(--gym-text-muted)]">{remaining}</span></div>{row.endDate ? <bdi dir="ltr" className="mt-1 block text-xs text-[var(--gym-text-muted)]">{formatDigits(row.endDate, digitStyle)}</bdi> : null}</td>
+                        </tr>;
+                      })}
+                      {!dashboardLoading && (dashboardSummary?.memberRoster.length ?? 0) === 0 ? <tr><td colSpan={3} className="px-4 py-8 text-center text-sm text-[var(--gym-text-muted)]">{t('home.dashboardRosterEmpty')}</td></tr> : null}
+                      {dashboardLoading && !dashboardSummary ? <tr><td colSpan={3} className="px-4 py-8 text-center text-sm text-[var(--gym-text-muted)]">{t('common.loading')}</td></tr> : null}
+                    </tbody>
+                  </table>
+                </div>
+              </section> : null}
               <section className="dashboard-stat-group mt-6 space-y-3" aria-labelledby="dashboard-finance-heading" aria-busy={dashboardLoading}>
                 <div>
                   <h3 id="dashboard-finance-heading" className="text-base font-bold">{t('home.dashboardFinanceGroup')}</h3>
