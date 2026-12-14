@@ -180,6 +180,25 @@ describe('Cloudflare control-plane worker', () => {
     assert.equal(database.prepare('SELECT COUNT(*) AS count FROM license_audit').get().count, 0);
   });
 
+  it('recreates a missing control audit table before single and bulk deletion', async () => {
+    const { database, call } = setup();
+    const first = await call('/api/admin/licenses', { method: 'POST', body: { gymName: 'Recovery One', licenseType: 'lifetime' } });
+    const second = await call('/api/admin/licenses', { method: 'POST', body: { gymName: 'Recovery Two', licenseType: 'lifetime' } });
+
+    database.exec('DROP TABLE control_audit');
+    const single = await call(`/api/admin/licenses/${first.body.license.id}`, {
+      method: 'DELETE', body: { confirmation: 'Recovery One' },
+    });
+    assert.equal(single.response.status, 200);
+    assert.equal(database.prepare('SELECT action FROM control_audit').get().action, 'license_deleted');
+
+    database.exec('DROP TABLE control_audit');
+    const bulk = await call('/api/admin/licenses', { method: 'DELETE', body: { confirmation: 'حذف الكل' } });
+    assert.equal(bulk.response.status, 200);
+    assert.equal(bulk.body.deleted, 1);
+    assert.equal(database.prepare('SELECT action FROM control_audit').get().action, 'licenses_bulk_deleted');
+  });
+
   it('supports a secure remember-me session without persisting the admin token in browser storage', async () => {
     const { call } = setup();
     const login = await call('/api/admin/session', {

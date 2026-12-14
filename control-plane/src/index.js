@@ -152,6 +152,19 @@ async function audit(env, licenseId, action, detail = {}) {
   ).bind(crypto.randomUUID(), licenseId, action, JSON.stringify(detail), new Date().toISOString()).run();
 }
 
+async function ensureControlAuditSchema(db) {
+  // Keep destructive admin actions resilient when an older deployment missed migration 0003.
+  // This idempotent table definition matches migrations/0003_control_audit.sql.
+  await db.prepare(`
+    CREATE TABLE IF NOT EXISTS control_audit (
+      id TEXT PRIMARY KEY NOT NULL,
+      action TEXT NOT NULL CHECK (action IN ('license_deleted', 'licenses_bulk_deleted')),
+      detail_json TEXT NOT NULL DEFAULT '{}',
+      created_at TEXT NOT NULL
+    )
+  `).run();
+}
+
 async function notifyLicenseHub(env, licenseId, event) {
   if (!env.LICENSE_HUB) return;
   try {
@@ -314,6 +327,7 @@ async function handleAdmin(request, env, url) {
     if (input.confirmation !== 'حذف الكل') {
       return fail('DELETE_CONFIRMATION_REQUIRED', 'اكتب «حذف الكل» للتأكيد. لم يتم حذف أي بيانات.');
     }
+    await ensureControlAuditSchema(env.DB);
     const counts = await env.DB.prepare(`
       SELECT COUNT(*) AS total,
         SUM(CASE WHEN status = 'active' THEN 1 ELSE 0 END) AS active,
@@ -343,6 +357,7 @@ async function handleAdmin(request, env, url) {
     const license = await env.DB.prepare('SELECT id, gym_name, status, activated_gym_id, first_activated_at FROM licenses WHERE id = ?').bind(id).first();
     if (!license) return fail('LICENSE_NOT_FOUND', 'الترخيص غير موجود.', 404);
     if (input.confirmation !== license.gym_name) return fail('DELETE_CONFIRMATION_REQUIRED', 'اكتب اسم الجيم كما يظهر للتأكيد. لم يتم حذف أي بيانات.');
+    await ensureControlAuditSchema(env.DB);
     const detail = JSON.stringify({ licenseId: id, status: license.status, activated: Boolean(license.activated_gym_id), everActivated: Boolean(license.first_activated_at) });
     await env.DB.batch([
       env.DB.prepare('INSERT INTO control_audit (id, action, detail_json, created_at) VALUES (?, ?, ?, ?)')
