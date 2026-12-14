@@ -3,6 +3,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import process from 'node:process';
 
+async function main() {
 const version = JSON.parse(await fs.readFile('package.json', 'utf8')).version;
 if (!/^\d+\.\d+\.\d+$/.test(version)) throw new Error(`Invalid package version: ${version}`);
 const tag = `v${version}`;
@@ -99,3 +100,12 @@ if (verified.draft || !assetNames.has(installerName) || !assetNames.has('latest.
   throw new Error(`Release ${tag} is incomplete. Draft=${verified.draft}; assets: ${[...assetNames].join(', ') || '(none)'}`);
 }
 console.log(`Verified ${tag}: installer and latest.yml are publicly attached to the GitHub Release.`);
+}
+
+main().catch((error) => {
+  const message = error instanceof Error ? error.message : String(error);
+  console.error(message);
+  const annotation = message.replace(/%/g, '%25').replace(/\r/g, '%0D').replace(/\n/g, '%0A');
+  console.log(`::error title=Release publisher::${annotation}`);
+  process.exitCode = 1;
+});
