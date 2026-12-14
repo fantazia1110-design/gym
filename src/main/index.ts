@@ -48,6 +48,10 @@ function createWindow(): BrowserWindow {
     show: false,
     backgroundColor: getDefaultTheme('dark').colors.bg,
     title: 'GYMORA | جيمورا',
+    ...(process.platform === 'win32' ? {
+      titleBarStyle: 'hidden' as const,
+      titleBarOverlay: { color: '#11140f', symbolColor: '#e5e7eb', height: 36 },
+    } : {}),
     autoHideMenuBar: true,
     webPreferences: {
       preload: preloadPath,

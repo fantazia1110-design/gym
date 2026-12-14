@@ -4,6 +4,16 @@
 @import './typography-overrides.css';
 @import './table-actions.css';
 
+.app-window-titlebar {
+  -webkit-app-region: drag;
+  user-select: none;
+}
+
+.app-window-titlebar .app-window-no-drag,
+.app-window-titlebar button {
+  -webkit-app-region: no-drag;
+}
+
 @keyframes notice-enter {
   from { opacity: 0; transform: translateY(-0.5rem) scale(0.985); }
   to { opacity: 1; transform: translateY(0) scale(1); }

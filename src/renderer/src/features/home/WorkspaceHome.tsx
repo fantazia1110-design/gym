@@ -76,7 +76,6 @@ import { describeError, formatDigits, formatLocalDateTime } from '@renderer/lib/
 import { useTheme } from '@renderer/theme/ThemeProvider';
 import { QRCodeDisplay } from '@renderer/components/QRCodeDisplay';
 import { BarcodeDisplay } from '@renderer/components/BarcodeDisplay';
-import { EditMenu } from '@renderer/components/ui/EditMenu';
 import { CameraQrScanner } from './CameraQrScanner';
 import { UpdateErrorNotice } from './UpdateErrorNotice';
 
@@ -1583,7 +1582,7 @@ export function WorkspaceHome({
         )}
       >
         <main dir={locale === 'ar' ? 'rtl' : 'ltr'} className="min-w-0 px-4 pb-8 sm:px-6 lg:px-8">
-          <header className="workspace-topbar sticky top-0 z-20 -mx-4 mb-5 border-b border-[var(--gym-border)] bg-[var(--gym-topbar-bg)]/95 px-4 py-3 backdrop-blur-sm sm:-mx-6 sm:px-6 sm:py-4 lg:-mx-8 lg:px-8">
+          <header className="workspace-topbar sticky top-9 z-20 -mx-4 mb-5 border-b border-[var(--gym-border)] bg-[var(--gym-topbar-bg)]/95 px-4 py-3 backdrop-blur-sm sm:-mx-6 sm:px-6 sm:py-4 lg:-mx-8 lg:px-8">
             <div className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-3 sm:gap-5">
               <div className="flex min-w-0 items-center gap-3">
                 {clubLogoPreview ? <img src={clubLogoPreview} alt="" aria-hidden="true" className="size-[42px] shrink-0 rounded-xl object-contain" /> : <BrandMark size={42} />}
@@ -1594,15 +1593,12 @@ export function WorkspaceHome({
                   </div>
                 </div>
               </div>
-              <div className="flex shrink-0 items-center gap-2">
-                <EditMenu locale={locale} />
-                {activeSection !== 'overview' ? (
-                  <Button type="button" variant="outline" className="shrink-0 border-[rgb(var(--gym-primary-rgb)/0.35)] text-[var(--gym-primary)]" onClick={() => setActiveSection('overview')}>
-                    <ChevronLeft aria-hidden="true" className="size-4 rtl-flip" />
-                    <span>{t('home.backToDashboard')}</span>
-                  </Button>
-                ) : null}
-              </div>
+              {activeSection !== 'overview' ? (
+                <Button type="button" variant="outline" className="shrink-0 border-[rgb(var(--gym-primary-rgb)/0.35)] text-[var(--gym-primary)]" onClick={() => setActiveSection('overview')}>
+                  <ChevronLeft aria-hidden="true" className="size-4 rtl-flip" />
+                  <span>{t('home.backToDashboard')}</span>
+                </Button>
+              ) : null}
             </div>
           </header>
 

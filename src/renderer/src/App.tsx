@@ -3,6 +3,7 @@ import { MonitorX, RefreshCw } from 'lucide-react';
 import type { ErrorPayload } from '@shared/errors';
 import type { AuthResultDto, BootstrapInfoDto, FirstRunResultDto, LicenseStatusDto } from '@shared/ipc/contracts';
 import { Alert, BrandLockup, BrandMark, Button, Card, Spinner } from '@renderer/components/ui';
+import { WindowHeader } from '@renderer/components/ui/WindowHeader';
 import { SignInScreen } from '@renderer/features/auth/SignInScreen';
 import { WorkspaceHome } from '@renderer/features/home/WorkspaceHome';
 import { FirstRunWizard } from '@renderer/features/setup/FirstRunWizard';
@@ -347,6 +348,7 @@ export default function App() {
     <I18nProvider initialLocale="ar">
       <ThemeProvider>
         <div data-app-scroll className="h-full overflow-y-auto bg-[var(--gym-bg)] text-[var(--gym-text)]">
+          <WindowHeader />
           <AppInner />
         </div>
       </ThemeProvider>
