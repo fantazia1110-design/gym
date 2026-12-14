@@ -78,6 +78,7 @@ import { QRCodeDisplay } from '@renderer/components/QRCodeDisplay';
 import { BarcodeDisplay } from '@renderer/components/BarcodeDisplay';
 import { EditMenu } from '@renderer/components/ui/EditMenu';
 import { CameraQrScanner } from './CameraQrScanner';
+import { UpdateErrorNotice } from './UpdateErrorNotice';
 
 type Notice = { tone: 'success' | 'warning' | 'danger'; title: string; body: string } | null;
 
@@ -693,8 +694,8 @@ export function WorkspaceHome({
     try {
       const state = action === 'check' ? await updater.check() : action === 'download' ? await updater.download() : await updater.install();
       setAppUpdateState(state);
-    } catch (error) {
-      setAppUpdateState({ status: 'error', currentVersion: info.appVersion, availableVersion: null, percent: null, message: error instanceof Error ? error.message : 'Update failed.' });
+    } catch {
+      setAppUpdateState({ status: 'error', currentVersion: info.appVersion, availableVersion: null, percent: null, message: null });
     } finally {
       setAppUpdateBusy(false);
     }
@@ -708,8 +709,8 @@ export function WorkspaceHome({
       return () => { cancelled = true; };
     }
     const unsubscribe = updater.onState((state) => { if (!cancelled) setAppUpdateState(state); });
-    void updater.getState().then((state) => { if (!cancelled) setAppUpdateState(state); }).catch((error: unknown) => {
-      if (!cancelled) setAppUpdateState({ status: 'error', currentVersion: info.appVersion, availableVersion: null, percent: null, message: error instanceof Error ? error.message : 'Update status unavailable.' });
+    void updater.getState().then((state) => { if (!cancelled) setAppUpdateState(state); }).catch(() => {
+      if (!cancelled) setAppUpdateState({ status: 'error', currentVersion: info.appVersion, availableVersion: null, percent: null, message: null });
     });
     return () => { cancelled = true; unsubscribe(); };
   }, [info.appVersion]);
@@ -2384,7 +2385,7 @@ export function WorkspaceHome({
                       {appUpdateState?.availableVersion ? <p><span className="text-[var(--gym-text-muted)]">{t('home.updateAvailableVersion')}: </span><bdi dir="ltr" className="font-mono">{appUpdateState.availableVersion}</bdi></p> : null}
                     </div>
                     {appUpdateState?.status === 'downloading' && appUpdateState.percent !== null ? <div className="space-y-1"><progress className="h-2 w-full accent-[var(--gym-primary)]" max={100} value={appUpdateState.percent} aria-label={t('home.updateDownload')} /><p className="text-xs text-[var(--gym-text-muted)]">{Math.round(appUpdateState.percent)}%</p></div> : null}
-                    {appUpdateState?.message ? <p role={appUpdateState.status === 'error' ? 'alert' : undefined} className="rounded-lg border border-[var(--gym-border)] p-3 text-sm text-[var(--gym-text-muted)]">{appUpdateState.message}</p> : null}
+                    {appUpdateState?.status === 'error' ? <UpdateErrorNotice /> : appUpdateState?.message ? <p className="rounded-lg border border-[var(--gym-border)] p-3 text-sm text-[var(--gym-text-muted)]">{appUpdateState.message}</p> : null}
                     <div className="flex flex-wrap justify-end gap-2 border-t border-[var(--gym-border)] pt-3">
                       {appUpdateState?.status === 'downloaded' ? <Button type="button" loading={appUpdateBusy} onClick={() => void runAppUpdateAction('install')}>{t('home.updateInstall')}</Button> : null}
                       <Button type="button" variant="outline" disabled={!window.gym?.updates || appUpdateBusy || appUpdateState?.status === 'installing'} loading={appUpdateBusy && appUpdateState?.status !== 'downloading'} onClick={() => void runAppUpdateAction('check')}><RefreshCw aria-hidden="true" className="size-4" />{t('home.updateCheck')}</Button>
