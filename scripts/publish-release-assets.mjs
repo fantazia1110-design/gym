@@ -49,11 +49,16 @@ try {
   release = await request(releaseUrl);
 } catch (error) {
   if (!(error instanceof Error) || !error.message.includes('(404)')) throw error;
-  release = await request(`${apiBase}/repos/${owner}/${repo}/releases`, {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ tag_name: tag, name: `GYMORA ${version}`, body: `GYMORA Windows desktop release ${version}.`, draft: true, prerelease: false }),
-  });
+  // GitHub's release-by-tag endpoint omits drafts; list releases to resume a draft left by a prior partial publish.
+  const releases = await request(`${apiBase}/repos/${owner}/${repo}/releases?per_page=100`);
+  release = releases.find((candidate) => candidate.tag_name === tag);
+  if (!release) {
+    release = await request(`${apiBase}/repos/${owner}/${repo}/releases`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ tag_name: tag, name: `GYMORA ${version}`, body: `GYMORA Windows desktop release ${version}.`, draft: true, prerelease: false }),
+    });
+  }
 }
 
 const files = [
