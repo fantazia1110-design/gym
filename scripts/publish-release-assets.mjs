@@ -52,7 +52,7 @@ try {
   release = await request(`${apiBase}/repos/${owner}/${repo}/releases`, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ tag_name: tag, name: `GYMORA ${version}`, body: `GYMORA Windows desktop release ${version}.`, make_latest: 'true' }),
+    body: JSON.stringify({ tag_name: tag, name: `GYMORA ${version}`, body: `GYMORA Windows desktop release ${version}.`, draft: true, prerelease: false }),
   });
 }
 
@@ -83,9 +83,14 @@ for (const file of files) {
   console.log(`Uploaded ${uploaded.name} (${uploaded.size} bytes).`);
 }
 
+await request(`${apiBase}/repos/${owner}/${repo}/releases/${release.id}`, {
+  method: 'PATCH',
+  headers: { 'content-type': 'application/json' },
+  body: JSON.stringify({ draft: false, prerelease: false, make_latest: 'true' }),
+});
 const verified = await request(releaseUrl);
 const assetNames = new Set(verified.assets.map((asset) => asset.name));
-if (!assetNames.has(installerName) || !assetNames.has('latest.yml')) {
-  throw new Error(`Release ${tag} is incomplete. Published assets: ${[...assetNames].join(', ') || '(none)'}`);
+if (verified.draft || !assetNames.has(installerName) || !assetNames.has('latest.yml')) {
+  throw new Error(`Release ${tag} is incomplete. Draft=${verified.draft}; assets: ${[...assetNames].join(', ') || '(none)'}`);
 }
 console.log(`Verified ${tag}: installer and latest.yml are publicly attached to the GitHub Release.`);
