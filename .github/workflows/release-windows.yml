@@ -4,6 +4,12 @@ on:
   push:
     tags:
       - 'v*'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Existing package version to publish/retry, without the v prefix'
+        required: true
+        type: string
 
 permissions:
   contents: write
@@ -14,6 +20,8 @@ jobs:
     steps:
       - name: Check out tagged source
         uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event_name == 'workflow_dispatch' && format('v{0}', inputs.version) || github.ref }}
 
       - name: Set up Node.js
         uses: actions/setup-node@v4
@@ -26,10 +34,13 @@ jobs:
 
       - name: Ensure tag matches package version
         shell: pwsh
+        env:
+          RELEASE_VERSION: ${{ inputs.version }}
         run: |
           $version = node -p "require('./package.json').version"
-          if ($env:GITHUB_REF_NAME -ne "v$version") {
-            throw "Tag $env:GITHUB_REF_NAME must match package.json version v$version."
+          $tag = if ($env:GITHUB_EVENT_NAME -eq "workflow_dispatch") { "v$($env:RELEASE_VERSION)" } else { $env:GITHUB_REF_NAME }
+          if ($tag -ne "v$version") {
+            throw "Tag $tag must match package.json version v$version."
           }
 
       - name: Build and publish release metadata and installer
