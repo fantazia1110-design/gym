@@ -489,17 +489,9 @@ export interface DashboardMemberRowDto {
   membershipStatus: 'active' | 'expired' | 'upcoming' | 'cancelled' | 'suspended' | 'completed' | 'none';
 }
 
-export interface DashboardTrendPointDto {
-  date: string;
-  newMembers: number;
-  attendance: number;
-  cashInMinor: number;
-  cashOutMinor: number;
-}
-
 export interface DashboardSummaryDto {
   range: { fromDate: string; toDate: string; today: string };
-  trends: DashboardTrendPointDto[];
+  trends: Array<{ date: string; newMembers: number; attendance: number; cashInMinor: number; cashOutMinor: number }>;
   members: { total: number; active: number; inactive: number; newInRange: number };
   memberRoster: DashboardMemberRowDto[];
   attendance: { today: number; insideNow: number };
