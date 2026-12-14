@@ -23,9 +23,10 @@ export function LicenseActivation({ status, onStatus }: LicenseActivationProps) 
     try {
       const license = getBridge().license;
       if (!license) throw new Error('واجهة التراخيص غير متاحة في هذا الإصدار.');
-      const updated = await license.activate(activationCode);
+      const updated = await license.activate(activationCode.trim());
       onStatus(updated);
       if (!updated.canUse) setError(updated.message || 'تعذّر تفعيل الترخيص. تحقق من الرمز واتصال الإنترنت.');
+      else setActivationCode('');
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'تعذّر تفعيل الترخيص. تحقق من اتصال الإنترنت.');
     } finally {
@@ -36,6 +37,7 @@ export function LicenseActivation({ status, onStatus }: LicenseActivationProps) 
   const blocked = status.status === 'blocked';
   const expired = status.status === 'subscription-expired';
   const requiresActivation = status.status === 'activation-required';
+  const canEnterActivationCode = requiresActivation || blocked;
   return (
     <main className="app-canvas flex min-h-full items-center justify-center p-5" dir="rtl">
       <Card className="w-full max-w-xl space-y-6 p-6 sm:p-8">
@@ -50,11 +52,16 @@ export function LicenseActivation({ status, onStatus }: LicenseActivationProps) 
           <p className="text-sm leading-7 text-[var(--gym-text-muted)]">
             {status.message || 'أدخل رمز التفعيل الذي استلمته من مزوّد البرنامج. ستظل بيانات النادي محفوظة على هذا الجهاز.'}
           </p>
-          {blocked ? <p className="rounded-xl border border-[var(--gym-border)] bg-[var(--gym-surface)] p-4 text-sm font-bold text-[var(--gym-text)]">تم إيقاف الوصول إلى البرنامج. تواصل مع المطور لمراجعة حالة الاشتراك.</p> : null}
+          {blocked ? (
+            <div className="space-y-2 rounded-xl border border-[var(--gym-border)] bg-[var(--gym-surface)] p-4 text-sm text-[var(--gym-text)]">
+              <p className="font-bold">تم إيقاف الوصول إلى البرنامج. تواصل مع المطور لمراجعة حالة الاشتراك.</p>
+              <p className="leading-relaxed text-[var(--gym-text-muted)]">إذا استلمت رمز تفعيل جديدًا من المطور، أدخله أدناه. ستظل بيانات النادي محفوظة على هذا الجهاز.</p>
+            </div>
+          ) : null}
           {status.licenseId ? <p className="text-xs text-[var(--gym-text-muted)]">معرّف الترخيص: <span dir="ltr">{status.licenseId}</span></p> : null}
         </div>
         {error ? <Alert tone="danger" title="تعذّر التفعيل">{error}</Alert> : null}
-        {requiresActivation ? <form className="space-y-4" onSubmit={(event) => void submit(event)}>
+        {canEnterActivationCode ? <form className="space-y-4" onSubmit={(event) => void submit(event)}>
           <label className="block space-y-2">
             <span className="text-sm font-bold text-[var(--gym-text)]">رمز التفعيل</span>
             <span className="control-base flex items-center gap-2 px-3">
