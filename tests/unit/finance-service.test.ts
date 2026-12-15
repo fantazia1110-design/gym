@@ -1,13 +1,12 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { asc, eq } from 'drizzle-orm';
 import { FinanceService } from '../../src/application/finance/finance-service';
-import { PaymentsService } from '../../src/application/finance/payments-service';
 import { MembersService } from '../../src/application/members/members-service';
 import { TrainersService } from '../../src/application/trainers/trainers-service';
 import { PTService } from '../../src/application/pt/pt-service';
 import { ServiceRuntime } from '../../src/application/context';
 import { createTestDatabase, type TestDatabaseHandle } from '../helpers/test-db';
-import { cashboxes, auditLogs, paymentMethods, users } from '../../src/db/schema';
+import { cashboxes, auditLogs, users } from '../../src/db/schema';
 import { verifyAuditChain } from '../../src/security/audit';
 import { newId } from '../../src/shared/ids';
 import type { Actor } from '../../src/security/rbac';
@@ -54,16 +53,5 @@ describe('FinanceService', () => {
     service.record(actor, { direction: 'in', cashboxId: 'cashbox-test-main', categoryId: 'inc-class', paymentMethodId: 'pm-cash', amountMinor: 2000, description: 'دخول منفرد', businessDate: '2026-12-10', sourceType: 'class' });
     expect(service.overview(actor, { fromDate: '2026-12-10', toDate: '2026-12-10' }).summary.walkInIncomeByCurrency).toEqual([{ currencyCode: 'EGP', amountMinor: 2000 }]);
     expect(() => service.record(actor, { direction: 'in', cashboxId: 'cashbox-test-main', categoryId: 'inc-other', paymentMethodId: 'pm-cash', amountMinor: 2000, description: 'دخول منفرد', businessDate: '2026-12-10', sourceType: 'class' })).toThrowError(expect.objectContaining({ code: 'VALIDATION_ERROR' }));
-  });
-
-  it('keeps all five supported payment methods available in finance and payment selectors', () => {
-    handle = createTestDatabase();
-    const runtime = new ServiceRuntime(handle.db);
-    handle.db.orm.update(paymentMethods).set({ isActive: false }).where(eq(paymentMethods.code, 'bank_transfer')).run();
-    const expectedCodes = ['bank_transfer', 'card', 'cash', 'instapay', 'wallet'];
-    const finance = new FinanceService(runtime).overview(actor, { fromDate: '2026-12-10', toDate: '2026-12-10' });
-    const payments = new PaymentsService(runtime).overview(actor, { fromDate: '2026-12-10', toDate: '2026-12-10' });
-    expect(finance.paymentMethods.map((method) => method.code).sort()).toEqual(expectedCodes);
-    expect(payments.paymentMethods.map((method) => method.code).sort()).toEqual(expectedCodes);
   });
 });

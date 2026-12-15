@@ -37,7 +37,7 @@ export class PaymentsService {
       .from(payments).where(and(eq(payments.direction, 'in'), eq(payments.status, 'posted'), sql`${payments.businessDate} between ${input.fromDate} and ${input.toDate}`)).get();
     const dueTotal = outstanding.reduce((sum, invoice) => sum + invoice.outstandingMinor, 0);
     const boxes = db.select().from(cashboxes).where(and(eq(cashboxes.isActive, true), sql`${cashboxes.archivedAt} is null`)).orderBy(asc(cashboxes.name)).all();
-    const methods = db.select().from(paymentMethods).orderBy(asc(paymentMethods.sortOrder)).all();
+    const methods = db.select().from(paymentMethods).where(eq(paymentMethods.isActive, true)).orderBy(asc(paymentMethods.sortOrder)).all();
     return { range: { fromDate: input.fromDate, toDate: input.toDate }, summary: { receivedMinor: totals?.received ?? 0,
       paymentCount: totals?.count ?? 0, outstandingMinor: dueTotal, openInvoiceCount: outstanding.length },
       outstandingInvoices: outstanding,

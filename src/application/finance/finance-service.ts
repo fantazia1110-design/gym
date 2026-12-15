@@ -23,7 +23,7 @@ export class FinanceService {
     const boxes = db.select().from(cashboxes).where(and(eq(cashboxes.isActive, true), sql`${cashboxes.archivedAt} is null`)).orderBy(asc(cashboxes.name)).all();
     const categoriesIn = db.select().from(incomeCategories).where(eq(incomeCategories.isActive, true)).orderBy(asc(incomeCategories.sortOrder)).all();
     const categoriesOut = db.select().from(expenseCategories).where(eq(expenseCategories.isActive, true)).orderBy(asc(expenseCategories.sortOrder)).all();
-    const methods = db.select().from(paymentMethods).orderBy(asc(paymentMethods.sortOrder)).all();
+    const methods = db.select().from(paymentMethods).where(eq(paymentMethods.isActive, true)).orderBy(asc(paymentMethods.sortOrder)).all();
     const rows = db.select({ row: cashTransactions, cashboxName: cashboxes.name })
       .from(cashTransactions).innerJoin(cashboxes, eq(cashTransactions.cashboxId, cashboxes.id))
       .where(and(gte(cashTransactions.businessDate, range.fromDate), lte(cashTransactions.businessDate, range.toDate), eq(cashTransactions.status, 'posted')))
@@ -54,7 +54,7 @@ export class FinanceService {
     if (!Number.isSafeInteger(input.amountMinor) || input.amountMinor < 1 || input.amountMinor > 100_000_000_000 || description.length < 3 || description.length > 240 || !validDate(input.businessDate)) throw new AppError('VALIDATION_ERROR', 'Financial entry is invalid.');
     return this.runtime.db.tx((tx) => {
       const box = tx.select().from(cashboxes).where(and(eq(cashboxes.id, input.cashboxId), eq(cashboxes.isActive, true), sql`${cashboxes.archivedAt} is null`)).get();
-      const method = tx.select().from(paymentMethods).where(eq(paymentMethods.id, input.paymentMethodId)).get();
+      const method = tx.select().from(paymentMethods).where(and(eq(paymentMethods.id, input.paymentMethodId), eq(paymentMethods.isActive, true))).get();
       if (!box || !method) throw new AppError('NOT_FOUND', 'Active cashbox and payment method are required.');
       if (method.requiresReference && !input.reference?.trim()) throw new AppError('VALIDATION_ERROR', 'This payment method requires a transaction reference.');
       const category = input.direction === 'in'
@@ -98,7 +98,7 @@ export class FinanceService {
     return this.runtime.db.tx((tx) => {
       const invoice = tx.select().from(invoices).where(eq(invoices.id, input.invoiceId)).get();
       const box = tx.select().from(cashboxes).where(and(eq(cashboxes.id, input.cashboxId), eq(cashboxes.isActive, true))).get();
-      const method = tx.select().from(paymentMethods).where(eq(paymentMethods.id, input.paymentMethodId)).get();
+      const method = tx.select().from(paymentMethods).where(and(eq(paymentMethods.id, input.paymentMethodId), eq(paymentMethods.isActive, true))).get();
       if (!invoice || invoice.direction !== 'receivable' || invoice.status === 'void') throw new AppError('NOT_FOUND', 'Open receivable invoice was not found.');
       if (!box || !method) throw new AppError('NOT_FOUND', 'Active cashbox and payment method are required.');
       if (method.requiresReference && !input.reference?.trim()) throw new AppError('VALIDATION_ERROR', 'This payment method requires a transaction reference.');
