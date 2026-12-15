@@ -570,6 +570,7 @@ describe('Modern design system primitives & shell integrity', () => {
 
     await user.click(within(nav).getByRole('button', { name: 'الاشتراكات' }));
     expect(await screen.findByRole('heading', { name: 'الاشتراكات والباقات' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'تحديث' })).not.toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'إضافة باقة شهرية' }));
     await user.clear(screen.getByLabelText('رمز الباقة'));
     await user.type(screen.getByLabelText('رمز الباقة'), 'BASIC');
@@ -583,10 +584,13 @@ describe('Modern design system primitives & shell integrity', () => {
     expect(await screen.findByText('SUB-000001', { selector: 'td' })).toBeInTheDocument();
     expect(screen.getAllByText('مريم صلاح').length).toBeGreaterThanOrEqual(1);
     const membershipRow = screen.getByText('SUB-000001', { selector: 'td' }).closest('tr') as HTMLElement;
+    expect(membershipRow.closest('table')).toHaveClass('membership-table', 'min-w-[90rem]');
+    expect(membershipRow.cells).toHaveLength(8);
     expect(within(membershipRow).getByText('نشط').closest('span')).toHaveAttribute('data-tone', 'success');
     expect(within(membershipRow).queryByRole('button', { name: 'إدارة البطاقة' })).not.toBeInTheDocument();
     expect(within(membershipRow).getAllByRole('button')).toHaveLength(1);
     expect(within(membershipRow).getByRole('button', { name: 'إلغاء الاشتراك' })).toHaveAttribute('data-variant', 'danger');
+    expect(within(membershipRow).getByRole('button', { name: 'إلغاء الاشتراك' })).toHaveClass('w-full', 'font-bold');
     const refreshedMembershipRow = screen.getByText('SUB-000001', { selector: 'td' }).closest('tr') as HTMLElement;
     await user.click(within(refreshedMembershipRow).getByRole('button', { name: 'إلغاء الاشتراك' }));
     const membershipCancelDialog = screen.getByRole('dialog', { name: 'تأكيد إلغاء الاشتراك' });
