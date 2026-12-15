@@ -57,9 +57,13 @@ export async function dispatchIpcCommand(handlers: CommandHandlers, envelope: un
   }
   const { command, payload } = envelope as { command?: unknown; payload?: unknown };
   if (typeof command !== 'string' || !isAllowedCommand(command)) {
+    // Include only a short, character-filtered command label so a stale/mismatched renderer can be diagnosed safely.
+    const reportedCommand = typeof command === 'string'
+      ? command.replace(/[^a-zA-Z0-9_.:-]/g, '').slice(0, 80) || '(invalid)'
+      : '(missing)';
     return fail({
       code: 'UNKNOWN_COMMAND',
-      message: 'This IPC command is not in the application allowlist.',
+      message: `IPC command "${reportedCommand}" is not in the application allowlist.`,
       messageKey: 'errors.unknownCommand',
     });
   }
@@ -86,6 +90,7 @@ export function registerIpcMain(
   handlers: CommandHandlers,
   isTrustedRendererUrl: (url: string) => boolean,
   onRejectedSender?: (url: string) => void,
+  isCommandAllowed?: (envelope: unknown) => boolean,
 ): void {
   ipcMain.handle(GYM_CMD_CHANNEL, async (event, envelope) => {
     const url = event.senderFrame?.url ?? '';
@@ -94,6 +99,9 @@ export function registerIpcMain(
       return fail(
         new AppError('FORBIDDEN', 'Rejected IPC call from an untrusted renderer origin.', { messageKey: 'errors.forbidden' }).toPayload(),
       );
+    }
+    if (isCommandAllowed && !isCommandAllowed(envelope)) {
+      return fail(new AppError('FORBIDDEN', 'License verification is required before using the club workspace.', { messageKey: 'errors.forbidden' }).toPayload());
     }
     return dispatchIpcCommand(handlers, envelope);
   });

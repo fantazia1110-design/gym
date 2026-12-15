@@ -93,18 +93,18 @@ function validPayload(backupDir?: string) {
 }
 
 describe('Phase 04 — First-Run Wizard, Owner bootstrap & first verified backup', () => {
-  it('starts unconfigured with migrated schema and rejects weak passwords / unpriced inactive currencies before writing any Owner', async () => {
+  it('starts unconfigured and rejects passwords shorter than 8 characters / unpriced inactive currencies before writing any Owner', async () => {
     handle = createTestDatabase({ seed: false });
     const { bootstrap } = makeServices(handle);
     const initial = bootstrap.getStatus();
     expect(initial).toMatchObject({
       setupCompleted: false, hasOwner: false, pendingFirstBackup: false, nextStep: 1,
-      database: { currentVersion: 3, latestVersion: 3, upToDate: true, integrityOk: true, foreignKeysOk: true },
+      database: { currentVersion: 8, latestVersion: 8, upToDate: true, integrityOk: true, foreignKeysOk: true },
     });
 
     await expect(
-      bootstrap.completeFirstRun({ ...validPayload(), owner: { ...validPayload().owner, password: 'Password123!' } }),
-    ).rejects.toThrowError(/common word|Password/);
+      bootstrap.completeFirstRun({ ...validPayload(), owner: { ...validPayload().owner, password: 'short' } }),
+    ).rejects.toThrowError(/>=8 characters/);
     expect(handle.db.orm.select().from(users).all()).toHaveLength(0);
     expect(handle.db.orm.select().from(cashboxes).all()).toHaveLength(0);
 
@@ -120,9 +120,13 @@ describe('Phase 04 — First-Run Wizard, Owner bootstrap & first verified backup
   it('completes all 5 wizard steps atomically, stores only Argon2id secrets, posts non-operational opening balance, versions tax policy, and verifies first backup', async () => {
     handle = createTestDatabase({ seed: false });
     const { bootstrap, backups, runtime } = makeServices(handle);
-    const result = await bootstrap.completeFirstRun(validPayload());
+    const selectedBackupDirectory = path.join(handle.dir, 'user-selected-backups');
+    const result = await bootstrap.completeFirstRun(validPayload(selectedBackupDirectory));
+    expect(result.backup.directory).toBe(selectedBackupDirectory);
+    const savedBackupDirectory = handle.db.orm.select().from(appSettings).where(eq(appSettings.key, 'system.backup_directory')).get();
+    expect(JSON.parse(savedBackupDirectory!.valueJson)).toBe(selectedBackupDirectory);
 
-    expect(result.preflight).toMatchObject({ currentVersion: 3, latestVersion: 3, appliedCount: 3, upToDate: true });
+    expect(result.preflight).toMatchObject({ currentVersion: 8, latestVersion: 8, appliedCount: 8, upToDate: true });
     expect(result.recoveryKeyAlreadyIssued).toBe(false);
     expect(result.recoveryKey).toMatch(/^[0-9A-HJKMNP-TV-Z]{5}(?:-[0-9A-HJKMNP-TV-Z]{5}){3}-[0-9A-HJKMNP-TV-Z]{6}$/);
 
@@ -160,7 +164,7 @@ describe('Phase 04 — First-Run Wizard, Owner bootstrap & first verified backup
     });
 
     const methods = handle.db.orm.select().from(paymentMethods).all();
-    expect(methods.filter((m) => m.isActive).map((m) => m.code).sort()).toEqual(['cash', 'instapay']);
+    expect(methods.filter((m) => m.isActive).map((m) => m.code).sort()).toEqual(['bank_transfer', 'card', 'cash', 'instapay', 'wallet']);
     expect(methods.find((m) => m.code === 'cash')?.defaultCashboxId).toBe('cashbox-main');
 
     const plans = handle.db.orm.select().from(membershipPlans).all();
@@ -217,13 +221,18 @@ describe('Phase 04 — First-Run Wizard, Owner bootstrap & first verified backup
     expect(handle.db.orm.select().from(gymProfile).get()?.setupCompletedAt).toBeNull();
 
     await expect(
-      bootstrap.completeFirstRun({
-        ...validPayload(backupDir),
-        owner: { ...validPayload().owner, password: 'Wr0ng!Passw0rd#99' },
+      bootstrap.resumeFirstBackup({
+        password: 'Wr0ng!Passw0rd#99',
+        backupDirectory: backupDir,
+        confirmedLocalOnlyDatabase: true,
       }),
     ).rejects.toThrowError(/does not match the pending setup/);
 
-    const resumed = await bootstrap.completeFirstRun(validPayload(backupDir));
+    const resumed = await bootstrap.resumeFirstBackup({
+      password: validPayload().owner.password,
+      backupDirectory: backupDir,
+      confirmedLocalOnlyDatabase: true,
+    });
     expect(resumed.recoveryKey).toBeNull();
     expect(resumed.recoveryKeyAlreadyIssued).toBe(true);
     expect(handle.db.orm.select().from(users).all()).toHaveLength(1);

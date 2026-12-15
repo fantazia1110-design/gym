@@ -1,0 +1,17 @@
+{
+  "name": "gymora-control-plane",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test test/*.test.js",
+    "dev": "wrangler dev --local",
+    "deploy": "wrangler deploy",
+    "db:local": "wrangler d1 migrations apply hero-gym-control --local",
+    "db:remote": "wrangler d1 migrations apply hero-gym-control --remote",
+    "db:create": "wrangler d1 create hero-gym-control",
+    "predeploy": "wrangler d1 migrations apply hero-gym-control --remote"
+  },
+  "devDependencies": {
+    "wrangler": "^4.0.0"
+  }
+}

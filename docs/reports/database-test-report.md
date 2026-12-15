@@ -1,4 +1,4 @@
-# تقرير اختبار قاعدة البيانات — GYM MANAGEMENT SYSTEM
+# تقرير اختبار قاعدة البيانات — GYMORA | جيمورا
 
 **تاريخ التنفيذ:** 2026-12-09 · **البيئة:** Debian 12 x86_64 · Node `v22.22.3` · SQLite `3.51.3` (`node:sqlite`) · Drizzle ORM `0.45.4` · drizzle-kit `0.31.11`
 

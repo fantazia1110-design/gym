@@ -1,0 +1,54 @@
+name: Publish Windows app release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Existing package version to publish/retry, without the v prefix'
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-publish:
+    runs-on: windows-latest
+    steps:
+      - name: Check out tagged source
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event_name == 'workflow_dispatch' && format('v{0}', inputs.version) || github.ref }}
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Ensure tag matches package version
+        shell: pwsh
+        env:
+          RELEASE_VERSION: ${{ inputs.version }}
+        run: |
+          $version = node -p "require('./package.json').version"
+          $tag = if ($env:GITHUB_EVENT_NAME -eq "workflow_dispatch") { "v$($env:RELEASE_VERSION)" } else { $env:GITHUB_REF_NAME }
+          if ($tag -ne "v$version") {
+            throw "Tag $tag must match package.json version v$version."
+          }
+
+      - name: Build Windows installer
+        run: npm run dist:win
+
+      - name: Publish and verify installer and update metadata
+        run: node scripts/publish-release-assets.mjs
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          GITHUB_API_URL: ${{ github.api_url }}

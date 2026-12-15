@@ -1,0 +1,4 @@
+# Migration checksums cover the exact raw SQL bytes. Keep line endings stable across
+# Linux, macOS, and Windows clones/build agents so CRLF conversion cannot invalidate them.
+migrations/*.sql text eol=lf
+migrations/drizzle/*.sql text eol=lf

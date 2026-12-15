@@ -29,6 +29,13 @@ describe('PHASE 02 — centralized design tokens & 9 curated presets', () => {
     );
   });
 
+  it('uses each preset primary color for every table header with an accessible foreground', () => {
+    for (const theme of BUILT_IN_THEMES) {
+      expect(theme.colors.tableHeaderBg).toBe(theme.colors.primary);
+      expect(theme.colors.tableHeaderText).toBe(theme.colors.primaryForeground);
+    }
+  });
+
   it('passes WCAG AA (>=4.5:1) on all text/tone pairs and AAA (>=7:1) for High Contrast', () => {
     const report: Record<string, number> = {};
     for (const theme of BUILT_IN_THEMES) {

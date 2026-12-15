@@ -28,6 +28,8 @@ export interface AuthOptions {
   now?: () => Date;
   sleep?: (ms: number) => Promise<void>;
   clientInfo?: string;
+  /** Explicitly enabled only by the isolated browser-preview runtime; never by the desktop app. */
+  allowPreviewLogin?: boolean;
 }
 
 export interface LoginResult {
@@ -83,6 +85,7 @@ export class AuthService {
   private readonly nowFn: () => Date;
   private readonly sleepFn: (ms: number) => Promise<void>;
   private readonly clientInfo: string | undefined;
+  private readonly allowPreviewLogin: boolean;
 
   constructor(
     private readonly runtime: ServiceRuntime,
@@ -91,6 +94,7 @@ export class AuthService {
     this.nowFn = options.now ?? (() => runtime.nowDate());
     this.sleepFn = options.sleep ?? ((ms) => new Promise((r) => setTimeout(r, ms)));
     this.clientInfo = options.clientInfo?.slice(0, 200);
+    this.allowPreviewLogin = options.allowPreviewLogin ?? false;
   }
 
   private get db(): GymDatabase {
@@ -254,6 +258,58 @@ export class AuthService {
         summaryAr: `تسجيل دخول: ${user.username}`,
         summaryEn: `Sign-in: ${user.username}`,
         after: { userId: user.id, expiresAt, idleExpiresAt, rehashed: Boolean(rehashed) },
+        nowIso,
+      });
+      return tx.select().from(sessions).where(eq(sessions.id, sessionId)).get()!;
+    });
+    return { token, actor, session: created, mustChangePassword: user.mustChangePassword };
+  }
+
+  /**
+   * Creates a real, audited owner session only for the isolated browser preview. This is not
+   * reachable through the production IPC surface and is disabled unless its runtime opts in.
+   */
+  previewLogin(): LoginResult {
+    if (!this.allowPreviewLogin) {
+      throw new AppError('FORBIDDEN', 'Preview sign-in is disabled in this runtime.');
+    }
+
+    const candidates = this.db.orm.select().from(users)
+      .where(and(eq(users.status, 'active'), isNull(users.archivedAt)))
+      .all();
+    const user = candidates.find((candidate) =>
+      this.db.orm.select().from(roles).where(eq(roles.id, candidate.roleId)).get()?.key === 'owner',
+    );
+    if (!user) throw new AppError('UNAUTHENTICATED', 'Complete first-run setup before opening the preview.');
+
+    const nowIso = this.nowFn().toISOString();
+    const nowMs = Date.parse(nowIso);
+    const policy = this.runtime.rule('security.policy');
+    const token = generateSessionToken();
+    const sessionId = newId();
+    const expiresAt = new Date(nowMs + policy.sessionHours * 3_600_000).toISOString();
+    const idleExpiresAt = new Date(Math.min(Date.parse(expiresAt), nowMs + policy.idleLockMinutes * 60_000)).toISOString();
+    let actor!: Actor;
+    const created = this.db.tx((tx) => {
+      tx.insert(sessions).values({
+        id: sessionId,
+        tokenHash: fingerprintSessionToken(token),
+        userId: user.id,
+        tokenVersion: user.tokenVersion,
+        createdAt: nowIso,
+        lastActivityAt: nowIso,
+        expiresAt,
+        idleExpiresAt,
+        ...(this.clientInfo ? { clientInfo: this.clientInfo } : {}),
+      }).run();
+      actor = this.loadActor(tx, user, sessionId);
+      this.runtime.audit(tx, actor, {
+        action: 'auth.preview_login',
+        entityType: 'session',
+        entityId: sessionId,
+        summaryAr: 'فتح جلسة معاينة محلية مؤقتة',
+        summaryEn: 'Opened a temporary local preview session',
+        after: { expiresAt, idleExpiresAt },
         nowIso,
       });
       return tx.select().from(sessions).where(eq(sessions.id, sessionId)).get()!;

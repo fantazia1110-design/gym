@@ -93,7 +93,7 @@ export function newPlanRow(kind: PlanKind = 'monthly'): PlanFormRow {
 }
 
 export function createInitialWizardForm(info: BootstrapInfoDto): WizardFormState {
-  const activeMethods = info.catalogs.paymentMethods.filter((m) => m.isActive).map((m) => m.code);
+  const availableMethods = info.catalogs.paymentMethods.map((m) => m.code);
   const hours = {} as Record<WeekdayKey, WorkingDayForm>;
   for (const d of ['0', '1', '2', '3', '4', '5', '6'] as const) {
     hours[d] = { closed: false, open: d === '5' ? '10:00' : '08:00', close: '23:00' };
@@ -114,12 +114,12 @@ export function createInitialWizardForm(info: BootstrapInfoDto): WizardFormState
 
     cashboxName: 'الخزينة الرئيسية',
     openingBalanceMajor: '0',
-    paymentMethodCodes: activeMethods.length > 0 ? activeMethods : ['cash'],
+    paymentMethodCodes: availableMethods.length > 0 ? availableMethods : ['cash', 'card', 'instapay', 'wallet', 'bank_transfer'],
     defaultTaxPercent: '0',
     pricesIncludeTax: false,
     plans: [],
 
-    backupDirectory: '',
+    backupDirectory: info.setup.pendingFirstBackup ? info.defaultBackupDir : '',
     confirmedLocalOnlyDatabase: false,
   };
 }

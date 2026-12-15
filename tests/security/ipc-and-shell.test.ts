@@ -8,6 +8,7 @@ import { AppError } from '../../src/shared/errors';
 import {
   GYM_CMD_CHANNEL,
   IPC_PAYLOAD_MAX_CHARS,
+  isAllowedCommand,
   type BootstrapInfoDto,
 } from '../../src/shared/ipc/contracts';
 import { buildLocalCsp } from '../../src/shared/security/csp';
@@ -40,6 +41,9 @@ function stubHandlers(overrides: Partial<CommandHandlers> = {}): CommandHandlers
     'backups.list': () => [],
     'backups.create': () => { throw new AppError('UNAUTHENTICATED', 'Sign in is required.'); },
     'backups.verify': () => { throw new AppError('NOT_FOUND', 'Backup record was not found.'); },
+    'backups.policy.get': () => ({ dailyEnabled: true, dailyTime: '23:30', lastScheduledBackup: null }),
+    'backups.policy.update': () => ({ dailyEnabled: true, dailyTime: '23:30', lastScheduledBackup: null }),
+    'club.profile.update': ({ name, phone, logoRelativePath, defaultCurrencyCode, timeFormat, dateFormat, workingHours, holidays }) => ({ name, phone, logoRelativePath, defaultCurrencyCode, timeFormat, dateFormat, workingHours, holidays }),
     ...overrides,
   };
 }
@@ -52,10 +56,60 @@ describe('IPC allowlist, Zod validation, size guard & secret-safe errors', () =>
       expect(res.ok, command).toBe(false);
       if (!res.ok) expect(res.error.code).toBe('UNKNOWN_COMMAND');
     }
+    const diagnostic = await dispatchIpcCommand(h, { command: 'members.search\n<script>', payload: {} });
+    expect(diagnostic).toMatchObject({ ok: false, error: { code: 'UNKNOWN_COMMAND', message: 'IPC command "members.searchscript" is not in the application allowlist.' } });
     for (const bad of [null, [], 'app.getBootstrap', 42]) {
       const res = await dispatchIpcCommand(h, bad);
       expect(res.ok).toBe(false);
     }
+  });
+
+  it('keeps member profile and code settings available through the shared IPC allowlist', () => {
+    expect(isAllowedCommand('members.profile')).toBe(true);
+    expect(isAllowedCommand('members.codeSettings.get')).toBe(true);
+    expect(isAllowedCommand('members.codeSettings.update')).toBe(true);
+  });
+
+  it('dispatches global member code updates through the allowlist and accepts only one selected code', async () => {
+    const sessionToken = 'tok-member-code-settings-abcdefghijklmnopqrstuvwxyz';
+    const handlers = stubHandlers({
+      'members.codeSettings.get': () => ({ mode: 'qr' }),
+      'members.codeSettings.update': ({ mode }) => ({ mode }),
+    });
+    const get = await dispatchIpcCommand(handlers, {
+      command: 'members.codeSettings.get', payload: { sessionToken },
+    });
+    expect(get).toMatchObject({ ok: true, data: { mode: 'qr' } });
+    const update = await dispatchIpcCommand(handlers, {
+      command: 'members.codeSettings.update', payload: { sessionToken, mode: 'barcode' },
+    });
+    expect(update).toMatchObject({ ok: true, data: { mode: 'barcode' } });
+    const rejectBoth = await dispatchIpcCommand(handlers, {
+      command: 'members.codeSettings.update', payload: { sessionToken, mode: 'both' },
+    });
+    expect(rejectBoth).toMatchObject({ ok: false, error: { code: 'VALIDATION_ERROR' } });
+  });
+
+  it('includes backup policy read and update commands in the shared application allowlist', async () => {
+    const h = stubHandlers();
+    const sessionToken = 'tok-ipc-backup-policy-abcdefghijklmnopqrstuvwxyz';
+    const read = await dispatchIpcCommand(h, { command: 'backups.policy.get', payload: { sessionToken } });
+    expect(read).toMatchObject({ ok: true, data: { dailyEnabled: true, dailyTime: '23:30' } });
+    const update = await dispatchIpcCommand(h, {
+      command: 'backups.policy.update',
+      payload: { sessionToken, dailyEnabled: false, dailyTime: '22:15' },
+    });
+    expect(update).toMatchObject({ ok: true, data: { dailyEnabled: true, dailyTime: '23:30' } });
+    const profile = await dispatchIpcCommand(h, {
+      command: 'club.profile.update',
+      payload: {
+        sessionToken, name: 'نادي القوة', phone: '+201000000000', logoRelativePath: '', logoImageDataUrl: '',
+        defaultCurrencyCode: 'EGP', timeFormat: '12h', dateFormat: 'yyyy-MM-dd',
+        workingHours: Object.fromEntries(Array.from({ length: 7 }, (_, day) => [String(day), { closed: false, open: '08:00', close: '23:00' }])),
+        holidays: [],
+      },
+    });
+    expect(profile).toMatchObject({ ok: true, data: { name: 'نادي القوة', phone: '+201000000000', logoRelativePath: '', defaultCurrencyCode: 'EGP', timeFormat: '12h', dateFormat: 'yyyy-MM-dd', holidays: [] } });
   });
 
   it('validates per-command Zod payloads and enforces payload size cap', async () => {
@@ -94,6 +148,21 @@ describe('IPC allowlist, Zod validation, size guard & secret-safe errors', () =>
     expect(safe).toMatchObject({ ok: false, error: { code: 'VALIDATION_ERROR' } });
     const good = await dispatchIpcCommand(h, { command: 'app.getBootstrap', payload: {} });
     expect(good).toEqual({ ok: true, data: { appVersion: '1.0.0-test' } });
+  });
+
+  it('enforces the license gate at the main-process IPC boundary while permitting setup recovery', async () => {
+    let listener: ((event: { senderFrame: { url: string } }, env: unknown) => Promise<unknown>) | undefined;
+    registerIpcMain(
+      { handle: (_channel, fn) => { listener = fn; } },
+      stubHandlers(),
+      () => true,
+      undefined,
+      (envelope) => Boolean(envelope && typeof envelope === 'object' && ['app.getBootstrap', 'setup.validateStep'].includes(String((envelope as { command?: unknown }).command))),
+    );
+    const denied = await listener!({ senderFrame: { url: 'file:///app/index.html' } }, { command: 'auth.login', payload: {} });
+    expect(denied).toMatchObject({ ok: false, error: { code: 'FORBIDDEN' } });
+    const allowed = await listener!({ senderFrame: { url: 'file:///app/index.html' } }, { command: 'setup.validateStep', payload: { step: 1, data: {} } });
+    expect(allowed).toMatchObject({ ok: true });
   });
 
   it('rejects untrusted renderer origins at the ipcMain boundary before dispatch', async () => {

@@ -21,7 +21,7 @@ const INFO: BootstrapInfoDto = {
     hasOwner: false,
     pendingFirstBackup: false,
     nextStep: 1,
-    database: { currentVersion: 3, latestVersion: 3, upToDate: true, integrityOk: true, foreignKeysOk: true },
+    database: { currentVersion: 8, latestVersion: 8, upToDate: true, integrityOk: true, foreignKeysOk: true },
     firstVerifiedBackupId: null,
   },
   defaultBackupDir: '/backups',
@@ -44,7 +44,7 @@ const COMPLETE: FirstRunResultDto = {
   recoveryKeyAlreadyIssued: false,
   setupCompletedAt: '2026-12-09T20:00:00.000Z',
   preflight: {
-    currentVersion: 3, latestVersion: 3, appliedCount: 3, upToDate: true,
+    currentVersion: 8, latestVersion: 8, appliedCount: 8, upToDate: true,
     seed: { roles: 8, permissions: 140, businessRules: 12, themes: 9, modules: 22 },
     integrity: { integrityOk: true, foreignKeysOk: true },
   },
@@ -103,7 +103,7 @@ describe('Nested app scroller reset (body is overflow:hidden)', () => {
     );
     expect(scroller).not.toBeNull();
     await vi.waitFor(() => expect(scroller!.scrollTop).toBe(0));
-    expect(screen.getByLabelText('مفتاح استرداد المالك (يُعرض مرة واحدة)')).toHaveTextContent(COMPLETE.recoveryKey!);
+    expect(screen.getByLabelText('مفتاح استرداد المالك')).toHaveTextContent(COMPLETE.recoveryKey!);
   });
 });
 
@@ -194,7 +194,7 @@ describe('Wizard progressive disclosure', () => {
     expect(container.querySelectorAll('input[id$="-code"]')).toHaveLength(0);
 
     await user.click(screen.getByRole('button', { name: 'التالي' }));
-    expect(await screen.findByRole('heading', { level: 2, name: 'قاعدة البيانات والنسخة الأولى' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { level: 2, name: 'حماية البيانات والنسخة الأولى' })).toBeInTheDocument();
     expect(screen.getByText('تغيير مجلد النسخ الاحتياطية').closest('details')!.open).toBe(false);
   });
 });

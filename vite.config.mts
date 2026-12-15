@@ -51,19 +51,19 @@ export default defineConfig({
       '@renderer': path.join(here, 'src/renderer/src'),
     },
   },
-  // Pre-bundle eagerly imported & dynamically imported UI dependencies up front: late discovery
-  // (e.g. lucide-react after PreviewBar's dynamic import) would re-hash .vite/deps while hmr:false.
+  // Pre-bundle eagerly imported UI dependencies up front because the isolated browser preview
+  // disables HMR and should not need late dependency discovery.
   optimizeDeps: {
     include: ['react', 'react-dom', 'react-dom/client', 'react/jsx-runtime', 'react/jsx-dev-runtime', 'lucide-react'],
-    entries: ['index.html', 'src/main.tsx', 'src/dev/PreviewBar.tsx', 'src/dev/browser-preview.ts'],
+    entries: ['index.html', 'src/main.tsx', 'src/dev/browser-preview.ts'],
   },
   server: {
     host: '127.0.0.1',
-    port: 5173,
+    port: Number(process.env['PORT'] ?? 7000),
     strictPort: true,
     allowedHosts: ['.e2b.app', 'localhost', '127.0.0.1'],
     warmup: {
-      clientFiles: ['./src/main.tsx', './src/App.tsx', './src/dev/PreviewBar.tsx', './src/dev/browser-preview.ts'],
+      clientFiles: ['./src/main.tsx', './src/App.tsx', './src/dev/browser-preview.ts'],
     },
   },
   build: {

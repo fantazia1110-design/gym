@@ -28,7 +28,7 @@ describe('App shell & setup completion edge states', () => {
       appVersion: '1.0.0-test', platform: 'win32', gymName: 'نادي القوة', gymNameEn: 'Strength Club',
       setup: {
         setupCompleted: false, setupCompletedAt: null, hasOwner: false, pendingFirstBackup: false, nextStep: 1,
-        database: { currentVersion: 3, latestVersion: 3, upToDate: true, integrityOk: true, foreignKeysOk: true },
+        database: { currentVersion: 8, latestVersion: 8, upToDate: true, integrityOk: true, foreignKeysOk: true },
         firstVerifiedBackupId: null,
       },
       defaultBackupDir: 'D:\\Backups',
@@ -52,6 +52,7 @@ describe('App shell & setup completion edge states', () => {
 
     await user.click(screen.getByRole('button', { name: 'إعادة المحاولة' }));
     expect(invoke).toHaveBeenCalledWith('app.retryStartup', {});
+    await user.click(await screen.findByRole('button', { name: /Create a new account/ }));
     expect(await screen.findByRole('heading', { name: 'Gym profile & schedule', level: 2 })).toBeInTheDocument();
     expect(document.documentElement.dir).toBe('ltr');
     expect(document.documentElement.lang).toBe('en');
@@ -71,7 +72,7 @@ describe('App shell & setup completion edge states', () => {
               recoveryKeyAlreadyIssued: true,
               setupCompletedAt: '2026-12-09T20:00:00.000Z',
               preflight: {
-                currentVersion: 3, latestVersion: 3, appliedCount: 3, upToDate: true,
+                currentVersion: 8, latestVersion: 8, appliedCount: 8, upToDate: true,
                 seed: { roles: 8, permissions: 140, businessRules: 12, themes: 9, modules: 22 },
                 integrity: { integrityOk: true, foreignKeysOk: true, quickCheckMs: 1, fullCheckMs: 2 },
               },

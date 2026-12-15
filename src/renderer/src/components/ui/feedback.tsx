@@ -90,8 +90,9 @@ export function Badge({
 }) {
   return (
     <span
+      data-tone={tone}
       className={cn(
-        'inline-flex items-center gap-1.5 rounded-md border px-2 py-px text-[11px] font-semibold leading-[1.35rem] whitespace-nowrap',
+        'inline-flex items-center gap-1.5 rounded-md border px-2 py-px text-[0.8125rem] font-semibold leading-[1.35rem] whitespace-nowrap',
         BADGE_TONES[tone],
         className,
       )}

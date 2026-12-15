@@ -5,7 +5,7 @@ import { createPreviewRuntime } from './dev-preview-api.ts';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(here, '..');
-const port = Number(process.env['PORT'] ?? 5173);
+const port = Number(process.env['PORT'] ?? 7000);
 
 const preview = await createPreviewRuntime({
   repoRoot,
@@ -36,8 +36,6 @@ const vite = await createServer({
     host: '0.0.0.0',
     port,
     strictPort: true,
-    // Behind the HTTPS sandbox reverse proxy, HMR ws on :5173 is unnecessary for a click-through trial.
-    hmr: false,
     allowedHosts: ['.e2b.app', 'localhost', '127.0.0.1'],
   },
 });

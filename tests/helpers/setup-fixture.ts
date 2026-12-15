@@ -41,7 +41,7 @@ export function testFirstRunPayload(backupDir?: string): TestFirstRunPayload {
       cashboxName: 'الخزينة الرئيسية',
       cashboxNameEn: 'Main Cashbox',
       openingBalanceMinor: 250_000,
-      paymentMethodCodes: ['cash', 'instapay'],
+      paymentMethodCodes: ['cash', 'card', 'instapay', 'wallet', 'bank_transfer'],
       customIncomeCategories: [],
       customExpenseCategories: [],
       initialPlans: [
