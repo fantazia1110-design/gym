@@ -14,6 +14,7 @@ import {
 import { buildLocalCsp } from '../../src/shared/security/csp';
 import { dispatchIpcCommand, registerIpcMain, type CommandHandlers } from '../../src/main/ipc/router';
 import {
+  applyCameraPermissionPolicy,
   applyContentSecurityPolicy,
   hardenWebContents,
   isTrustedRendererUrl,
@@ -209,6 +210,36 @@ describe('Window hardening, local CSP, Arabic decimal input & local icons', () =
     expect(isTrustedRendererUrl('http://127.0.0.1:5173/', renderer)).toBe(false);
     expect(isTrustedRendererUrl('http://127.0.0.1:5173/', renderer, 'http://127.0.0.1:5173')).toBe(true);
     expect(isTrustedRendererUrl('http://evil.example:5173/', renderer, 'http://evil.example:5173')).toBe(false);
+  });
+
+  it('grants camera-only media access to the trusted app renderer and denies other origins or media', () => {
+    type RequestHandler = NonNullable<Parameters<Session['setPermissionRequestHandler']>[0]>;
+    type CheckHandler = NonNullable<Parameters<Session['setPermissionCheckHandler']>[0]>;
+    let requestHandler: RequestHandler | undefined;
+    let checkHandler: CheckHandler | undefined;
+    const permissionSession = {
+      setPermissionRequestHandler(handler: RequestHandler | null) { requestHandler = handler ?? undefined; },
+      setPermissionCheckHandler(handler: CheckHandler | null) { checkHandler = handler ?? undefined; },
+    } as unknown as Session;
+    applyCameraPermissionPolicy(permissionSession, renderer);
+
+    const trustedUrl = pathToFileURL(renderer).toString();
+    const contents = { getURL: () => trustedUrl } as WebContents;
+    const request = (permission: Parameters<RequestHandler>[1], requestingUrl: string, mediaTypes: Array<'video' | 'audio'>, isMainFrame = true) => {
+      let granted: boolean | undefined;
+      requestHandler!(contents, permission, (value) => { granted = value; }, { requestingUrl, isMainFrame, mediaTypes });
+      return granted;
+    };
+
+    expect(request('media', trustedUrl, ['video'])).toBe(true);
+    expect(request('media', trustedUrl, ['audio'])).toBe(false);
+    expect(request('media', trustedUrl, ['video', 'audio'])).toBe(false);
+    expect(request('display-capture', trustedUrl, ['video'])).toBe(false);
+    expect(request('media', 'https://attacker.example/frame.html', ['video'], false)).toBe(false);
+
+    expect(checkHandler!(contents, 'media', 'file://', { requestingUrl: trustedUrl, mediaType: 'video' })).toBe(true);
+    expect(checkHandler!(contents, 'media', 'file://', { requestingUrl: trustedUrl, mediaType: 'audio' })).toBe(false);
+    expect(checkHandler!(contents, 'media', 'https://attacker.example', { requestingUrl: 'https://attacker.example/frame.html', mediaType: 'video' })).toBe(false);
   });
 
   it('denies window.open and cancels external navigation, and enforces CSP headers', () => {

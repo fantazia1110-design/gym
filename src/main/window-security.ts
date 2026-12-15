@@ -7,6 +7,7 @@ export { buildLocalCsp };
 
 export type WebContentsLike = Pick<WebContents, 'setWindowOpenHandler' | 'on'>;
 export type SessionLike = Pick<Session, 'webRequest'>;
+type CameraPermissionSessionLike = Pick<Session, 'setPermissionCheckHandler' | 'setPermissionRequestHandler'>;
 
 function normalizeFile(candidate: string): string {
   return path.resolve(candidate).replace(/\\/g, '/').replace(/^[A-Z]:/, (d) => d.toLowerCase()).toLowerCase();
@@ -25,6 +26,37 @@ export function isTrustedRendererUrl(url: string, rendererFilePath: string, devS
   } catch {
     return false;
   }
+}
+
+export function applyCameraPermissionPolicy(
+  session: CameraPermissionSessionLike,
+  rendererFilePath: string,
+  devServerUrl?: string,
+): void {
+  const isTrustedCameraRequest = (webContents: WebContents | null, requestingUrl?: string): boolean => {
+    // Require the requesting frame URL itself to be trusted. Checking only the top-level
+    // WebContents URL would let an embedded frame inherit camera access from the app.
+    const sourceUrl = requestingUrl || webContents?.getURL() || '';
+    return isTrustedRendererUrl(sourceUrl, rendererFilePath, devServerUrl);
+  };
+
+  session.setPermissionRequestHandler((webContents, permission, callback, details) => {
+    const mediaTypes = 'mediaTypes' in details ? details.mediaTypes ?? [] : [];
+    const cameraOnly = mediaTypes.includes('video') && !mediaTypes.includes('audio');
+    callback(
+      permission === 'media'
+        && cameraOnly
+        && details.isMainFrame
+        && isTrustedCameraRequest(webContents, details.requestingUrl),
+    );
+  });
+
+  session.setPermissionCheckHandler((webContents, permission, requestingOrigin, details) => {
+    void requestingOrigin;
+    return permission === 'media'
+      && details.mediaType === 'video'
+      && isTrustedCameraRequest(webContents, details.requestingUrl);
+  });
 }
 
 export function applyContentSecurityPolicy(session: SessionLike, devServerUrl?: string): void {
