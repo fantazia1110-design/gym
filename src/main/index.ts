@@ -12,7 +12,7 @@ import { AppUpdateController } from './app-updater';
 import { LicenseController } from './license-controller';
 import { createRememberedSessionVault } from './remembered-session-vault';
 import { GYM_EDIT_MENU_CHANNEL, GYM_LICENSE_CHANNEL, GYM_LICENSE_EVENT_CHANNEL, GYM_UPDATE_CHANNEL, GYM_UPDATE_EVENT_CHANNEL, type AppUpdateAction, type AppUpdateState } from '../shared/ipc/contracts';
-import { applyContentSecurityPolicy, hardenWebContents, isTrustedRendererUrl } from './window-security';
+import { applyCameraPermissionPolicy, applyContentSecurityPolicy, hardenWebContents, isTrustedRendererUrl } from './window-security';
 import { todayInTimezone } from '../domain/dates/gym-date';
 import { gymProfile } from '../db/schema/core';
 
@@ -182,6 +182,7 @@ function bootstrapMain(): void {
     Menu.buildFromTemplate(editMenuItems()).popup({ window: win });
     return true;
   });
+  applyCameraPermissionPolicy(session.defaultSession, rendererFilePath, devServerUrl);
   applyContentSecurityPolicy(session.defaultSession, devServerUrl);
   // Register the gym:cmd handler exactly once; it delegates to live services or surfaces startupError.
   registerIpcMain(
