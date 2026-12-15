@@ -21,7 +21,7 @@ describe('MembershipsService', () => {
     const membersService = new MembersService(runtime);
     const service = new MembershipsService(runtime);
     const member = membersService.create(SYSTEM_ACTOR, {
-      fullName: 'مريم حسن', fullNameEn: null, phone: '01001234567', phoneAlt: null, email: null,
+      fullName: 'مريم حسن', fullNameEn: null, phone: '01001234567', barcode: 'MARIAM-CARD-001', phoneAlt: null, email: null,
       birthDate: null, gender: null, address: null, joinDate: '2026-12-10', status: 'active',
       emergencyContactName: null, emergencyContactPhone: null, emergencyContactRelation: null, notes: null,
     });
@@ -35,7 +35,8 @@ describe('MembershipsService', () => {
     handle.db.orm.insert(appSettings).values({ key: 'members.code_mode', valueJson: JSON.stringify('qr'), valueType: 'string', scope: 'printing' }).run();
     const first = service.create(SYSTEM_ACTOR, { memberId: member.id, planId: plan.id });
     expect(first).toMatchObject({ membershipNo: 'SUB-000001', startDate: '2026-12-10', endDate: '2027-01-09', totalAmountMinor: 57000, paidAmountMinor: 0, status: 'active' });
-    expect(first.qrPayload).toMatch(/^gym-membership:v1:[A-Za-z0-9_-]{40,}$/);
+    expect(first.qrPayload).toBeNull();
+    expect(first.barcodeValue).toBeNull();
     handle.db.orm.update(appSettings).set({ valueJson: JSON.stringify('barcode') }).where(eq(appSettings.key, 'members.code_mode')).run();
     const second = service.create(SYSTEM_ACTOR, { memberId: member.id, planId: plan.id });
     expect(second).toMatchObject({ membershipNo: 'SUB-000002', startDate: '2027-01-10', endDate: '2027-02-09' });
@@ -48,59 +49,19 @@ describe('MembershipsService', () => {
     expect(service.list(SYSTEM_ACTOR, { status: 'pending' })).toMatchObject({ total: 1, rows: [{ membershipNo: 'SUB-000002' }] });
 
     const attendanceService = new AttendanceService(runtime);
-    handle.db.orm.insert(appSettings).values({ key: 'members.code_mode', valueJson: JSON.stringify('qr'), valueType: 'string', scope: 'printing' })
-      .onConflictDoUpdate({ target: appSettings.key, set: { valueJson: JSON.stringify('qr') } }).run();
-    const reissued = service.reissueQr(SYSTEM_ACTOR, first.id);
-    expect(reissued.qrPayload).not.toBe(first.qrPayload);
-    expect(attendanceService.checkIn(SYSTEM_ACTOR, { lookup: first.qrPayload!, method: 'qr' })).toMatchObject({ allowed: false, reasonCode: 'MEMBER_NOT_FOUND' });
-    const checkedIn = attendanceService.checkIn(SYSTEM_ACTOR, { lookup: reissued.qrPayload, method: 'qr' });
-    expect(checkedIn).toMatchObject({ allowed: true, entry: { memberId: member.id, memberNo: member.memberNo, checkOutAt: null }, scanDetails: { planName: 'باقة شهرية', status: 'active', endDate: '2027-01-09', paymentStatus: 'unpaid', totalAmountMinor: 57000, paidAmountMinor: 0, outstandingAmountMinor: 57000, paymentMethods: [] } });
+    const checkedIn = attendanceService.checkIn(SYSTEM_ACTOR, { lookup: 'MARIAM-CARD-001', method: 'barcode' });
+    expect(checkedIn).toMatchObject({ allowed: true, entry: { memberId: member.id, memberNo: member.memberNo, method: 'barcode', checkOutAt: null }, scanDetails: { planName: 'باقة شهرية', status: 'active', endDate: '2027-01-09', paymentStatus: 'unpaid', totalAmountMinor: 57000, paidAmountMinor: 0, outstandingAmountMinor: 57000, paymentMethods: [] } });
     handle.db.orm.insert(cashboxes).values({ id: 'cashbox-scan-test', code: 'scan-test', name: 'خزينة الاختبار', currencyCode: 'EGP' }).run();
     const wallet = handle.db.orm.select().from(paymentMethods).where(eq(paymentMethods.code, 'wallet')).get()!;
     new FinanceService(runtime).collectInvoice(SYSTEM_ACTOR, { invoiceId: first.invoiceId, cashboxId: 'cashbox-scan-test', paymentMethodId: wallet.id, amountMinor: 20000, paidAtDate: '2026-12-10', reference: 'WALLET-REF-001' });
-    const duplicate = attendanceService.checkIn(SYSTEM_ACTOR, { lookup: reissued.qrPayload, method: 'qr' });
+    const duplicate = attendanceService.checkIn(SYSTEM_ACTOR, { lookup: 'MARIAM-CARD-001', method: 'barcode' });
     expect(duplicate).toMatchObject({ allowed: false, reasonCode: 'ALREADY_INSIDE', scanDetails: { paymentStatus: 'partial', totalAmountMinor: 57000, paidAmountMinor: 20000, outstandingAmountMinor: 37000, paymentMethods: [{ name: 'محفظة إلكترونية', nameEn: 'Mobile wallet', amountMinor: 20000 }] } });
     now = new Date('2026-12-10T13:00:00.000Z');
     const checkedOut = attendanceService.checkOut(SYSTEM_ACTOR, { attendanceId: checkedIn.allowed ? checkedIn.entry.id : '' });
     expect(checkedOut).toMatchObject({ memberId: member.id, durationMinutes: 60, checkOutAt: '2026-12-10T13:00:00.000Z' });
-    handle.db.orm.insert(appSettings).values({ key: 'members.code_mode', valueJson: JSON.stringify('barcode'), valueType: 'string', scope: 'printing' })
-      .onConflictDoUpdate({ target: appSettings.key, set: { valueJson: JSON.stringify('barcode') } }).run();
-    expect(first.barcodeValue).toBeNull();
-    expect(second.barcodeValue).toMatch(/^GMB-[A-F0-9]{48}$/);
-    expect(second.barcodeValue).not.toContain(member.fullName);
-    expect(second.barcodeValue).not.toContain(member.phone);
-    const initialBarcode = service.reissueBarcode(SYSTEM_ACTOR, first.id);
-    expect(initialBarcode.barcodeValue).toMatch(/^GMB-[A-F0-9]{48}$/);
-
-    now = new Date('2026-12-10T14:00:00.000Z');
-    const barcodeEntry = attendanceService.checkIn(SYSTEM_ACTOR, { lookup: initialBarcode.barcodeValue, method: 'barcode' });
-    expect(barcodeEntry).toMatchObject({ allowed: true, entry: { membershipId: first.id, method: 'barcode' } });
-    expect(attendanceService.checkIn(SYSTEM_ACTOR, { lookup: initialBarcode.barcodeValue, method: 'barcode' })).toMatchObject({ allowed: false, reasonCode: 'ALREADY_INSIDE' });
-    now = new Date('2026-12-10T14:30:00.000Z');
-    if (barcodeEntry.allowed) attendanceService.checkOut(SYSTEM_ACTOR, { attendanceId: barcodeEntry.entry.id });
-
-    const replaced = service.reissueBarcode(SYSTEM_ACTOR, first.id);
-    expect(replaced.barcodeValue).not.toBe(initialBarcode.barcodeValue);
-    expect(attendanceService.checkIn(SYSTEM_ACTOR, { lookup: initialBarcode.barcodeValue, method: 'barcode' })).toMatchObject({ allowed: false, reasonCode: 'INVALID_BARCODE' });
-    now = new Date('2026-12-10T15:00:00.000Z');
-    const replacementEntry = attendanceService.checkIn(SYSTEM_ACTOR, { lookup: replaced.barcodeValue, method: 'barcode' });
-    expect(replacementEntry).toMatchObject({ allowed: true, entry: { membershipId: first.id, method: 'barcode' } });
-    now = new Date('2026-12-10T16:00:00.000Z');
-    if (replacementEntry.allowed) attendanceService.checkOut(SYSTEM_ACTOR, { attendanceId: replacementEntry.entry.id });
-    const activeBarcode = handle.db.orm.select().from(membershipBarcodes).where(eq(membershipBarcodes.barcodeValue, replaced.barcodeValue)).get()!;
-    service.cancelBarcode(SYSTEM_ACTOR, activeBarcode.id, 'طلب إلغاء من الإدارة');
-    expect(attendanceService.checkIn(SYSTEM_ACTOR, { lookup: replaced.barcodeValue, method: 'barcode' })).toMatchObject({ allowed: false, reasonCode: 'INVALID_BARCODE' });
-    const history = service.barcodeHistory(SYSTEM_ACTOR, first.id);
-    expect(history.map((item) => item.status)).toEqual(['cancelled', 'replaced']);
-    expect(handle.db.raw.prepare('SELECT count(*) AS n FROM membership_barcodes WHERE membership_id = ?').get(first.id)).toMatchObject({ n: 2 });
-    expect(handle.db.raw.prepare('SELECT count(*) AS n FROM attendance WHERE membership_id = ?').get(first.id)).toMatchObject({ n: 3 });
-    const oldDates = handle.db.raw.prepare('SELECT start_date, end_date FROM memberships WHERE id = ?').get(first.id) as { start_date: string; end_date: string };
-    expect(oldDates).toEqual({ start_date: first.startDate, end_date: first.endDate });
-
-    now = new Date('2027-01-10T12:00:00.000Z');
-    expect(attendanceService.checkIn(SYSTEM_ACTOR, { lookup: initialBarcode.barcodeValue, method: 'barcode' })).toMatchObject({ allowed: false, reasonCode: 'INVALID_BARCODE' });
-    const renewedMembershipEntry = attendanceService.checkIn(SYSTEM_ACTOR, { lookup: second.barcodeValue!, method: 'barcode' });
-    expect(renewedMembershipEntry).toMatchObject({ allowed: true, entry: { membershipId: second.id, method: 'barcode' } });
+    expect(handle.db.raw.prepare('SELECT count(*) AS n FROM attendance WHERE membership_id = ?').get(first.id)).toMatchObject({ n: 1 });
+    expect(second.qrPayload).toBeNull();
+    expect(second.barcodeValue).toBeNull();
 
     const audit = handle.db.orm.select().from(auditLogs).orderBy(asc(auditLogs.seq)).all();
     expect(verifyAuditChain(audit).valid).toBe(true);
@@ -162,46 +123,29 @@ describe('MembershipsService', () => {
     expect(verifyAuditChain(audit).valid).toBe(true);
   });
 
-  it('applies the main member-code setting uniformly across members and new memberships', () => {
+  it('never generates member QR or membership barcodes and accepts externally assigned member codes', () => {
     handle = createTestDatabase();
     const runtime = new ServiceRuntime(handle.db, { now: () => new Date('2026-12-10T12:00:00.000Z') });
     const membersService = new MembersService(runtime);
     const service = new MembershipsService(runtime);
-    const fields = (fullName: string, phone: string) => ({
-      fullName, fullNameEn: null, phone, phoneAlt: null, email: null, birthDate: null, gender: null,
-      address: null, joinDate: '2026-12-10', status: 'active' as const, emergencyContactName: null,
-      emergencyContactPhone: null, emergencyContactRelation: null, notes: null,
+    const member = membersService.create(SYSTEM_ACTOR, {
+      fullName: 'عضو الباركود', fullNameEn: null, phone: '01001234567', barcode: 'EXTERNAL-998877', phoneAlt: null,
+      email: null, birthDate: null, gender: null, address: null, joinDate: '2026-12-10', status: 'active',
+      emergencyContactName: null, emergencyContactPhone: null, emergencyContactRelation: null, notes: null,
     });
-    const firstMember = membersService.create(SYSTEM_ACTOR, fields('عضو أول', '01001234567'));
-    const secondMember = membersService.create(SYSTEM_ACTOR, fields('عضو ثانٍ', '01001234568'));
+    expect(member.barcode).toBe('EXTERNAL-998877');
     const plan = service.createPlan(SYSTEM_ACTOR, {
-      code: 'CODES', name: 'رموز', nameEn: 'Codes', kind: 'monthly', durationDays: null, durationMonths: 1,
+      code: 'NO-CODES', name: 'لا تنشئ رموزًا', nameEn: null, kind: 'monthly', durationDays: null, durationMonths: 1,
       visitCount: null, priceMinor: 1000, taxRateBps: 0, maxFreezeDays: 0, maxFreezesPerTerm: 0, minFreezeDays: 1,
     });
-    const setMainCodeMode = (mode: 'qr' | 'barcode') => {
-      handle!.db.orm.insert(appSettings).values({ key: 'members.code_mode', valueJson: JSON.stringify(mode), valueType: 'string', scope: 'printing' })
-        .onConflictDoUpdate({ target: appSettings.key, set: { valueJson: JSON.stringify(mode) } }).run();
-    };
-
-    const defaultMembership = service.create(SYSTEM_ACTOR, { memberId: firstMember.id, planId: plan.id });
-    expect(defaultMembership.qrPayload).toBeNull();
-    expect(defaultMembership.barcodeValue).toMatch(/^GMB-[A-F0-9]{48}$/);
-
-    setMainCodeMode('qr');
-    const firstQrMembership = service.create(SYSTEM_ACTOR, { memberId: firstMember.id, planId: plan.id });
-    const secondQrMembership = service.create(SYSTEM_ACTOR, { memberId: secondMember.id, planId: plan.id });
-    expect(firstQrMembership.qrPayload).toMatch(/^gym-membership:v1:/);
-    expect(firstQrMembership.barcodeValue).toBeNull();
-    expect(secondQrMembership.qrPayload).toMatch(/^gym-membership:v1:/);
-    expect(secondQrMembership.barcodeValue).toBeNull();
-    expect(() => service.reissueBarcode(SYSTEM_ACTOR, firstQrMembership.id)).toThrowError(expect.objectContaining({ code: 'BUSINESS_RULE_VIOLATION' }));
-
-    setMainCodeMode('barcode');
-    const barcodeMembership = service.create(SYSTEM_ACTOR, { memberId: firstMember.id, planId: plan.id });
-    expect(barcodeMembership.qrPayload).toBeNull();
-    expect(barcodeMembership.barcodeValue).toMatch(/^GMB-[A-F0-9]{48}$/);
-    expect(barcodeMembership.activeBarcodeId).toEqual(expect.any(String));
-    expect(() => service.reissueQr(SYSTEM_ACTOR, barcodeMembership.id)).toThrowError(expect.objectContaining({ code: 'BUSINESS_RULE_VIOLATION' }));
+    const membership = service.create(SYSTEM_ACTOR, { memberId: member.id, planId: plan.id });
+    expect(membership).toMatchObject({ qrPayload: null, barcodeValue: null, activeBarcodeId: null });
+    expect(handle.db.raw.prepare('SELECT count(*) AS n FROM membership_barcodes WHERE membership_id = ?').get(membership.id)).toMatchObject({ n: 0 });
+    expect(() => service.reissueBarcode(SYSTEM_ACTOR, membership.id)).toThrowError(expect.objectContaining({ code: 'BUSINESS_RULE_VIOLATION' }));
+    expect(() => service.reissueQr(SYSTEM_ACTOR, membership.id)).toThrowError(expect.objectContaining({ code: 'BUSINESS_RULE_VIOLATION' }));
+    expect(new AttendanceService(runtime).checkIn(SYSTEM_ACTOR, { lookup: member.barcode!, method: 'barcode' })).toMatchObject({
+      allowed: true, entry: { memberId: member.id, membershipId: membership.id, method: 'barcode' },
+    });
   });
 
   it('rejects expired, frozen, and unknown barcodes without recording attendance and persists each failed scan', () => {
@@ -211,8 +155,8 @@ describe('MembershipsService', () => {
     const membersService = new MembersService(runtime);
     const service = new MembershipsService(runtime);
     const attendanceService = new AttendanceService(runtime);
-    const makeMember = (fullName: string, phone: string) => membersService.create(SYSTEM_ACTOR, {
-      fullName, fullNameEn: null, phone, phoneAlt: null, email: null, birthDate: null, gender: null,
+    const makeMember = (fullName: string, phone: string, barcode: string) => membersService.create(SYSTEM_ACTOR, {
+      fullName, fullNameEn: null, phone, barcode, phoneAlt: null, email: null, birthDate: null, gender: null,
       address: null, joinDate: '2026-12-10', status: 'active', emergencyContactName: null,
       emergencyContactPhone: null, emergencyContactRelation: null, notes: null,
     });
@@ -221,8 +165,8 @@ describe('MembershipsService', () => {
       visitCount: null, priceMinor: 50000, taxRateBps: 0, maxFreezeDays: 30, maxFreezesPerTerm: 1, minFreezeDays: 1,
     });
     handle.db.orm.insert(appSettings).values({ key: 'members.code_mode', valueJson: JSON.stringify('barcode'), valueType: 'string', scope: 'printing' }).run();
-    const expiredMember = makeMember('عضو منتهي', '01005550001');
-    const frozenMember = makeMember('عضو مجمد', '01005550002');
+    const expiredMember = makeMember('عضو منتهي', '01005550001', 'EXPIRED-CARD-001');
+    const frozenMember = makeMember('عضو مجمد', '01005550002', 'FROZEN-CARD-001');
     const expiredMembership = service.create(SYSTEM_ACTOR, { memberId: expiredMember.id, planId: plan.id });
     const frozenMembership = service.create(SYSTEM_ACTOR, { memberId: frozenMember.id, planId: plan.id });
     handle.db.raw.prepare('UPDATE memberships SET start_date = ?, end_date = ?, base_end_date = ? WHERE id = ?').run('2026-12-01', '2026-12-09', '2026-12-09', expiredMembership.id);
@@ -231,8 +175,8 @@ describe('MembershipsService', () => {
       startDate: '2026-12-10', endDate: null, requestedDays: 3, appliedDays: 0, reason: 'اختبار تجميد',
       status: 'active', approvedBy: null, createdBy: null, endedAt: null, createdAt: now.toISOString(),
     }).run();
-    const expiredCode = handle.db.orm.select().from(membershipBarcodes).where(eq(membershipBarcodes.membershipId, expiredMembership.id)).get()!.barcodeValue;
-    const frozenCode = handle.db.orm.select().from(membershipBarcodes).where(eq(membershipBarcodes.membershipId, frozenMembership.id)).get()!.barcodeValue;
+    const expiredCode = expiredMember.barcode!;
+    const frozenCode = frozenMember.barcode!;
     expect(attendanceService.checkIn(SYSTEM_ACTOR, { lookup: expiredCode, method: 'barcode' })).toMatchObject({ allowed: false, reasonCode: 'EXPIRED', scanDetails: { status: 'expired' } });
     expect(attendanceService.checkIn(SYSTEM_ACTOR, { lookup: frozenCode, method: 'barcode' })).toMatchObject({ allowed: false, reasonCode: 'FROZEN', scanDetails: { status: 'frozen' } });
     expect(attendanceService.checkIn(SYSTEM_ACTOR, { lookup: 'GMB-UNKNOWN-CODE-1234567890', method: 'barcode' })).toMatchObject({ allowed: false, reasonCode: 'INVALID_BARCODE' });

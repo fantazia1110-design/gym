@@ -49,7 +49,6 @@ export class AttendanceService {
     const today = parts.ymd;
     const hm = parts.hm;
     const query = input.lookup.trim();
-    const effectiveMethod = /^GMB-/i.test(query) ? 'barcode' as const : input.method;
     if (query.length < 2 || query.length > 120) throw new AppError('VALIDATION_ERROR', 'Enter a member name, phone, member number, or scan code.');
     return this.runtime.db.tx((tx) => {
       const normalized = normalizeSearchText(query);
@@ -57,15 +56,15 @@ export class AttendanceService {
       const qrPrefix = 'gym-membership:v1:';
       const qrToken = query.startsWith(qrPrefix) ? query.slice(qrPrefix.length) : null;
       const qrMembership = qrToken ? tx.select().from(memberships).where(eq(memberships.qrCode, qrToken)).get() : undefined;
-      const barcodeRecord = effectiveMethod === 'barcode' || /^GMB-/i.test(query)
-        ? tx.select().from(membershipBarcodes).where(eq(membershipBarcodes.barcodeValue, query.toUpperCase())).get()
-        : undefined;
+      const barcodeRecord = tx.select().from(membershipBarcodes).where(eq(membershipBarcodes.barcodeValue, query.toUpperCase())).get();
       const barcodeMembership = barcodeRecord ? tx.select().from(memberships).where(eq(memberships.id, barcodeRecord.membershipId)).get() : undefined;
       const exactMembership = qrMembership ?? barcodeMembership;
+      const exactMemberBarcode = tx.select().from(members).where(eq(members.externalBarcode, query)).get();
+      const effectiveMethod = exactMemberBarcode || barcodeRecord || /^GMB-/i.test(query) ? 'barcode' as const : input.method;
       const member = exactMembership
         ? tx.select().from(members).where(eq(members.id, exactMembership.memberId)).get()
-        : tx.select().from(members).where(or(
-          eq(members.memberNo, query), eq(members.qrCode, query),
+        : exactMemberBarcode ?? tx.select().from(members).where(or(
+          eq(members.externalBarcode, query), eq(members.memberNo, query), eq(members.qrCode, query),
           like(members.searchNorm, `%${normalized}%`), ...(digits ? [like(members.phoneNorm, `%${digits}%`)] : []),
         )).limit(1).get();
       const policy = this.runtime.rule('attendance.access', tx);
@@ -128,17 +127,17 @@ export class AttendanceService {
           endDate: selected.membership.endDate, totalVisits: selected.membership.totalVisits, usedVisits: selected.membership.usedVisits } : null,
         plan: selected ? { gracePeriodDays: selected.plan.gracePeriodDays, allowedDays: selected.plan.allowedDaysJson,
           allowedStartTime: selected.plan.allowedStartTime, allowedEndTime: selected.plan.allowedEndTime } : null,
-        hasActiveFreeze: frozen, timeBound: selected ? Boolean(barcodeRecord) || selected.plan.durationDays != null || selected.plan.durationMonths != null : true,
+        hasActiveFreeze: frozen, timeBound: selected ? Boolean(barcodeRecord || exactMemberBarcode) || selected.plan.durationDays != null || selected.plan.durationMonths != null : true,
         openAttendanceId, lastScanIso: last?.checkInAt,
         overdueDebtMinor: debt, nowIso, todayYmd: today, weekday: parts.weekday, hm, policy,
         isManual: effectiveMethod === 'manual', canManual: actor.permissions.has('attendance:manual'),
       });
-      const invalidBarcode = effectiveMethod === 'barcode' && (!barcodeRecord || barcodeRecord.status !== 'active');
+      const invalidBarcode = effectiveMethod === 'barcode' && !exactMemberBarcode && (!barcodeRecord || barcodeRecord.status !== 'active');
       const decision = invalidBarcode
         ? { allowed: false as const, reasonCode: 'INVALID_BARCODE', messageAr: 'الباركود غير صالح أو ملغى أو تم استبداله.', messageEn: 'Barcode is invalid, cancelled, or replaced.' }
         : evaluatedDecision;
       const nowDb = this.runtime.nowIso();
-      const recordedLookup = effectiveMethod === 'barcode' ? `barcode:${barcodeRecord?.id ?? 'unknown'}` : query.slice(0, 120);
+      const recordedLookup = effectiveMethod === 'barcode' ? `barcode:${barcodeRecord?.id ?? exactMemberBarcode?.id ?? 'unknown'}` : query.slice(0, 120);
       if (!decision.allowed) {
         tx.insert(attendanceAttempts).values({
           id: newId(), lookupValue: recordedLookup, memberId: member?.id ?? null,

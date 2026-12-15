@@ -38,8 +38,10 @@ describe('MembersService', () => {
     const found = service.list(SYSTEM_ACTOR, { query: '01001234567' });
     expect(found).toMatchObject({ total: 1, rows: [{ id: created.id, fullName: 'مريم حسن' }] });
 
-    const updated = service.update(SYSTEM_ACTOR, created.id, { ...fields, fullName: 'مريم حسن علي', status: 'vip' });
-    expect(updated).toMatchObject({ fullName: 'مريم حسن علي', status: 'vip' });
+    const updated = service.update(SYSTEM_ACTOR, created.id, { ...fields, fullName: 'مريم حسن علي', status: 'vip', barcode: 'CARD-MARIAM-001' });
+    expect(updated).toMatchObject({ fullName: 'مريم حسن علي', status: 'vip', barcode: 'CARD-MARIAM-001' });
+    expect(service.list(SYSTEM_ACTOR, { query: 'CARD-MARIAM-001' })).toMatchObject({ total: 1, rows: [{ id: created.id, barcode: 'CARD-MARIAM-001' }] });
+    expect(() => service.create(SYSTEM_ACTOR, { ...fields, barcode: 'CARD-MARIAM-001', phone: '01009990000' })).toThrowError(expect.objectContaining({ code: 'VALIDATION_ERROR' }));
 
     const archived = service.archive(SYSTEM_ACTOR, created.id, 'طلب العضو إيقاف الملف');
     expect(archived.archivedAt).toBeTruthy();

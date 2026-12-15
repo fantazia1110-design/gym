@@ -38,11 +38,6 @@ export function StepFinance({ form, patch, errors, info }: Props) {
   const taxTrimmed = form.defaultTaxPercent.trim();
   const taxEnabled = (taxTrimmed !== '' && Number(taxTrimmed) !== 0) || form.pricesIncludeTax;
 
-  const toggleMethod = (code: string, checked: boolean) => {
-    const next = checked ? [...new Set([...form.paymentMethodCodes, code])] : form.paymentMethodCodes.filter((c) => c !== code);
-    patch({ paymentMethodCodes: next });
-  };
-
   const updatePlan = (localId: string, p: Partial<PlanFormRow>) => {
     patch({ plans: form.plans.map((row) => (row.localId === localId ? { ...row, ...p } : row)) });
   };
@@ -92,7 +87,7 @@ export function StepFinance({ form, patch, errors, info }: Props) {
         <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
           {info.catalogs.paymentMethods.map((m) => {
             const MethodIcon = methodIcon(m.kind);
-            const selected = form.paymentMethodCodes.includes(m.code);
+            const selected = true;
             return (
               <div key={m.code} className="relative">
                 <MethodIcon
@@ -107,7 +102,7 @@ export function StepFinance({ form, patch, errors, info }: Props) {
                   className="h-full min-h-[var(--gym-control-height)] items-center pe-8"
                   label={<span className="text-[0.82rem]">{locale === 'ar' ? m.name : m.nameEn}</span>}
                   checked={selected}
-                  onChange={(e) => toggleMethod(m.code, e.target.checked)}
+                  disabled
                 />
               </div>
             );

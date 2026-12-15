@@ -43,6 +43,7 @@ export const members = sqliteTable('members', {
   progressPhotoConsent: bool('progress_photo_consent', false),
   progressPhotoConsentAt: text('progress_photo_consent_at'),
   barcode: text('barcode').notNull(),
+  externalBarcode: text('external_barcode'),
   qrCode: text('qr_code').notNull(),
   salesRepUserId: text('sales_rep_user_id').references((): AnySQLiteColumn => users.id),
   archivedAt: text('archived_at'),
@@ -56,6 +57,7 @@ export const members = sqliteTable('members', {
 }, (t) => [
   uniqueIndex('members_member_no_uq').on(t.memberNo),
   uniqueIndex('members_barcode_uq').on(t.barcode),
+  uniqueIndex('members_external_barcode_uq').on(t.externalBarcode),
   uniqueIndex('members_qr_uq').on(t.qrCode),
   index('members_status_archive_idx').on(t.status, t.archivedAt),
   index('members_join_date_idx').on(t.joinDate),

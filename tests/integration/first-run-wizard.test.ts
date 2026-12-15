@@ -99,7 +99,7 @@ describe('Phase 04 — First-Run Wizard, Owner bootstrap & first verified backup
     const initial = bootstrap.getStatus();
     expect(initial).toMatchObject({
       setupCompleted: false, hasOwner: false, pendingFirstBackup: false, nextStep: 1,
-      database: { currentVersion: 7, latestVersion: 7, upToDate: true, integrityOk: true, foreignKeysOk: true },
+      database: { currentVersion: 8, latestVersion: 8, upToDate: true, integrityOk: true, foreignKeysOk: true },
     });
 
     await expect(
@@ -126,7 +126,7 @@ describe('Phase 04 — First-Run Wizard, Owner bootstrap & first verified backup
     const savedBackupDirectory = handle.db.orm.select().from(appSettings).where(eq(appSettings.key, 'system.backup_directory')).get();
     expect(JSON.parse(savedBackupDirectory!.valueJson)).toBe(selectedBackupDirectory);
 
-    expect(result.preflight).toMatchObject({ currentVersion: 7, latestVersion: 7, appliedCount: 7, upToDate: true });
+    expect(result.preflight).toMatchObject({ currentVersion: 8, latestVersion: 8, appliedCount: 8, upToDate: true });
     expect(result.recoveryKeyAlreadyIssued).toBe(false);
     expect(result.recoveryKey).toMatch(/^[0-9A-HJKMNP-TV-Z]{5}(?:-[0-9A-HJKMNP-TV-Z]{5}){3}-[0-9A-HJKMNP-TV-Z]{6}$/);
 
@@ -164,7 +164,7 @@ describe('Phase 04 — First-Run Wizard, Owner bootstrap & first verified backup
     });
 
     const methods = handle.db.orm.select().from(paymentMethods).all();
-    expect(methods.filter((m) => m.isActive).map((m) => m.code).sort()).toEqual(['cash', 'instapay']);
+    expect(methods.filter((m) => m.isActive).map((m) => m.code).sort()).toEqual(['bank_transfer', 'card', 'cash', 'instapay', 'wallet']);
     expect(methods.find((m) => m.code === 'cash')?.defaultCashboxId).toBe('cashbox-main');
 
     const plans = handle.db.orm.select().from(membershipPlans).all();

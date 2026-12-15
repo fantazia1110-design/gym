@@ -107,7 +107,7 @@ export const wizardStep3Schema = z.object({
   cashboxName: z.string().trim().min(2).max(80).default('الخزينة الرئيسية'),
   cashboxNameEn: z.string().trim().max(80).default('Main Cashbox'),
   openingBalanceMinor: minorNonNeg.default(0),
-  paymentMethodCodes: z.array(z.string().trim().min(2).max(30)).min(1).default(['cash']),
+  paymentMethodCodes: z.array(z.string().trim().min(2).max(30)).min(1).default(['cash', 'card', 'instapay', 'wallet', 'bank_transfer']),
   customIncomeCategories: z
     .array(z.object({
       code: z.string().trim().regex(/^[a-z0-9_]{2,30}$/),

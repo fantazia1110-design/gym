@@ -176,6 +176,7 @@ export const IPC_COMMANDS = {
     fullName: z.string().trim().min(2).max(160),
     fullNameEn: z.string().trim().max(160).nullable(),
     phone: z.string().trim().min(5).max(30),
+    barcode: z.string().trim().max(120).nullable().optional(),
     phoneAlt: z.string().trim().max(30).nullable(),
     email: z.union([z.literal(''), z.email()]).nullable(),
     birthDate: z.iso.date().nullable(),
@@ -195,6 +196,7 @@ export const IPC_COMMANDS = {
       fullName: z.string().trim().min(2).max(160),
       fullNameEn: z.string().trim().max(160).nullable(),
       phone: z.string().trim().min(5).max(30),
+      barcode: z.string().trim().max(120).nullable().optional(),
       phoneAlt: z.string().trim().max(30).nullable(),
       email: z.union([z.literal(''), z.email()]).nullable(),
       birthDate: z.iso.date().nullable(),
@@ -510,6 +512,7 @@ export interface MemberDto {
   fullName: string;
   fullNameEn: string | null;
   phone: string;
+  barcode: string | null;
   phoneAlt: string | null;
   email: string | null;
   birthDate: string | null;

@@ -1,20 +1,13 @@
-import { randomBytes } from 'node:crypto';
 import { and, asc, desc, eq, inArray, sql } from 'drizzle-orm';
 import type { ServiceRuntime } from '../context';
 import type { Actor } from '../../security/rbac';
 import { requirePermission } from '../../security/rbac';
-import { appSettings, gymProfile, invoiceItems, invoices, membershipBarcodeEvents, membershipBarcodes, membershipEvents, membershipPlans, memberships, members } from '../../db/schema';
+import { gymProfile, invoiceItems, invoices, membershipBarcodeEvents, membershipBarcodes, membershipEvents, membershipPlans, memberships, members } from '../../db/schema';
 import type { MembershipDto, MembershipPlanDto } from '../../shared/ipc/contracts';
 import { AppError } from '../../shared/errors';
 import { newId } from '../../shared/ids';
 import { calculateMembershipPricing, computeTermEnd, decideStartDate, deriveMembershipStatus, type PlanTermInput } from '../../domain/memberships/engine';
 import { addDaysYmd, compareYmd } from '../../domain/dates/gym-date';
-
-type MemberCodeMode = 'barcode' | 'qr';
-
-function memberCodeModeFromSetting(valueJson: string | undefined): MemberCodeMode {
-  return valueJson === '"qr"' ? 'qr' : 'barcode';
-}
 
 export interface CreatePlanInput {
   code: string;
@@ -193,12 +186,10 @@ export class MembershipsService {
         }
       }
       const prices = calculateMembershipPricing({ listPriceMinor: plan.priceMinor, discountMinor, taxRateBps: plan.taxRateBps });
-      const configuredCodeMode = tx.select({ valueJson: appSettings.valueJson }).from(appSettings).where(eq(appSettings.key, 'members.code_mode')).get()?.valueJson;
-      const codeMode = memberCodeModeFromSetting(configuredCodeMode);
       const id = newId();
-      const qrCode = codeMode === 'barcode' ? null : randomBytes(32).toString('base64url');
-      const barcodeId = codeMode === 'qr' ? null : newId();
-      const barcodeValue = barcodeId ? `GMB-${randomBytes(24).toString('hex').toUpperCase()}` : null;
+      const qrCode = null;
+      const barcodeId = null;
+      const barcodeValue = null;
       const now = this.runtime.nowIso();
       const membershipNo = this.runtime.nextNumber(tx, 'membership_no');
       const invoiceId = newId();
@@ -214,10 +205,6 @@ export class MembershipsService {
         paidAmountMinor: 0, refundedMinor: 0, currencyCode: plan.currencyCode, lifecycle: 'active',
         invoiceId, qrCode, notes: null, createdBy: actor.userId, updatedBy: actor.userId, createdAt: now, updatedAt: now,
       }).run();
-      if (barcodeId && barcodeValue) {
-        tx.insert(membershipBarcodes).values({ id: barcodeId, membershipId: id, barcodeValue, status: 'active', issuedAt: now, issuedBy: actor.userId, createdAt: now }).run();
-        tx.insert(membershipBarcodeEvents).values({ id: newId(), barcodeId, membershipId: id, eventType: 'issued', detail: 'Issued with new membership', actorUserId: actor.userId, createdAt: now }).run();
-      }
       tx.insert(invoices).values({
         id: invoiceId, invoiceNo, kind: 'membership', direction: 'receivable', memberId: member.id,
         referenceType: 'membership', referenceId: id, issueDate: this.runtime.today(tx), dueDate: null,
@@ -267,46 +254,14 @@ export class MembershipsService {
     });
   }
 
-  reissueQr(actor: Actor, id: string): { membershipId: string; membershipNo: string; qrPayload: string } {
+  reissueQr(actor: Actor, _id: string): { membershipId: string; membershipNo: string; qrPayload: string } {
     requirePermission(actor, 'memberships:update'); this.runtime.assertModuleEnabled('memberships');
-    return this.runtime.db.tx((tx) => {
-      const row = tx.select().from(memberships).where(eq(memberships.id, id)).get();
-      if (!row) throw new AppError('NOT_FOUND', 'Membership was not found.');
-      const codeMode = memberCodeModeFromSetting(tx.select({ valueJson: appSettings.valueJson }).from(appSettings).where(eq(appSettings.key, 'members.code_mode')).get()?.valueJson);
-      if (codeMode !== 'qr') throw new AppError('BUSINESS_RULE_VIOLATION', 'QR issuance is disabled by main member code settings.');
-      const qrCode = randomBytes(32).toString('base64url'); const now = this.runtime.nowIso();
-      tx.update(memberships).set({ qrCode, updatedBy: actor.userId, updatedAt: now }).where(eq(memberships.id, row.id)).run();
-      this.runtime.audit(tx, actor, { action: 'membership.qr_reissued', entityType: 'membership', entityId: row.id, after: { membershipNo: row.membershipNo } });
-      return { membershipId: row.id, membershipNo: row.membershipNo, qrPayload: `gym-membership:v1:${qrCode}` };
-    });
+    throw new AppError('BUSINESS_RULE_VIOLATION', 'QR generation is disabled; use the customer-supplied barcode instead.');
   }
 
-  reissueBarcode(actor: Actor, id: string): { membershipId: string; membershipNo: string; barcodeId: string; barcodeValue: string } {
+  reissueBarcode(actor: Actor, _id: string): { membershipId: string; membershipNo: string; barcodeId: string; barcodeValue: string } {
     requirePermission(actor, 'memberships:update'); this.runtime.assertModuleEnabled('memberships');
-    return this.runtime.db.tx((tx) => {
-      const membership = tx.select().from(memberships).where(eq(memberships.id, id)).get();
-      if (!membership) throw new AppError('NOT_FOUND', 'Membership was not found.');
-      const codeMode = memberCodeModeFromSetting(tx.select({ valueJson: appSettings.valueJson }).from(appSettings).where(eq(appSettings.key, 'members.code_mode')).get()?.valueJson);
-      if (codeMode !== 'barcode') throw new AppError('BUSINESS_RULE_VIOLATION', 'Barcode issuance is disabled by main member code settings.');
-      const now = this.runtime.nowIso();
-      const barcodeId = newId();
-      const barcodeValue = `GMB-${randomBytes(24).toString('hex').toUpperCase()}`;
-      const previous = tx.select().from(membershipBarcodes).where(and(eq(membershipBarcodes.membershipId, id), eq(membershipBarcodes.status, 'active'))).get();
-      if (previous) {
-        // A temporary self-reference satisfies SQLite's immediate FK check inside this transaction.
-        tx.update(membershipBarcodes).set({ status: 'replaced', replacedByBarcodeId: previous.id }).where(eq(membershipBarcodes.id, previous.id)).run();
-      }
-      tx.insert(membershipBarcodes).values({ id: barcodeId, membershipId: id, barcodeValue, status: 'active', issuedAt: now, issuedBy: actor.userId, createdAt: now }).run();
-      if (previous) {
-        tx.update(membershipBarcodes).set({ replacedByBarcodeId: barcodeId }).where(eq(membershipBarcodes.id, previous.id)).run();
-        tx.insert(membershipBarcodeEvents).values({ id: newId(), barcodeId: previous.id, membershipId: id, eventType: 'replaced', detail: `Replaced by barcode ${barcodeValue}`, actorUserId: actor.userId, createdAt: now }).run();
-      }
-      tx.insert(membershipBarcodeEvents).values({ id: newId(), barcodeId, membershipId: id, eventType: 'issued', detail: previous ? `Replacement for ${previous.barcodeValue}` : 'New issue', actorUserId: actor.userId, createdAt: now }).run();
-      this.runtime.audit(tx, actor, { action: 'membership.barcode_reissued', entityType: 'membership', entityId: id,
-        before: previous ? { barcodeId: previous.id, status: 'active' } : undefined,
-        after: { barcodeId, barcodeValue, membershipNo: membership.membershipNo } });
-      return { membershipId: id, membershipNo: membership.membershipNo, barcodeId, barcodeValue };
-    });
+    throw new AppError('BUSINESS_RULE_VIOLATION', 'Barcode generation is disabled; scan the barcode supplied by the customer.');
   }
 
   cancelBarcode(actor: Actor, id: string, reason: string): { barcodeId: string; status: 'cancelled' } {

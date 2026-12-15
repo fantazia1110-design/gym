@@ -39,7 +39,6 @@ import {
   LogOut,
   Pin,
   Plus,
-  Printer,
   RefreshCw,
   RotateCcw,
   ShieldAlert,
@@ -58,7 +57,7 @@ import type { DensityKey } from '@shared/design-tokens';
 import type { MessageKey } from '@shared/i18n/messages';
 import type { BackupTrigger } from '@shared/ipc/types';
 import { DATA_MANAGEMENT_ACTIONS, type DataManagementAction } from '@shared/settings/data-management';
-import type { AppUpdateAction, AppUpdateState, AuthResultDto, BackupPolicySettingsDto, BackupRecordDto, BootstrapInfoDto, ClubProfileSettingsDto, DashboardSummaryDto, MemberCodeMode, MemberDto, MemberProfileDto, MembershipDto, MembershipPlanDto, AttendanceEntryDto, TrainerDto, PTPackageDto, PTSessionDto, GroupClassDto, ClassScheduleDto, ClassBookingDto, PaymentsOverviewDto, ReportsOverviewDto, AttendanceCheckInDto, VerifiedBackupDto, FinanceOverviewDto } from '@shared/ipc/contracts';
+import type { AppUpdateAction, AppUpdateState, AuthResultDto, BackupPolicySettingsDto, BackupRecordDto, BootstrapInfoDto, ClubProfileSettingsDto, DashboardSummaryDto, MemberDto, MemberProfileDto, MembershipDto, MembershipPlanDto, AttendanceEntryDto, TrainerDto, PTPackageDto, PTSessionDto, GroupClassDto, ClassScheduleDto, ClassBookingDto, PaymentsOverviewDto, ReportsOverviewDto, AttendanceCheckInDto, VerifiedBackupDto, FinanceOverviewDto } from '@shared/ipc/contracts';
 import {
   Alert,
   Badge,
@@ -77,8 +76,6 @@ import { callIpc, errorPayloadOf } from '@renderer/lib/bridge';
 import { cn } from '@renderer/lib/cn';
 import { describeError, formatDigits, formatLocalDateTime } from '@renderer/lib/error-text';
 import { useTheme } from '@renderer/theme/ThemeProvider';
-import { QRCodeDisplay } from '@renderer/components/QRCodeDisplay';
-import { BarcodeDisplay } from '@renderer/components/BarcodeDisplay';
 import { CameraQrScanner } from './CameraQrScanner';
 import { UpdateErrorNotice } from './UpdateErrorNotice';
 
@@ -140,6 +137,56 @@ function isMemberBarcode(value: string): boolean {
   return /^MEM-/i.test(value.trim());
 }
 
+function InitialMembershipPaymentSummary({
+  locale,
+  totalMinor,
+  paidMinor,
+  formatMoney,
+}: {
+  locale: 'ar' | 'en';
+  totalMinor: number;
+  paidMinor: number;
+  formatMoney: (amountMinor: number) => string;
+}) {
+  const items = [
+    {
+      key: 'total',
+      label: locale === 'ar' ? 'إجمالي قيمة الاشتراك' : 'Membership total',
+      value: formatMoney(totalMinor),
+      icon: Wallet,
+      tone: 'border-[rgb(var(--gym-info-rgb)/0.3)] bg-[var(--gym-info-soft)] text-[var(--gym-info)]',
+    },
+    {
+      key: 'paid',
+      label: locale === 'ar' ? 'المدفوع الآن' : 'Paid now',
+      value: formatMoney(paidMinor),
+      icon: CreditCard,
+      tone: 'border-[rgb(var(--gym-success-rgb)/0.3)] bg-[var(--gym-success-soft)] text-[var(--gym-success)]',
+    },
+    {
+      key: 'due',
+      label: locale === 'ar' ? 'المبلغ المتبقي بعد الدفع' : 'Balance remaining',
+      value: formatMoney(Math.max(0, totalMinor - paidMinor)),
+      icon: Activity,
+      tone: 'border-[rgb(var(--gym-warning-rgb)/0.3)] bg-[var(--gym-warning-soft)] text-[var(--gym-warning)]',
+    },
+  ];
+
+  return (
+    <div role="group" aria-label={locale === 'ar' ? 'ملخص قيمة الاشتراك' : 'Membership amount summary'} className="grid w-full grid-cols-1 gap-2 sm:grid-cols-3">
+      {items.map(({ key, label, value, icon: Icon, tone }) => (
+        <div key={key} className={cn('min-w-0 rounded-xl border p-3', tone)}>
+          <div className="flex items-center gap-2 text-xs font-semibold">
+            <Icon aria-hidden="true" className="size-4 shrink-0" />
+            <span className="min-w-0">{label}</span>
+          </div>
+          <bdi dir="ltr" className="mt-2 block text-base font-extrabold tabular-nums text-[var(--gym-text)] sm:text-lg">{value}</bdi>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 function todayYmd(): string {
   const date = new Date();
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
@@ -175,7 +222,7 @@ function dashboardRangeForPreset(timeZone: string, preset: QuickDashboardRangePr
 
 function emptyMemberForm(): MemberForm {
   return {
-    fullName: '', fullNameEn: null, phone: '', phoneAlt: null, email: null, birthDate: null,
+    fullName: '', fullNameEn: null, phone: '', barcode: null, phoneAlt: null, email: null, birthDate: null,
     gender: null, address: null, joinDate: todayYmd(), status: 'active',
     emergencyContactName: null, emergencyContactPhone: null, emergencyContactRelation: null, notes: null,
   };
@@ -194,7 +241,7 @@ const MEMBER_STATUS_KEYS: Record<MemberDto['status'], MessageKey> = {
 
 function memberToForm(member: MemberDto): MemberForm {
   return {
-    fullName: member.fullName, fullNameEn: member.fullNameEn, phone: member.phone,
+    fullName: member.fullName, fullNameEn: member.fullNameEn, phone: member.phone, barcode: member.barcode,
     phoneAlt: member.phoneAlt, email: member.email, birthDate: member.birthDate,
     gender: member.gender, address: member.address, joinDate: member.joinDate,
     status: member.status, emergencyContactName: member.emergencyContactName,
@@ -303,9 +350,6 @@ export function WorkspaceHome({
   const [memberProfileLoading, setMemberProfileLoading] = useState(false);
   const [memberProfileLoadingMore, setMemberProfileLoadingMore] = useState(false);
   const [memberProfileError, setMemberProfileError] = useState<string | null>(null);
-  const [memberQrCard, setMemberQrCard] = useState<{ memberId: string; memberName: string; memberNo: string; codeMode: MemberCodeMode } | null>(null);
-  const [memberCodeMode, setMemberCodeMode] = useState<MemberCodeMode>('barcode');
-  const [memberCodeModeSaving, setMemberCodeModeSaving] = useState(false);
   const [membershipPlans, setMembershipPlans] = useState<MembershipPlanDto[]>([]);
   const [membershipRows, setMembershipRows] = useState<MembershipDto[]>([]);
   const [membershipLoading, setMembershipLoading] = useState(false);
@@ -317,18 +361,6 @@ export function WorkspaceHome({
   const [membershipSelectedMember, setMembershipSelectedMember] = useState<MemberDto | null>(null);
   const [membershipPlanId, setMembershipPlanId] = useState('');
   const [membershipStartDate, setMembershipStartDate] = useState(todayYmd());
-  const [membershipQr, setMembershipQr] = useState<{ memberName: string; membershipNo: string; qrPayload: string } | null>(null);
-  const [membershipBarcodeCard, setMembershipBarcodeCard] = useState<{ memberName: string; membershipNo: string; planName: string; startDate: string; endDate: string; barcodeId: string; barcodeValue: string } | null>(null);
-  const [membershipCodesTarget, setMembershipCodesTarget] = useState<MembershipDto | null>(null);
-  const [barcodeCardWidth, setBarcodeCardWidth] = useState('100');
-  const [barcodeCardHeight, setBarcodeCardHeight] = useState('65');
-  const [barcodeCardCodeHeight, setBarcodeCardCodeHeight] = useState('82');
-  const [barcodeCardShowLogo, setBarcodeCardShowLogo] = useState(true);
-  const [barcodeCardShowPlan, setBarcodeCardShowPlan] = useState(true);
-  const [barcodeCardShowExpiry, setBarcodeCardShowExpiry] = useState(true);
-  const [membershipBarcodeHistory, setMembershipBarcodeHistory] = useState<{ membershipNo: string; rows: Awaited<ReturnType<typeof callIpc<'memberships.barcode.history'>>> } | null>(null);
-  const [barcodeCancelTarget, setBarcodeCancelTarget] = useState<{ barcodeId: string; membershipNo: string } | null>(null);
-  const [barcodeCancelReason, setBarcodeCancelReason] = useState('');
   const [membershipCancelTarget, setMembershipCancelTarget] = useState<MembershipDto | null>(null);
   const [membershipCancelReason, setMembershipCancelReason] = useState('');
   const [membershipCancelling, setMembershipCancelling] = useState(false);
@@ -397,7 +429,7 @@ export function WorkspaceHome({
   const [paymentSaving, setPaymentSaving] = useState(false);
   const [paymentReceipt, setPaymentReceipt] = useState<{ receiptNo: string; memberName: string; invoiceNo: string; amountMinor: number; currencyCode: string } | null>(null);
   const [attendanceScanResult, setAttendanceScanResult] = useState<AttendanceCheckInDto | null>(null);
-  const [cameraQrOpen, setCameraQrOpen] = useState(false);
+  const [barcodeScannerTarget, setBarcodeScannerTarget] = useState<'attendance' | 'member' | null>(null);
   const [editingTrainerId, setEditingTrainerId] = useState<string | null>(null);
   const [trainerName, setTrainerName] = useState('');
   const [trainerPhone, setTrainerPhone] = useState('');
@@ -472,8 +504,6 @@ export function WorkspaceHome({
   const filteredExpiryAlerts = reportsData?.expiryAlerts.filter((row) => matchesSearch(reportsQuery, row.memberName, row.memberNo, row.planName)) ?? [];
   const filteredRecentMembers = reportsData?.recentMembers.filter((row) => matchesSearch(reportsQuery, row.fullName, row.memberNo)) ?? [];
   const filteredRecentRenewals = reportsData?.recentRenewals.filter((row) => matchesSearch(reportsQuery, row.memberName, row.membershipNo, row.planName)) ?? [];
-  const membershipCardAccent = 'black';
-  const membershipBarcodeInk = 'black';
   const roleLabel = locale === 'ar' ? auth.user.roleNameAr : auth.user.roleNameEn;
   const activeLabelKey = WORKSPACE_NAV_GROUPS.flatMap((group) => group.items).find((item) => item.route === activeSection)?.labelKey ?? 'home.overview';
   const fmt = (iso: string | null | undefined) => formatLocalDateTime(iso, locale, tz, digitStyle, clubProfileSettings.timeFormat);
@@ -574,39 +604,6 @@ export function WorkspaceHome({
       setBackupPolicyLoading(false);
     }
   }, [auth.token, handleAuthFailure, t]);
-
-  useEffect(() => {
-    if (!auth.user.permissions.includes('members:view')) return;
-    let cancelled = false;
-    void callIpc('members.codeSettings.get', { sessionToken: auth.token }).then((settings) => {
-      if (!cancelled) setMemberCodeMode(settings.mode);
-    }).catch((err) => {
-      const payload = errorPayloadOf(err);
-      // Older main-process builds may not expose this global setting yet. Keep the barcode default until restart/update.
-      if (!cancelled && payload.code !== 'UNKNOWN_COMMAND' && !handleAuthFailure(payload)) {
-        setNotice({ tone: 'danger', title: payload.code, body: describeError(payload, t) });
-      }
-    });
-    return () => { cancelled = true; };
-  }, [auth.token, auth.user.permissions, handleAuthFailure, t]);
-
-  const saveMemberCodeMode = async () => {
-    setMemberCodeModeSaving(true);
-    try {
-      const settings = await callIpc('members.codeSettings.update', { sessionToken: auth.token, mode: memberCodeMode });
-      setMemberCodeMode(settings.mode);
-      setNotice({ tone: 'success', title: t('home.codeSettingsSaved'), body: t('home.codeSettingsHint') });
-    } catch (err) {
-      const payload = errorPayloadOf(err);
-      if (payload.code === 'UNKNOWN_COMMAND') {
-        setNotice({ tone: 'danger', title: t('home.codeSettingsRestartTitle'), body: t('home.codeSettingsRestartHint') });
-      } else if (!handleAuthFailure(payload)) {
-        setNotice({ tone: 'danger', title: payload.code, body: describeError(payload, t) });
-      }
-    } finally {
-      setMemberCodeModeSaving(false);
-    }
-  };
 
   const executeDataManagement = async () => {
     if (!dataManagementAction) return;
@@ -1197,9 +1194,16 @@ export function WorkspaceHome({
     }
   };
 
-  const handleCameraQrDecoded = useCallback((value: string) => {
-    setCameraQrOpen(false); setAttendanceLookup(value); void checkInLookup(value, 'qr');
-  }, [checkInLookup]);
+  const handleCameraBarcodeDecoded = useCallback((value: string) => {
+    if (barcodeScannerTarget === 'member') {
+      setMemberForm((current) => ({ ...current, barcode: value }));
+      setBarcodeScannerTarget(null);
+      return;
+    }
+    setBarcodeScannerTarget(null);
+    setAttendanceLookup(value);
+    void checkInLookup(value, 'barcode');
+  }, [barcodeScannerTarget, checkInLookup]);
 
   const submitCheckOut = async (entry: AttendanceEntryDto) => {
     try {
@@ -1316,11 +1320,7 @@ export function WorkspaceHome({
         sessionToken: auth.token, memberId: membershipMemberId, planId: membershipPlanId, startDate: membershipStartDate,
       });
       const paymentResult = await collectMembershipInitialPayment(membership.invoiceId, membership.totalAmountMinor, membership.memberName);
-      setNotice({ tone: paymentResult.failed ? 'danger' : 'success', title: paymentResult.failed ? (locale === 'ar' ? 'تم إنشاء الاشتراك والفاتورة' : 'Membership and invoice created') : t('memberships.created'), body: `${membership.membershipNo} · ${membership.planName} · ${formatDigits(membership.startDate, digitStyle)} → ${formatDigits(membership.endDate, digitStyle)} · ${locale === 'ar' ? 'الإجمالي' : 'Total'} ${fmtMoney(membership.totalAmountMinor)} · ${locale === 'ar' ? 'المدفوع' : 'Paid'} ${fmtMoney(paymentResult.paidMinor)} · ${locale === 'ar' ? 'المتبقي' : 'Due'} ${fmtMoney(membership.totalAmountMinor - paymentResult.paidMinor)} · ${paymentResult.paidMinor === 0 ? (locale === 'ar' ? 'غير مدفوع' : 'Unpaid') : paymentResult.paidMinor < membership.totalAmountMinor ? (locale === 'ar' ? 'مدفوع جزئيًا' : 'Partially paid') : (locale === 'ar' ? 'مدفوع بالكامل' : 'Paid in full')}${paymentResult.failed ? ` · ${locale === 'ar' ? 'الفاتورة مفتوحة للتحصيل من قسم المدفوعات' : 'Invoice remains open for collection in Payments'}` : ''}` });
-      if (membership.barcodeValue && membership.activeBarcodeId) setMembershipBarcodeCard({ memberName: membership.memberName, membershipNo: membership.membershipNo,
-        planName: membership.planName, startDate: membership.startDate, endDate: membership.endDate,
-        barcodeId: membership.activeBarcodeId, barcodeValue: membership.barcodeValue });
-      else if (membership.qrPayload) setMembershipQr({ memberName: membership.memberName, membershipNo: membership.membershipNo, qrPayload: membership.qrPayload });
+      setNotice({ tone: paymentResult.failed ? 'danger' : 'success', title: paymentResult.failed ? (locale === 'ar' ? 'تم إنشاء الاشتراك والفاتورة' : 'Membership and invoice created') : t('memberships.created'), body: `${membership.membershipNo} · ${membership.planName} · ${formatDigits(membership.startDate, digitStyle)} → ${formatDigits(membership.endDate, digitStyle)} · ${locale === 'ar' ? 'إجمالي قيمة الاشتراك' : 'Membership total'} ${fmtMoney(membership.totalAmountMinor)} · ${locale === 'ar' ? 'المدفوع' : 'Paid'} ${fmtMoney(paymentResult.paidMinor)} · ${locale === 'ar' ? 'المتبقي بعد الدفعة' : 'Remaining after payment'} ${fmtMoney(membership.totalAmountMinor - paymentResult.paidMinor)} · ${paymentResult.paidMinor === 0 ? (locale === 'ar' ? 'غير مدفوع' : 'Unpaid') : paymentResult.paidMinor < membership.totalAmountMinor ? (locale === 'ar' ? 'مدفوع جزئيًا' : 'Partially paid') : (locale === 'ar' ? 'مدفوع بالكامل' : 'Paid in full')}${paymentResult.failed ? ` · ${locale === 'ar' ? 'الفاتورة مفتوحة للتحصيل من قسم المدفوعات' : 'Invoice remains open for collection in Payments'}` : ''}` });
       setMembershipDialogOpen(false);
       setMembershipSelectedMember(null);
       await loadMembershipWorkspace();
@@ -1331,50 +1331,6 @@ export function WorkspaceHome({
     } finally {
       setMembershipSaving(false);
     }
-  };
-
-  const reissueMembershipQr = async (row: MembershipDto) => {
-    try {
-      const result = await callIpc('memberships.qr.reissue', { sessionToken: auth.token, membershipId: row.id });
-      setMembershipCodesTarget(null);
-      setMembershipQr({ memberName: row.memberName, membershipNo: row.membershipNo, qrPayload: result.qrPayload });
-      setNotice({ tone: 'success', title: locale === 'ar' ? 'تم إصدار QR جديد وإبطال القديم' : 'QR reissued; previous code revoked', body: row.membershipNo });
-      await loadMembershipWorkspace();
-    } catch (err) { const payload = errorPayloadOf(err); if (!handleAuthFailure(payload)) setNotice({ tone: 'danger', title: payload.code, body: describeError(payload, t) }); }
-  };
-
-  const openBarcodeCard = (row: MembershipDto) => {
-    if (!row.barcodeValue || !row.activeBarcodeId) return;
-    setMembershipCodesTarget(null);
-    setMembershipBarcodeCard({ memberName: row.memberName, membershipNo: row.membershipNo, planName: row.planName,
-      startDate: row.startDate, endDate: row.endDate, barcodeId: row.activeBarcodeId, barcodeValue: row.barcodeValue });
-  };
-
-  const reissueMembershipBarcode = async (row: MembershipDto) => {
-    try {
-      const issued = await callIpc('memberships.barcode.reissue', { sessionToken: auth.token, membershipId: row.id });
-      setMembershipCodesTarget(null);
-      setMembershipBarcodeCard({ memberName: row.memberName, membershipNo: row.membershipNo, planName: row.planName,
-        startDate: row.startDate, endDate: row.endDate, barcodeId: issued.barcodeId, barcodeValue: issued.barcodeValue });
-      setNotice({ tone: 'success', title: locale === 'ar' ? 'تم استبدال الباركود وإبطال السابق' : 'Barcode replaced; previous code revoked', body: row.membershipNo });
-      await loadMembershipWorkspace();
-    } catch (err) { const payload = errorPayloadOf(err); if (!handleAuthFailure(payload)) setNotice({ tone: 'danger', title: payload.code, body: describeError(payload, t) }); }
-  };
-
-  const loadMembershipBarcodeHistory = async (row: MembershipDto) => {
-    try {
-      const history = await callIpc('memberships.barcode.history', { sessionToken: auth.token, membershipId: row.id });
-      setMembershipBarcodeHistory({ membershipNo: row.membershipNo, rows: history });
-    } catch (err) { const payload = errorPayloadOf(err); if (!handleAuthFailure(payload)) setNotice({ tone: 'danger', title: payload.code, body: describeError(payload, t) }); }
-  };
-
-  const submitBarcodeCancellation = async (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault(); if (!barcodeCancelTarget) return;
-    try {
-      await callIpc('memberships.barcode.cancel', { sessionToken: auth.token, barcodeId: barcodeCancelTarget.barcodeId, reason: barcodeCancelReason });
-      setNotice({ tone: 'success', title: locale === 'ar' ? 'تم إلغاء الباركود' : 'Barcode cancelled', body: barcodeCancelTarget.membershipNo });
-      setBarcodeCancelTarget(null); setBarcodeCancelReason(''); await loadMembershipWorkspace();
-    } catch (err) { const payload = errorPayloadOf(err); if (!handleAuthFailure(payload)) setNotice({ tone: 'danger', title: payload.code, body: describeError(payload, t) }); }
   };
 
   const submitMembershipCancellation = async (event: FormEvent<HTMLFormElement>) => {
@@ -1394,14 +1350,6 @@ export function WorkspaceHome({
     } finally {
       setMembershipCancelling(false);
     }
-  };
-
-  const printMembershipBarcodeCard = async () => {
-    if (!membershipBarcodeCard) return;
-    try {
-      await callIpc('memberships.barcode.printed', { sessionToken: auth.token, barcodeId: membershipBarcodeCard.barcodeId });
-      window.print();
-    } catch (err) { const payload = errorPayloadOf(err); if (!handleAuthFailure(payload)) setNotice({ tone: 'danger', title: payload.code, body: describeError(payload, t) }); }
   };
 
   const createPlan = async (event: FormEvent<HTMLFormElement>) => {
@@ -1481,9 +1429,8 @@ export function WorkspaceHome({
         const paymentResult = await collectMembershipInitialPayment(issued.invoiceId, issued.totalAmountMinor, saved.fullName);
         membershipPaymentSummary = { totalMinor: issued.totalAmountMinor, paidMinor: paymentResult.paidMinor, failed: paymentResult.failed };
       }
-      setNotice({ tone: membershipPaymentSummary?.failed ? 'danger' : 'success', title: membershipPaymentSummary?.failed ? (locale === 'ar' ? 'تم حفظ العضو والاشتراك؛ تعذر تسجيل الدفعة' : 'Member and membership saved; payment failed') : t('members.saved'), body: `${saved.memberNo} · ${saved.fullName}${membershipPaymentSummary ? ` · ${locale === 'ar' ? 'الإجمالي' : 'Total'} ${fmtMoney(membershipPaymentSummary.totalMinor)} · ${locale === 'ar' ? 'المدفوع' : 'Paid'} ${fmtMoney(membershipPaymentSummary.paidMinor)} · ${locale === 'ar' ? 'المتبقي' : 'Due'} ${fmtMoney(membershipPaymentSummary.totalMinor - membershipPaymentSummary.paidMinor)} · ${membershipPaymentSummary.paidMinor === 0 ? (locale === 'ar' ? 'غير مدفوع' : 'Unpaid') : membershipPaymentSummary.paidMinor < membershipPaymentSummary.totalMinor ? (locale === 'ar' ? 'مدفوع جزئيًا' : 'Partially paid') : (locale === 'ar' ? 'مدفوع بالكامل' : 'Paid in full')}` : ''}` });
+      setNotice({ tone: membershipPaymentSummary?.failed ? 'danger' : 'success', title: membershipPaymentSummary?.failed ? (locale === 'ar' ? 'تم حفظ العضو والاشتراك؛ تعذر تسجيل الدفعة' : 'Member and membership saved; payment failed') : t('members.saved'), body: `${saved.memberNo} · ${saved.fullName}${membershipPaymentSummary ? ` · ${locale === 'ar' ? 'إجمالي قيمة الاشتراك' : 'Membership total'} ${fmtMoney(membershipPaymentSummary.totalMinor)} · ${locale === 'ar' ? 'المدفوع' : 'Paid'} ${fmtMoney(membershipPaymentSummary.paidMinor)} · ${locale === 'ar' ? 'المتبقي بعد الدفعة' : 'Remaining after payment'} ${fmtMoney(membershipPaymentSummary.totalMinor - membershipPaymentSummary.paidMinor)} · ${membershipPaymentSummary.paidMinor === 0 ? (locale === 'ar' ? 'غير مدفوع' : 'Unpaid') : membershipPaymentSummary.paidMinor < membershipPaymentSummary.totalMinor ? (locale === 'ar' ? 'مدفوع جزئيًا' : 'Partially paid') : (locale === 'ar' ? 'مدفوع بالكامل' : 'Paid in full')}` : ''}` });
       setMemberDialogOpen(false);
-      if (!editingMember) setMemberQrCard({ memberId: saved.id, memberName: saved.fullName, memberNo: saved.memberNo, codeMode: memberCodeMode });
       await loadMembers();
       await loadMemberSubscriptionOptions();
       await loadMembershipWorkspace();
@@ -1640,7 +1587,8 @@ export function WorkspaceHome({
     ? Math.floor((Date.parse(`${currentProfileMembership.endDate}T00:00:00Z`) - Date.parse(`${memberProfile!.today}T00:00:00Z`)) / 86_400_000)
     : null;
   const memberInfoItems: Array<{ label: string; value: ReactNode; icon: LucideIcon; wide?: boolean }> = memberProfile ? [
-    { label: t('members.phone'), icon: Phone, value: <><bdi dir="ltr" className="font-bold">{memberProfile.member.phone}</bdi>{memberProfile.member.phoneAlt ? <span className="mt-2 block border-t border-[var(--gym-border)] pt-2 text-xs text-[var(--gym-text-muted)]">{t('members.phoneAlt')}: <bdi dir="ltr" className="font-semibold text-[var(--gym-text)]">{memberProfile.member.phoneAlt}</bdi></span> : null}</> },
+    { label: locale === 'ar' ? 'باركود العميل' : 'Customer barcode', icon: CreditCard, value: <bdi dir="ltr" className="break-all font-mono">{memberProfile.member.barcode || '—'}</bdi> },
+    { label: t('members.phone'), icon: Phone, value: <bdi dir="ltr" className="font-bold">{memberProfile.member.phone}</bdi> },
     { label: t('members.joinedAt'), icon: CalendarDays, value: <bdi dir="ltr">{formatDigits(memberProfile.member.joinDate, digitStyle)}</bdi> },
     { label: t('members.email'), icon: Mail, value: <bdi dir="ltr" className="break-all">{memberProfile.member.email || '—'}</bdi> },
     { label: t('members.birthDate'), icon: Cake, value: memberProfile.member.birthDate ? <bdi dir="ltr">{formatDigits(memberProfile.member.birthDate, digitStyle)}</bdi> : '—' },
@@ -1793,6 +1741,29 @@ export function WorkspaceHome({
                   ))}
                 </div>
               </section>
+              {auth.user.permissions.includes('finance:view') ? <section className="dashboard-stat-group mt-6 space-y-3" aria-labelledby="dashboard-finance-heading" aria-busy={dashboardLoading}>
+                <div>
+                  <h3 id="dashboard-finance-heading" className="text-base font-bold">{t('home.dashboardFinanceGroup')}</h3>
+                  <p className="mt-1 text-xs text-[var(--gym-text-muted)]">{t('home.dashboardFinanceHint')}</p>
+                </div>
+                <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+                  {[
+                    { label: t('home.dashboardCashIn'), value: dashboardSummary ? fmtMoney(dashboardSummary.finance.cashInMinor) : null, detail: t('home.dashboardCashInHint'), icon: Wallet },
+                    { label: t('home.dashboardCashOut'), value: dashboardSummary ? fmtMoney(dashboardSummary.finance.cashOutMinor) : null, detail: t('home.dashboardCashOutHint'), icon: ShoppingCart },
+                    { label: t('home.dashboardReceivables'), value: dashboardSummary ? fmtMoney(dashboardSummary.finance.outstandingReceivablesMinor) : null, detail: t('home.dashboardReceivablesHint'), icon: Database },
+                    { label: t('home.dashboardNetCashMovement'), value: dashboardSummary ? fmtMoney(dashboardSummary.finance.netCashMovementMinor) : null, detail: t('home.dashboardNetCashMovementHint'), icon: Activity },
+                  ].map(({ label, value, detail, icon: Icon }) => (
+                    <div key={label} className="dashboard-stat surface-card flex min-h-44 flex-col items-center justify-center gap-2.5 rounded-2xl p-4 sm:p-5">
+                      <div className="flex flex-col-reverse items-center gap-2 text-center">
+                        <div className="dashboard-stat-label">{label}</div>
+                        <span className="icon-tile size-9"><Icon aria-hidden="true" className="size-4" /></span>
+                      </div>
+                      <div dir="auto" className="text-3xl font-extrabold leading-none tabular-nums">{dashboardLoading ? '…' : value ?? '—'}</div>
+                      <div className="dashboard-stat-detail">{detail}</div>
+                    </div>
+                  ))}
+                </div>
+              </section> : null}
               <section className="dashboard-stat-group mt-6 space-y-3" aria-labelledby="dashboard-trend-heading" aria-busy={dashboardLoading}>
                 <div>
                   <h3 id="dashboard-trend-heading" className="text-base font-bold">{t('home.dashboardTrendTitle')}</h3>
@@ -1858,42 +1829,8 @@ export function WorkspaceHome({
                   </table>
                 </div>
               </section> : null}
-              {auth.user.permissions.includes('finance:view') ? <section className="dashboard-stat-group mt-6 space-y-3" aria-labelledby="dashboard-finance-heading" aria-busy={dashboardLoading}>
-                <div>
-                  <h3 id="dashboard-finance-heading" className="text-base font-bold">{t('home.dashboardFinanceGroup')}</h3>
-                  <p className="mt-1 text-xs text-[var(--gym-text-muted)]">{t('home.dashboardFinanceHint')}</p>
-                </div>
-                <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-                  {[
-                    { label: t('home.dashboardCashIn'), value: dashboardSummary ? fmtMoney(dashboardSummary.finance.cashInMinor) : null, detail: t('home.dashboardCashInHint'), icon: Wallet },
-                    { label: t('home.dashboardCashOut'), value: dashboardSummary ? fmtMoney(dashboardSummary.finance.cashOutMinor) : null, detail: t('home.dashboardCashOutHint'), icon: ShoppingCart },
-                    { label: t('home.dashboardReceivables'), value: dashboardSummary ? fmtMoney(dashboardSummary.finance.outstandingReceivablesMinor) : null, detail: t('home.dashboardReceivablesHint'), icon: Database },
-                    { label: t('home.dashboardNetCashMovement'), value: dashboardSummary ? fmtMoney(dashboardSummary.finance.netCashMovementMinor) : null, detail: t('home.dashboardNetCashMovementHint'), icon: Activity },
-                  ].map(({ label, value, detail, icon: Icon }) => (
-                    <div key={label} className="dashboard-stat surface-card flex min-h-44 flex-col items-center justify-center gap-2.5 rounded-2xl p-4 sm:p-5">
-                      <div className="flex flex-col-reverse items-center gap-2 text-center">
-                        <div className="dashboard-stat-label">{label}</div>
-                        <span className="icon-tile size-9"><Icon aria-hidden="true" className="size-4" /></span>
-                      </div>
-                      <div dir="auto" className="text-3xl font-extrabold leading-none tabular-nums">{dashboardLoading ? '…' : value ?? '—'}</div>
-                      <div className="dashboard-stat-detail">{detail}</div>
-                    </div>
-                  ))}
-                </div>
-              </section> : null}
-              <nav aria-label={t('home.dashboardQuickLinksTitle')} className="flex flex-wrap items-center gap-2 border-t border-[var(--gym-border)] pt-4">
-                <span className="me-1 text-xs font-semibold text-[var(--gym-text-muted)]">{t('home.dashboardQuickLinksTitle')}</span>
-                {[
-                  { route: 'members' as const, labelKey: 'home.moduleMembers' as const, permission: 'members:view' },
-                  { route: 'memberships' as const, labelKey: 'home.moduleMemberships' as const, permission: 'memberships:view' },
-                  { route: 'attendance' as const, labelKey: 'home.moduleAttendance' as const, permission: 'attendance:view' },
-                  { route: 'finance' as const, labelKey: 'home.moduleFinance' as const, permission: 'finance:view' },
-                  { route: 'payments' as const, labelKey: 'home.modulePayments' as const, permission: 'finance:view' },
-                  { route: 'reports' as const, labelKey: 'home.moduleReports' as const, permission: 'reports:view' },
-                ].filter((item) => auth.user.permissions.includes(item.permission)).map((item) => (
-                  <Button key={item.route} type="button" size="sm" variant="outline" onClick={() => setActiveSection(item.route)}>{t(item.labelKey)}</Button>
-                ))}
-              </nav>
+
+
             </section> : null}
 
             {activeSection === 'members' ? (
@@ -1946,7 +1883,6 @@ export function WorkspaceHome({
                               <td dir="ltr" className="px-3 py-3 text-start font-mono">{formatDigits(member.joinDate, digitStyle)}</td>
                               <td className="px-3 py-3"><Badge tone={member.archivedAt ? 'warning' : member.status === 'active' || member.status === 'vip' ? 'success' : 'neutral'}>{member.archivedAt ? t('members.archivedLabel') : t(MEMBER_STATUS_KEYS[member.status])}</Badge></td>
                               <td className="px-3 py-3 text-center"><div className="flex flex-wrap justify-center gap-1.5">
-                                <Button type="button" variant="outline" size="sm" onClick={() => setMemberQrCard({ memberId: member.id, memberName: member.fullName, memberNo: member.memberNo, codeMode: memberCodeMode })}>{t('members.card')}</Button>
                                 <Button type="button" variant="primary" size="sm" onClick={() => openEditMember(member)}>{t('members.edit')}</Button>
                                 <Button type="button" variant="danger" size="sm" aria-label={`${t('members.delete')} ${member.fullName}`} onClick={() => { setMemberDeleteError(null); setMemberDeleteTarget(member); }}><Trash2 aria-hidden="true" className="size-3.5" />{t('members.delete')}</Button>
                               </div></td>
@@ -1985,7 +1921,9 @@ export function WorkspaceHome({
                           <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
                             <Field label={t('members.fullName')} htmlFor="member-full-name" required><TextInput id="member-full-name" required autoFocus value={memberForm.fullName} onChange={(event) => setMemberForm({ ...memberForm, fullName: event.currentTarget.value })} /></Field>
                             <Field label={t('members.phone')} htmlFor="member-phone" required><TextInput id="member-phone" type="tel" required value={memberForm.phone} onChange={(event) => setMemberForm({ ...memberForm, phone: event.currentTarget.value })} /></Field>
-                            <Field label={t('members.phoneAlt')} htmlFor="member-phone-alt"><TextInput id="member-phone-alt" type="tel" value={memberForm.phoneAlt ?? ''} onChange={(event) => setMemberForm({ ...memberForm, phoneAlt: event.currentTarget.value || null })} /></Field>
+                            <Field label={locale === 'ar' ? 'باركود العميل (اختياري)' : 'Customer barcode (optional)'} htmlFor="member-barcode" hint={locale === 'ar' ? 'امسحه بالكاميرا أو اكتبه كما هو على بطاقة العميل. لن ينشئ البرنامج باركودًا.' : 'Scan it with the camera or type it exactly as printed on the customer card. The app will not generate a barcode.'}>
+                              <div className="flex gap-2"><TextInput id="member-barcode" autoComplete="off" value={memberForm.barcode ?? ''} onChange={(event) => setMemberForm({ ...memberForm, barcode: event.currentTarget.value || null })} /><Button type="button" variant="outline" onClick={() => setBarcodeScannerTarget('member')}>{locale === 'ar' ? 'امسح' : 'Scan'}</Button></div>
+                            </Field>
                             <Field label={t('members.gender')} htmlFor="member-gender"><SelectInput id="member-gender" value={memberForm.gender ?? ''} onChange={(event) => setMemberForm({ ...memberForm, gender: (event.currentTarget.value || null) as MemberForm['gender'] })}><option value="">{t('common.notSet')}</option><option value="female">{t('members.gender.female')}</option><option value="male">{t('members.gender.male')}</option><option value="other">{t('members.gender.other')}</option></SelectInput></Field>
                             <Field label={t('members.joinDate')} htmlFor="member-join-date" required><TextInput id="member-join-date" type="date" required value={memberForm.joinDate} onChange={(event) => setMemberForm({ ...memberForm, joinDate: event.currentTarget.value })} /></Field>
                             <Field label={locale === 'ar' ? 'الاشتراك' : 'Membership plan'} htmlFor="member-subscription-plan" required hint={membershipPlans.length ? (locale === 'ar' ? 'يُنشأ الاشتراك وفاتورته بعد حفظ بيانات العضو.' : 'The membership and its invoice are created after saving the member.') : (locale === 'ar' ? 'أنشئ باقة اشتراك أولاً لإكمال إضافة العضو.' : 'Create a membership plan first to add a member.')}>
@@ -2010,7 +1948,15 @@ export function WorkspaceHome({
                               </div>
                             </div> : null}
                             {!editingMember || memberSubscriptionPlanId !== memberOriginalPlanId ? <section className="sm:col-span-2 xl:col-span-3 rounded-xl border border-[var(--gym-border)] bg-[var(--gym-surface-alt)]/40 p-3 space-y-3" aria-label={locale === 'ar' ? 'الدفع الأولي للاشتراك' : 'Initial membership payment'}>
-                              <div className="flex flex-wrap items-center justify-between gap-2"><b className="text-sm">{locale === 'ar' ? 'الدفع الأولي للاشتراك' : 'Initial membership payment'}</b><span className="text-xs text-[var(--gym-text-muted)]">{locale === 'ar' ? 'الإجمالي' : 'Total'}: {fmtMoney(membershipPlans.find((plan) => plan.id === memberSubscriptionPlanId)?.priceMinor ?? 0)} · {locale === 'ar' ? 'المتبقي' : 'Due'}: {fmtMoney(Math.max(0, (membershipPlans.find((plan) => plan.id === memberSubscriptionPlanId)?.priceMinor ?? 0) - Math.round(Number(membershipInitialPayment || 0) * (10 ** currencyDigits))))}</span></div>
+                              <div className="space-y-3">
+                                <b className="block text-sm">{locale === 'ar' ? 'ملخص الدفعة الأولية' : 'Initial payment summary'}</b>
+                                <InitialMembershipPaymentSummary
+                                  locale={locale}
+                                  totalMinor={membershipPlans.find((plan) => plan.id === memberSubscriptionPlanId)?.priceMinor ?? 0}
+                                  paidMinor={Math.round(Number(membershipInitialPayment || 0) * (10 ** currencyDigits))}
+                                  formatMoney={fmtMoney}
+                                />
+                              </div>
                               <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
                                 <Field label={locale === 'ar' ? 'المبلغ المدفوع الآن' : 'Paid now'} htmlFor="member-initial-payment"><TextInput id="member-initial-payment" type="number" min="0" max={((membershipPlans.find((plan) => plan.id === memberSubscriptionPlanId)?.priceMinor ?? 0) / (10 ** currencyDigits)).toFixed(currencyDigits)} step={1 / (10 ** currencyDigits)} value={membershipInitialPayment} onChange={(event) => setMembershipInitialPayment(event.currentTarget.value)} /></Field>
                                 <Field label={locale === 'ar' ? 'طريقة الدفع' : 'Payment method'} htmlFor="member-payment-method"><SelectInput id="member-payment-method" required={Number(membershipInitialPayment) > 0} value={paymentMethodId} onChange={(event) => setPaymentMethodId(event.currentTarget.value)}><option value="">{locale === 'ar' ? 'اختر طريقة الدفع' : 'Select method'}</option>{paymentsData?.paymentMethods.map((method) => <option key={method.id} value={method.id}>{locale === 'ar' ? method.name : method.nameEn}</option>)}</SelectInput></Field>
@@ -2132,35 +2078,7 @@ export function WorkspaceHome({
                     </Card>
                   </div>
                 ) : null}
-                {memberQrCard ? (
-                  <div className="fixed inset-0 z-[1000] flex items-center justify-center overflow-y-auto bg-black/55 p-3 backdrop-blur-sm print:static print:block print:overflow-visible print:bg-transparent print:p-0">
-                    <style>{`@page { size: A4; margin: 0; } @media print { html:root body, html:root #root { position: static !important; inset: auto !important; width: 100% !important; min-height: 100% !important; height: auto !important; max-height: none !important; margin: 0 !important; overflow: visible !important; background: white !important; } body *:has(#member-id-card-print):not(#member-id-card-print) { display: contents !important; } body *:not(:has(#member-id-card-print)):not(#member-id-card-print):not(#member-id-card-print *) { display: none !important; } body * { visibility: hidden !important; } #member-id-card-print, #member-id-card-print * { visibility: visible !important; } html body #root #member-id-card-print { position: absolute !important; top: 0 !important; left: 0 !important; right: auto !important; bottom: auto !important; inset: auto !important; display: flex !important; width: 100% !important; min-height: 100vh !important; height: 100vh !important; max-width: none !important; align-items: center !important; justify-content: center !important; margin: 0 !important; padding: 0 !important; border: 0 !important; background: white !important; box-shadow: none !important; break-inside: avoid; } .member-id-card-content { display: flex !important; width: 100mm !important; height: 65mm !important; max-width: none !important; flex-direction: column !important; justify-content: space-between !important; gap: 2mm !important; margin: 0 !important; padding: 3mm !important; overflow: hidden !important; box-sizing: border-box !important; border: 1px solid black !important; border-radius: 2mm !important; background: white !important; color: black !important; box-shadow: none !important; break-inside: avoid; } .member-id-card-content > * { margin-block: 0 !important; } .member-id-card-controls { display: none !important; } }`}</style>
-                    <Card id="member-id-card-print" role="dialog" aria-modal="true" aria-labelledby="member-id-card-title" dir={locale === 'ar' ? 'rtl' : 'ltr'} className="w-full max-w-lg space-y-4 p-5 print:border-0 print:bg-white print:p-3">
-                      <div className="member-id-card-content mx-auto flex w-full max-w-lg flex-col justify-between gap-3 rounded-xl border border-slate-300 bg-white p-4 text-slate-950 shadow-sm">
-                      <div className="text-center">
-                        <h3 id="member-id-card-title" className="text-lg font-bold">{t('members.cardTitle')}</h3>
-                        <p className="mt-1 text-base font-semibold">{memberQrCard.memberName}</p>
-                        <bdi dir="ltr" className="font-mono text-sm text-[var(--gym-text-muted)]">{memberQrCard.memberNo}</bdi>
-                      </div>
-                      <div className="mx-auto w-full max-w-xs space-y-3 rounded-xl border border-[var(--gym-border)] p-4 text-center">
-                        {memberQrCard.codeMode === 'qr'
-                          ? <><h4 className="text-sm font-bold">QR</h4><QRCodeDisplay value={`gym-member:${memberQrCard.memberId}`} alt={`${t('members.memberQrAlt')} ${memberQrCard.memberNo}`} size={128} /></>
-                          : <><h4 className="text-sm font-bold">{t('members.memberBarcode')}</h4><BarcodeDisplay value={memberQrCard.memberNo} alt={`${t('members.memberBarcodeAlt')} ${memberQrCard.memberNo}`} height={48} /></>}
-                      </div>
-                      <p className="text-sm text-[var(--gym-text-muted)]">{memberQrCard.codeMode === 'qr' ? (locale === 'ar' ? 'امسح رمز QR للعثور على العضو واشتراكه الساري.' : 'Scan the QR code to find the member and their active membership.') : (locale === 'ar' ? 'امسح باركود رقم العضو للعثور عليه والتحقق من اشتراكه الساري.' : 'Scan the member-number barcode to find them and check their active membership.')}</p>
-                      </div>
-                      <div dir={locale === 'ar' ? 'rtl' : 'ltr'} className={`member-id-card-controls flex flex-col-reverse gap-2 border-t border-[var(--gym-border)] pt-4 sm:flex-row ${locale === 'ar' ? 'sm:justify-start' : 'sm:justify-end'} print:hidden`}>
-                        {locale === 'ar' ? <>
-                          <Button type="button" variant="primary" size="lg" className="w-full sm:w-auto" onClick={() => window.print()}><Printer aria-hidden="true" className="size-4" />{t('members.printCard')}</Button>
-                          <Button type="button" variant="outline" className="w-full sm:w-auto" onClick={() => setMemberQrCard(null)}>{t('common.cancel')}</Button>
-                        </> : <>
-                          <Button type="button" variant="outline" className="w-full sm:w-auto" onClick={() => setMemberQrCard(null)}>{t('common.cancel')}</Button>
-                          <Button type="button" variant="primary" size="lg" className="w-full sm:w-auto" onClick={() => window.print()}><Printer aria-hidden="true" className="size-4" />{t('members.printCard')}</Button>
-                        </>}
-                      </div>
-                    </Card>
-                  </div>
-                ) : null}
+
               </section>
             ) : null}
 
@@ -2178,44 +2096,13 @@ export function WorkspaceHome({
                   </div>
                   {membershipPlans.length === 0 ? <Alert tone="warning" title={t('memberships.noPlans')}>{t('memberships.noPlansHint')}</Alert> : null}
                   {membershipLoading && membershipRows.length === 0 ? <div aria-label={t('common.loading')} className="space-y-3"><div className="skeleton-line w-2/3" /><div className="skeleton-line w-5/6" /></div> : membershipRows.length === 0 ? <div className="border-t border-[var(--gym-border)] py-8 text-center text-sm text-[var(--gym-text-muted)]">{t('memberships.empty')}</div> : (
-                    <div className="overflow-x-auto border-t border-[var(--gym-border)]"><table className="membership-table w-full min-w-[78rem] text-start text-sm text-[var(--gym-text)]"><thead className="text-[var(--gym-text-muted)]"><tr className="border-b border-[var(--gym-border)]"><th className="px-4 py-3 text-center"><TableSelectionCheckbox label={locale === 'ar' ? 'تحديد كل الاشتراكات المعروضة' : 'Select all visible memberships'} checked={tableSelectAllChecked('memberships', membershipRows.map((row) => row.id))} indeterminate={tableSelectAllMixed('memberships', membershipRows.map((row) => row.id))} onChange={(checked) => toggleAllTableRows('memberships', membershipRows.map((row) => row.id), checked)} /></th><th className="px-4 py-3 font-bold">{t('memberships.number')}</th><th className="px-4 py-3 font-bold">{t('memberships.member')}</th><th className="px-4 py-3 font-bold">{t('memberships.plan')}</th><th className="px-4 py-3 font-bold">{t('memberships.period')}</th><th className="px-4 py-3 font-bold">{t('memberships.status')}</th><th className="px-4 py-3 font-bold">{t('memberships.amount')}</th><th className="px-4 py-3 font-bold">{locale === 'ar' ? 'البطاقة' : 'Card'}</th></tr></thead><tbody className="divide-y divide-[var(--gym-border)]">{membershipRows.map((row) => <tr key={row.id}><td className="px-4 py-3 text-center"><TableSelectionCheckbox label={`${locale === 'ar' ? 'تحديد الاشتراك' : 'Select membership'} ${row.membershipNo}`} checked={isTableRowSelected('memberships', row.id)} onChange={(checked) => toggleTableRow('memberships', row.id, checked)} /></td><td dir="ltr" className="px-4 py-3 text-start font-mono">{row.membershipNo}</td><td className="px-4 py-3 font-bold">{row.memberName}</td><td className="px-4 py-3">{row.planName}</td><td dir="ltr" className="px-4 py-3 text-start font-mono">{formatDigits(row.startDate, digitStyle)} – {formatDigits(row.endDate, digitStyle)}</td><td className="px-4 py-3"><Badge dot className="px-2.5 py-1 text-xs leading-5" tone={row.status === 'active' ? 'success' : row.status === 'expired' || row.status === 'cancelled' ? 'neutral' : 'warning'}>{t(`memberships.status.${row.status}` as MessageKey)}</Badge></td><td dir="ltr" className="px-4 py-3 text-start font-mono">{new Intl.NumberFormat(numberLocale, { style: 'currency', currency: 'EGP' }).format(row.totalAmountMinor / 100)}</td><td className="px-4 py-3"><div className="min-w-[10rem]">
+                    <div className="overflow-x-auto border-t border-[var(--gym-border)]"><table className="membership-table w-full min-w-[78rem] text-start text-sm text-[var(--gym-text)]"><thead className="text-[var(--gym-text-muted)]"><tr className="border-b border-[var(--gym-border)]"><th className="px-4 py-3 text-center"><TableSelectionCheckbox label={locale === 'ar' ? 'تحديد كل الاشتراكات المعروضة' : 'Select all visible memberships'} checked={tableSelectAllChecked('memberships', membershipRows.map((row) => row.id))} indeterminate={tableSelectAllMixed('memberships', membershipRows.map((row) => row.id))} onChange={(checked) => toggleAllTableRows('memberships', membershipRows.map((row) => row.id), checked)} /></th><th className="px-4 py-3 font-bold">{t('memberships.number')}</th><th className="px-4 py-3 font-bold">{t('memberships.member')}</th><th className="px-4 py-3 font-bold">{t('memberships.plan')}</th><th className="px-4 py-3 font-bold">{t('memberships.period')}</th><th className="px-4 py-3 font-bold">{t('memberships.status')}</th><th className="px-4 py-3 font-bold">{t('memberships.amount')}</th><th className="px-4 py-3 font-bold">{locale === 'ar' ? 'الإجراءات' : 'Actions'}</th></tr></thead><tbody className="divide-y divide-[var(--gym-border)]">{membershipRows.map((row) => <tr key={row.id}><td className="px-4 py-3 text-center"><TableSelectionCheckbox label={`${locale === 'ar' ? 'تحديد الاشتراك' : 'Select membership'} ${row.membershipNo}`} checked={isTableRowSelected('memberships', row.id)} onChange={(checked) => toggleTableRow('memberships', row.id, checked)} /></td><td dir="ltr" className="px-4 py-3 text-start font-mono">{row.membershipNo}</td><td className="px-4 py-3 font-bold">{row.memberName}</td><td className="px-4 py-3">{row.planName}</td><td dir="ltr" className="px-4 py-3 text-start font-mono">{formatDigits(row.startDate, digitStyle)} – {formatDigits(row.endDate, digitStyle)}</td><td className="px-4 py-3"><Badge dot className="px-2.5 py-1 text-xs leading-5" tone={row.status === 'active' ? 'success' : row.status === 'expired' || row.status === 'cancelled' ? 'neutral' : 'warning'}>{t(`memberships.status.${row.status}` as MessageKey)}</Badge></td><td dir="ltr" className="px-4 py-3 text-start font-mono">{new Intl.NumberFormat(numberLocale, { style: 'currency', currency: 'EGP' }).format(row.totalAmountMinor / 100)}</td><td className="px-4 py-3"><div className="min-w-[10rem]">
                       <div className="flex min-w-[10rem] flex-col gap-1.5">
-                        <Button type="button" variant="primary" size="sm" className="w-full min-w-0 whitespace-normal px-2 text-[0.8125rem] leading-tight" onClick={() => setMembershipCodesTarget(row)}>{locale === 'ar' ? 'إدارة البطاقة' : 'Manage card'}</Button>
                         {row.lifecycle === 'active' || row.lifecycle === 'suspended' ? <Button type="button" variant="danger" size="sm" className="w-full min-w-0 whitespace-normal px-2 text-[0.8125rem] leading-tight" onClick={() => { setMembershipCancelTarget(row); setMembershipCancelReason(''); }}>{locale === 'ar' ? 'إلغاء الاشتراك' : 'Cancel membership'}</Button> : null}
                       </div>
                     </div></td></tr>)}</tbody></table></div>
                   )}
                 </Card>
-                {membershipCodesTarget ? (
-                  <div className="fixed inset-0 z-[1050] flex items-center justify-center overflow-y-auto bg-black/60 p-3 backdrop-blur-sm sm:p-5">
-                    <Card role="dialog" aria-modal="true" aria-labelledby="membership-codes-title" dir={locale === 'ar' ? 'rtl' : 'ltr'} className="w-full max-w-lg space-y-5 p-5 shadow-2xl">
-                      <div className="border-b border-[var(--gym-border)] pb-3">
-                        <h3 id="membership-codes-title" className="text-lg font-bold">{locale === 'ar' ? 'بطاقة الاشتراك' : 'Membership card'}</h3>
-                        <p className="mt-1 text-sm font-semibold">{membershipCodesTarget.memberName}</p>
-                        <bdi dir="ltr" className="font-mono text-xs text-[var(--gym-text-muted)]">{membershipCodesTarget.membershipNo}</bdi>
-                      </div>
-                      {memberCodeMode === 'barcode' ? <section className="space-y-2" aria-labelledby="membership-barcode-actions-title">
-                        <h4 id="membership-barcode-actions-title" className="text-sm font-bold">{locale === 'ar' ? 'الباركود' : 'Barcode'}</h4>
-                        <div className="grid grid-cols-2 gap-2">
-                          <Button type="button" variant="primary" size="sm" disabled={!membershipCodesTarget.barcodeValue || !membershipCodesTarget.activeBarcodeId} onClick={() => openBarcodeCard(membershipCodesTarget)}>{locale === 'ar' ? 'عرض / طباعة' : 'View / print'}</Button>
-                          <Button type="button" variant="secondary" size="sm" onClick={() => void reissueMembershipBarcode(membershipCodesTarget)}>{locale === 'ar' ? 'استبدال' : 'Replace'}</Button>
-                          <Button type="button" variant="secondary" size="sm" onClick={() => { const target = membershipCodesTarget; setMembershipCodesTarget(null); void loadMembershipBarcodeHistory(target); }}>{locale === 'ar' ? 'السجل' : 'History'}</Button>
-                          {membershipCodesTarget.activeBarcodeId ? <Button type="button" variant="outline" size="sm" onClick={() => { setBarcodeCancelTarget({ barcodeId: membershipCodesTarget.activeBarcodeId!, membershipNo: membershipCodesTarget.membershipNo }); setBarcodeCancelReason(''); setMembershipCodesTarget(null); }}>{locale === 'ar' ? 'إلغاء' : 'Cancel'}</Button> : null}
-                        </div>
-                      </section> : null}
-                      {memberCodeMode === 'qr' ? <section className="space-y-2 border-t border-[var(--gym-border)] pt-4" aria-labelledby="membership-qr-actions-title">
-                        <h4 id="membership-qr-actions-title" className="text-sm font-bold">QR</h4>
-                        <div className="grid grid-cols-2 gap-2">
-                          <Button type="button" variant="secondary" size="sm" disabled={!membershipCodesTarget.qrPayload} onClick={() => { const target = membershipCodesTarget; setMembershipCodesTarget(null); if (target.qrPayload) setMembershipQr({ memberName: target.memberName, membershipNo: target.membershipNo, qrPayload: target.qrPayload }); }}>{locale === 'ar' ? 'عرض / طباعة' : 'View / print'}</Button>
-                          <Button type="button" variant="secondary" size="sm" onClick={() => void reissueMembershipQr(membershipCodesTarget)}>{locale === 'ar' ? 'إعادة الإصدار' : 'Reissue'}</Button>
-                        </div>
-                      </section> : null}
-                      <div className="flex justify-start border-t border-[var(--gym-border)] pt-3">
-                        <Button type="button" variant="outline" onClick={() => setMembershipCodesTarget(null)}>{t('common.cancel')}</Button>
-                      </div>
-                    </Card>
-                  </div>
-                ) : null}
                 {membershipDialogOpen ? (
                   <div className="fixed inset-0 z-[1000] flex items-center justify-center overflow-y-auto bg-black/60 p-3 backdrop-blur-sm sm:p-5">
                     <Card role="dialog" aria-modal="true" aria-labelledby="membership-dialog-title" className="max-h-[92dvh] w-full max-w-xl overflow-y-auto p-0 shadow-2xl">
@@ -2226,7 +2113,15 @@ export function WorkspaceHome({
                           <Field label={t('memberships.plan')} htmlFor="sale-plan"><SelectInput id="sale-plan" required value={membershipPlanId} onChange={(event) => setMembershipPlanId(event.currentTarget.value)}>{membershipPlans.map((plan) => <option key={plan.id} value={plan.id}>{plan.name} · {new Intl.NumberFormat(numberLocale, { style: 'currency', currency: plan.currencyCode }).format(plan.priceMinor / 100)}</option>)}</SelectInput></Field>
                           <Field label={t('memberships.startDate')} htmlFor="sale-start-date"><TextInput id="sale-start-date" type="date" required value={membershipStartDate} onChange={(event) => setMembershipStartDate(event.currentTarget.value)} /></Field>
                           <section className="rounded-xl border border-[var(--gym-border)] bg-[var(--gym-surface-alt)]/40 p-3 space-y-3" aria-label={locale === 'ar' ? 'الدفع الأولي للاشتراك' : 'Initial membership payment'}>
-                            <div className="flex flex-wrap items-center justify-between gap-2"><b className="text-sm">{locale === 'ar' ? 'الدفع الأولي للاشتراك' : 'Initial membership payment'}</b><span className="text-xs text-[var(--gym-text-muted)]">{locale === 'ar' ? 'الإجمالي' : 'Total'}: {fmtMoney(membershipPlans.find((plan) => plan.id === membershipPlanId)?.priceMinor ?? 0)} · {locale === 'ar' ? 'المتبقي' : 'Due'}: {fmtMoney(Math.max(0, (membershipPlans.find((plan) => plan.id === membershipPlanId)?.priceMinor ?? 0) - Math.round(Number(membershipInitialPayment || 0) * (10 ** currencyDigits))))}</span></div>
+                            <div className="space-y-3">
+                              <b className="block text-sm">{locale === 'ar' ? 'ملخص الدفعة الأولية' : 'Initial payment summary'}</b>
+                              <InitialMembershipPaymentSummary
+                                locale={locale}
+                                totalMinor={membershipPlans.find((plan) => plan.id === membershipPlanId)?.priceMinor ?? 0}
+                                paidMinor={Math.round(Number(membershipInitialPayment || 0) * (10 ** currencyDigits))}
+                                formatMoney={fmtMoney}
+                              />
+                            </div>
                             <div className="grid gap-3 sm:grid-cols-2">
                               <Field label={locale === 'ar' ? 'المبلغ المدفوع الآن' : 'Paid now'} htmlFor="sale-initial-payment"><TextInput id="sale-initial-payment" type="number" min="0" max={((membershipPlans.find((plan) => plan.id === membershipPlanId)?.priceMinor ?? 0) / (10 ** currencyDigits)).toFixed(currencyDigits)} step={1 / (10 ** currencyDigits)} value={membershipInitialPayment} onChange={(event) => setMembershipInitialPayment(event.currentTarget.value)} /></Field>
                               <Field label={locale === 'ar' ? 'طريقة الدفع' : 'Payment method'} htmlFor="sale-payment-method"><SelectInput id="sale-payment-method" required={Number(membershipInitialPayment) > 0} value={paymentMethodId} onChange={(event) => setPaymentMethodId(event.currentTarget.value)}><option value="">{locale === 'ar' ? 'اختر طريقة الدفع' : 'Select method'}</option>{paymentsData?.paymentMethods.map((method) => <option key={method.id} value={method.id}>{locale === 'ar' ? method.name : method.nameEn}</option>)}</SelectInput></Field>
@@ -2246,59 +2141,7 @@ export function WorkspaceHome({
                     </Card>
                   </div>
                 ) : null}
-                {membershipQr ? <div className="fixed inset-0 z-[1000] flex items-center justify-center overflow-y-auto bg-black/55 p-3 backdrop-blur-sm print:static print:block print:overflow-visible print:bg-transparent print:p-0">
-                  <style>{`@media print { html:root body, html:root #root { position: static !important; inset: auto !important; width: 100% !important; min-height: 100% !important; height: auto !important; max-height: none !important; margin: 0 !important; overflow: visible !important; background: white !important; } body *:has(#membership-qr-card):not(#membership-qr-card) { display: contents !important; } body *:not(:has(#membership-qr-card)):not(#membership-qr-card):not(#membership-qr-card *) { display: none !important; } body * { visibility: hidden !important; } #membership-qr-card, #membership-qr-card * { visibility: visible !important; } html body #root #membership-qr-card { position: absolute !important; top: 0 !important; left: 0 !important; right: auto !important; bottom: auto !important; inset: auto !important; margin: 0 !important; box-shadow: none !important; break-inside: avoid; } .membership-qr-controls { display: none !important; } }`}</style>
-                  <Card id="membership-qr-card" role="dialog" aria-modal="true" aria-labelledby="membership-qr-title" dir={locale === 'ar' ? 'rtl' : 'ltr'} className="w-full max-w-sm space-y-4 p-5 text-center print:border-0 print:bg-white print:p-3">
-                    <div><h3 id="membership-qr-title" className="text-lg font-bold">{locale === 'ar' ? 'بطاقة QR للاشتراك' : 'Membership QR card'}</h3><p className="mt-1 text-base font-semibold">{membershipQr.memberName}</p><bdi dir="ltr" className="text-sm font-mono text-[var(--gym-text-muted)]">{membershipQr.membershipNo}</bdi></div>
-                    <QRCodeDisplay value={membershipQr.qrPayload} alt={locale === 'ar' ? `رمز QR لاشتراك ${membershipQr.membershipNo}` : `QR code for membership ${membershipQr.membershipNo}`} />
-                    <p className="text-sm text-[var(--gym-text-muted)]">{locale === 'ar' ? 'الرمز عشوائي ولا يحتوي على بيانات شخصية؛ يتم التحقق من صلاحيته من قاعدة البيانات عند المسح.' : 'Opaque QR token; access is always verified against the local database.'}</p>
-                    <div dir={locale === 'ar' ? 'rtl' : 'ltr'} className={`membership-qr-controls flex flex-col-reverse gap-2 border-t border-[var(--gym-border)] pt-4 sm:flex-row ${locale === 'ar' ? 'sm:justify-start' : 'sm:justify-end'} print:hidden`}>
-                      <Button type="button" variant="primary" size="lg" className="w-full sm:w-auto" onClick={() => window.print()}><Printer aria-hidden="true" className="size-4" />{locale === 'ar' ? 'طباعة البطاقة' : 'Print card'}</Button>
-                      <Button type="button" variant="outline" className="w-full sm:w-auto" onClick={() => setMembershipQr(null)}>{t('common.cancel')}</Button>
-                    </div>
-                  </Card>
-                </div> : null}
-                {membershipBarcodeCard ? <div className="fixed inset-0 z-[1000] flex items-center justify-center overflow-y-auto bg-black/55 p-3 backdrop-blur-sm print:static print:block print:overflow-visible print:bg-transparent print:p-0">
-                  <style>{`@page { size: A4; margin: 0; } @media print { html:root body, html:root #root { position: static !important; inset: auto !important; width: 100% !important; min-height: 100% !important; height: auto !important; max-height: none !important; margin: 0 !important; overflow: visible !important; background: white !important; } body *:has(#membership-card-print):not(#membership-card-print) { display: contents !important; } body *:not(:has(#membership-card-print)):not(#membership-card-print):not(#membership-card-print *) { display: none !important; } body * { visibility: hidden !important; } #membership-card-print, #membership-card-print * { visibility: visible !important; } html body #root #membership-card-print { position: absolute !important; top: 0 !important; left: 0 !important; right: auto !important; bottom: auto !important; inset: auto !important; display: flex !important; width: 100% !important; min-height: 100vh !important; height: 100vh !important; max-width: none !important; align-items: center !important; justify-content: center !important; transform: none !important; margin: 0 !important; padding: 0 !important; border: 0 !important; background: white !important; box-shadow: none !important; break-inside: avoid; } #membership-card-print > * { margin: 0 !important; } .membership-card-controls { display: none !important; } .membership-print-card { filter: grayscale(1) !important; border-color: black !important; } }`}</style>
-                  <Card id="membership-card-print" role="dialog" aria-modal="true" aria-labelledby="membership-card-title" dir={locale === 'ar' ? 'rtl' : 'ltr'} className="w-full max-w-2xl space-y-4 bg-[var(--gym-surface)] p-5 print:border-0 print:bg-white print:p-0">
-                    <div className="membership-card-controls space-y-3">
-                      <div className="flex flex-wrap items-start justify-between gap-3">
-                        <div><h3 id="membership-card-title" className="font-bold">{locale === 'ar' ? 'معاينة بطاقة العضوية' : 'Membership card preview'}</h3><p className="text-xs text-[var(--gym-text-muted)]">{locale === 'ar' ? 'نسّق البطاقة ثم اطبعها بالحجم المناسب.' : 'Customize the card, then print at your preferred size.'}</p></div>
-                        <div className="grid min-w-0 flex-1 grid-cols-2 gap-2 sm:max-w-xl sm:grid-cols-4">
-                          <Field label={locale === 'ar' ? 'العرض (مم)' : 'Width (mm)'} htmlFor="barcode-card-width"><TextInput id="barcode-card-width" type="number" min="50" max="210" step="0.1" value={barcodeCardWidth} onChange={(event) => setBarcodeCardWidth(event.currentTarget.value)} /></Field>
-                          <Field label={locale === 'ar' ? 'الارتفاع (مم)' : 'Height (mm)'} htmlFor="barcode-card-height"><TextInput id="barcode-card-height" type="number" min="35" max="100" step="0.1" value={barcodeCardHeight} onChange={(event) => setBarcodeCardHeight(event.currentTarget.value)} /></Field>
-                          <Field label={locale === 'ar' ? 'ارتفاع الباركود' : 'Barcode height'} htmlFor="barcode-code-height"><TextInput id="barcode-code-height" type="number" min="48" max="140" step="1" value={barcodeCardCodeHeight} onChange={(event) => setBarcodeCardCodeHeight(event.currentTarget.value)} /></Field>
-                        </div>
-                      </div>
-                      <div className="flex flex-wrap gap-x-5 gap-y-2">
-                        <Checkbox label={locale === 'ar' ? 'إظهار شعار النادي' : 'Show club logo'} checked={barcodeCardShowLogo} onChange={(event) => setBarcodeCardShowLogo(event.currentTarget.checked)} />
-                        <Checkbox label={locale === 'ar' ? 'إظهار اسم الخطة' : 'Show plan'} checked={barcodeCardShowPlan} onChange={(event) => setBarcodeCardShowPlan(event.currentTarget.checked)} />
-                        <Checkbox label={locale === 'ar' ? 'إظهار تاريخ الانتهاء' : 'Show expiry date'} checked={barcodeCardShowExpiry} onChange={(event) => setBarcodeCardShowExpiry(event.currentTarget.checked)} />
-                      </div>
-                    </div>
-                    <div className="membership-print-card mx-auto flex flex-col justify-between overflow-hidden rounded-xl border bg-white p-3 text-slate-950 shadow-lg grayscale print:rounded-none print:shadow-none" style={{ width: `${Math.max(50, Math.min(210, Number(barcodeCardWidth) || 100))}mm`, height: `${Math.max(35, Math.min(100, Number(barcodeCardHeight) || 65))}mm`, borderColor: membershipCardAccent }}>
-                      <div className="flex items-center justify-between gap-2 border-b pb-2" style={{ borderColor: `${membershipCardAccent}55` }}>
-                        <div className="flex min-w-0 items-center gap-2">
-                          {barcodeCardShowLogo ? (clubLogoPreview ? <img src={clubLogoPreview} alt="" className="size-9 shrink-0 rounded-lg object-contain" /> : <span aria-hidden="true" className="flex size-9 shrink-0 items-center justify-center rounded-lg text-sm font-extrabold text-white" style={{ backgroundColor: membershipCardAccent }}>{gymDisplayName.trim().slice(0, 1)}</span>) : null}
-                          <div className="min-w-0"><div className="break-words text-sm font-extrabold leading-tight" style={{ color: membershipCardAccent }}>{gymDisplayName}</div><div className="mt-0.5 text-[0.625rem] font-semibold uppercase tracking-wide text-slate-500">{locale === 'ar' ? 'بطاقة عضوية' : 'MEMBERSHIP CARD'}</div></div>
-                        </div>
-                        <bdi dir="ltr" className="shrink-0 font-mono text-[0.6875rem] font-bold">{membershipBarcodeCard.membershipNo}</bdi>
-                      </div>
-                      <div className="min-w-0 py-1 text-center">
-                        <div className="break-words text-base font-extrabold leading-tight">{membershipBarcodeCard.memberName}</div>
-                        {barcodeCardShowPlan ? <div className="mt-0.5 break-words text-[0.6875rem] font-medium text-slate-600">{membershipBarcodeCard.planName}</div> : null}
-                        {barcodeCardShowExpiry ? <div className="mt-0.5 text-[0.6875rem] text-slate-600">{locale === 'ar' ? 'ينتهي في' : 'Expires'}: <bdi dir="ltr">{formatDigits(membershipBarcodeCard.endDate, digitStyle)}</bdi></div> : null}
-                      </div>
-                      <div className="min-w-0 border-t pt-1" style={{ borderColor: `${membershipCardAccent}55` }}>
-                        <BarcodeDisplay value={membershipBarcodeCard.barcodeValue} alt={`${locale === 'ar' ? 'باركود الاشتراك' : 'Membership barcode'} ${membershipBarcodeCard.membershipNo}`} height={Math.max(48, Math.min(140, Number(barcodeCardCodeHeight) || 82))} lineColor={membershipBarcodeInk} />
-                      </div>
-                    </div>
-                    <div dir={locale === 'ar' ? 'rtl' : 'ltr'} className={`membership-card-controls flex flex-wrap gap-2 ${locale === 'ar' ? 'justify-start' : 'justify-end'}`}>{locale === 'ar' ? <><Button type="button" variant="primary" size="lg" onClick={() => void printMembershipBarcodeCard()}><Printer aria-hidden="true" className="size-4" />طباعة / إعادة طباعة</Button><Button type="button" variant="outline" onClick={() => setMembershipBarcodeCard(null)}>{t('common.cancel')}</Button></> : <><Button type="button" variant="outline" onClick={() => setMembershipBarcodeCard(null)}>{t('common.cancel')}</Button><Button type="button" variant="primary" size="lg" onClick={() => void printMembershipBarcodeCard()}><Printer aria-hidden="true" className="size-4" />Print / reprint</Button></>}</div>
-                  </Card>
-                </div> : null}
-                {membershipBarcodeHistory ? <div className="fixed inset-0 z-[1000] flex items-center justify-center bg-black/55 p-3 backdrop-blur-sm"><Card role="dialog" aria-modal="true" aria-labelledby="barcode-history-title" className="max-h-[85vh] w-full max-w-2xl space-y-4 overflow-auto p-5"><div className="flex items-center justify-between"><h3 id="barcode-history-title" className="font-bold">{locale === 'ar' ? 'سجل الباركود' : 'Barcode history'} · {membershipBarcodeHistory.membershipNo}</h3><Button type="button" variant="outline" onClick={() => setMembershipBarcodeHistory(null)}>{t('common.cancel')}</Button></div>{membershipBarcodeHistory.rows.length === 0 ? <p className="text-sm text-[var(--gym-text-muted)]">{locale === 'ar' ? 'لا توجد سجلات باركود.' : 'No barcode records.'}</p> : membershipBarcodeHistory.rows.map((barcode) => <div key={barcode.id} className="history-record space-y-2 rounded-lg border border-[var(--gym-border)] p-3"><div className="history-record-heading flex flex-wrap items-center justify-between gap-2"><bdi dir="ltr" className="font-mono tabular-nums text-xs">{barcode.barcodeValue}</bdi><Badge tone={barcode.status === 'active' ? 'success' : 'neutral'}>{barcode.status}</Badge></div><div className="history-record-date text-xs text-[var(--gym-text-muted)]">{formatDigits(barcode.issuedAt, digitStyle)}{barcode.cancelledAt ? ` · ${formatDigits(barcode.cancelledAt, digitStyle)}` : ''}{barcode.cancellationReason ? ` · ${barcode.cancellationReason}` : ''}</div>{barcode.events.map((event, index) => <div key={`${barcode.id}-${index}`} className="history-timeline-item border-s-2 border-[var(--gym-border)] ps-2 text-xs">{event.eventType} · {formatDigits(event.createdAt, digitStyle)}{event.detail ? ` · ${event.detail}` : ''}</div>)}</div>)}</Card></div> : null}
                 {membershipCancelTarget ? <div className="fixed inset-0 z-[1050] flex items-center justify-center overflow-y-auto bg-black/60 p-3 backdrop-blur-sm"><Card role="dialog" aria-modal="true" aria-labelledby="membership-cancel-title" dir={locale === 'ar' ? 'rtl' : 'ltr'} className="w-full max-w-lg p-5"><form onSubmit={(event) => void submitMembershipCancellation(event)} className="space-y-4"><h3 id="membership-cancel-title" className="font-bold">{locale === 'ar' ? 'تأكيد إلغاء الاشتراك' : 'Confirm membership cancellation'}</h3><p className="text-sm leading-6">{membershipCancelTarget.membershipNo} · {locale === 'ar' ? 'سيُمنع استخدام الاشتراك. لا يؤدي هذا الإجراء تلقائيًا إلى رد المبلغ أو إلغاء الفاتورة؛ سجّل أي رد مالي منفصلًا.' : 'Access will be disabled. This does not automatically refund or void the invoice; record any refund separately.'}</p><Field label={locale === 'ar' ? 'سبب الإلغاء' : 'Cancellation reason'} htmlFor="membership-cancel-reason" required><TextareaInput id="membership-cancel-reason" rows={3} minLength={3} maxLength={300} required value={membershipCancelReason} onChange={(event) => setMembershipCancelReason(event.currentTarget.value)} /></Field><div className="flex justify-end gap-2"><Button type="button" variant="outline" disabled={membershipCancelling} onClick={() => setMembershipCancelTarget(null)}>{t('common.cancel')}</Button><Button type="submit" variant="danger" loading={membershipCancelling}>{locale === 'ar' ? 'تأكيد إلغاء الاشتراك' : 'Confirm cancellation'}</Button></div></form></Card></div> : null}
-                {barcodeCancelTarget ? <div className="fixed inset-0 z-[1000] flex items-center justify-center bg-black/55 p-3 backdrop-blur-sm"><Card role="dialog" aria-modal="true" aria-labelledby="barcode-cancel-title" className="w-full max-w-lg p-5"><form onSubmit={(event) => void submitBarcodeCancellation(event)} className="space-y-4"><h3 id="barcode-cancel-title" className="font-bold">{locale === 'ar' ? 'إلغاء الباركود الحالي' : 'Cancel current barcode'}</h3><p className="text-sm">{barcodeCancelTarget.membershipNo} · {locale === 'ar' ? 'سيُرفض هذا الرمز فورًا وسيبقى محفوظًا في السجل.' : 'This code will be rejected immediately and retained in history.'}</p><Field label={locale === 'ar' ? 'سبب الإلغاء' : 'Cancellation reason'} htmlFor="barcode-cancel-reason" required><TextInput id="barcode-cancel-reason" minLength={3} maxLength={300} required value={barcodeCancelReason} onChange={(event) => setBarcodeCancelReason(event.currentTarget.value)} /></Field><div className="flex justify-end gap-2"><Button type="button" variant="outline" onClick={() => setBarcodeCancelTarget(null)}>{t('common.cancel')}</Button><Button type="submit">{locale === 'ar' ? 'تأكيد الإلغاء' : 'Confirm cancel'}</Button></div></form></Card></div> : null}
                 {planDialogOpen ? <div className="fixed inset-0 z-[1000] flex items-center justify-center bg-black/55 p-3 backdrop-blur-sm"><Card role="dialog" aria-modal="true" aria-labelledby="plan-dialog-title" className="w-full max-w-xl p-5"><form onSubmit={(event) => void createPlan(event)} className="space-y-4"><h3 id="plan-dialog-title" className="text-lg font-bold">{t('memberships.addPlan')}</h3><Field label={t('memberships.planCode')} htmlFor="plan-code" required><TextInput id="plan-code" required value={planCode} onChange={(event) => setPlanCode(event.currentTarget.value.toUpperCase())} /></Field><Field label={t('memberships.planName')} htmlFor="plan-name" required><TextInput id="plan-name" required value={planName} onChange={(event) => setPlanName(event.currentTarget.value)} /></Field><Field label={t('memberships.monthlyPrice')} htmlFor="plan-price" required><TextInput id="plan-price" type="number" min="0" step="0.01" required value={planPrice} onChange={(event) => setPlanPrice(event.currentTarget.value)} /></Field><p className="text-xs text-[var(--gym-text-muted)]">{t('memberships.planDefaultDetails')}</p><div className="flex justify-end gap-2 border-t border-[var(--gym-border)] pt-4"><Button type="button" variant="outline" disabled={planSaving} onClick={() => setPlanDialogOpen(false)}>{t('common.cancel')}</Button><Button type="submit" loading={planSaving}>{t('common.save')}</Button></div></form></Card></div> : null}
               </section>
             ) : null}
@@ -2310,7 +2153,7 @@ export function WorkspaceHome({
                   <form onSubmit={(event) => void submitCheckIn(event)} className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_auto_auto] sm:items-end">
                     <Field label={t('attendance.lookup')} htmlFor="attendance-lookup"><TextInput id="attendance-lookup" ref={attendanceInputRef} autoFocus autoComplete="off" required minLength={2} value={attendanceLookup} onChange={(event) => setAttendanceLookup(event.currentTarget.value)} onKeyDown={handleScanKeyDown} placeholder={locale === 'ar' ? 'امسح الباركود هنا — Enter أو Tab للتسجيل' : 'Scan barcode here — Enter or Tab to check in'} /></Field>
                     <Button type="submit" loading={attendanceSaving}><Check aria-hidden="true" className="size-4" />{t('attendance.checkIn')}</Button>
-                    <Button type="button" variant="outline" onClick={() => setCameraQrOpen(true)}>{locale === 'ar' ? 'مسح Barcode / QR بالكاميرا' : 'Scan barcode / QR with camera'}</Button>
+                    <Button type="button" variant="outline" onClick={() => setBarcodeScannerTarget('attendance')}>{locale === 'ar' ? 'قراءة الباركود بالكاميرا' : 'Read barcode with camera'}</Button>
                   </form>
                   {attendanceScanResult ? <div role={attendanceScanResult.allowed ? 'status' : 'alert'} className={cn('rounded-xl border p-4', attendanceScanResult.allowed ? (attendanceScanResult.scanDetails?.status === 'expiring_soon' ? 'border-[rgb(var(--gym-warning-rgb)/0.45)] bg-[var(--gym-warning-soft)]' : 'border-[rgb(var(--gym-success-rgb)/0.35)] bg-[var(--gym-success-soft)]') : attendanceScanResult.reasonCode === 'EXPIRED' ? 'border-[rgb(var(--gym-danger-rgb)/0.4)] bg-[var(--gym-danger-soft)]' : ['FROZEN', 'INVALID_BARCODE', 'CANCELLED'].includes(attendanceScanResult.reasonCode) ? 'border-[var(--gym-border-strong)] bg-[var(--gym-surface-alt)]' : 'border-[rgb(var(--gym-warning-rgb)/0.35)] bg-[var(--gym-warning-soft)]')}>
                     <div className="font-bold">{attendanceScanResult.allowed ? (attendanceScanResult.scanDetails?.status === 'expiring_soon' ? (locale === 'ar' ? `تم تسجيل الحضور — ينتهي الاشتراك خلال ${attendanceScanResult.scanDetails.daysRemaining} يوم` : `Check-in recorded — membership expires in ${attendanceScanResult.scanDetails.daysRemaining} days`) : (locale === 'ar' ? 'تم تسجيل الدخول بنجاح' : 'Check-in successful')) : (locale === 'ar' ? attendanceScanResult.messageAr : attendanceScanResult.messageEn)}</div>
@@ -2356,7 +2199,7 @@ export function WorkspaceHome({
                     <div className="overflow-x-auto border-t border-[var(--gym-border)]">{selectedVisibleIds('attendance', attendanceRows.map((row) => row.id)).length > 0 ? <div className="my-3 flex flex-wrap items-center gap-2 rounded-lg border border-[var(--gym-border)] bg-[var(--gym-surface-alt)] p-3 text-xs"><strong>{locale === 'ar' ? `المحدد: ${selectedVisibleIds('attendance', attendanceRows.map((row) => row.id)).length}` : `Selected: ${selectedVisibleIds('attendance', attendanceRows.map((row) => row.id)).length}`}</strong>{auth.user.permissions.includes('attendance:update') && attendanceRows.some((row) => !row.checkOutAt && isTableRowSelected('attendance', row.id)) ? <Button type="button" size="sm" loading={bulkActionLoading} onClick={() => void applyBulkCheckOut()}>{locale === 'ar' ? 'تسجيل خروج المحددين الموجودين' : 'Check out selected members who are inside'}</Button> : null}</div> : null}<table className="w-full min-w-[680px] text-start text-xs"><thead className="text-[var(--gym-text-muted)]"><tr className="border-b border-[var(--gym-border)]"><th className="px-3 py-3 text-center"><TableSelectionCheckbox label={locale === 'ar' ? 'تحديد كل سجلات الحضور المعروضة' : 'Select all visible attendance records'} checked={tableSelectAllChecked('attendance', attendanceRows.map((row) => row.id))} indeterminate={tableSelectAllMixed('attendance', attendanceRows.map((row) => row.id))} onChange={(checked) => toggleAllTableRows('attendance', attendanceRows.map((row) => row.id), checked)} /></th><th className="px-3 py-3 font-semibold">{t('members.member')}</th><th className="px-3 py-3 font-semibold">{t('attendance.checkInAt')}</th><th className="px-3 py-3 font-semibold">{t('attendance.checkOutAt')}</th><th className="px-3 py-3 font-semibold">{t('attendance.duration')}</th><th className="px-3 py-3 font-semibold">{t('members.actions')}</th></tr></thead><tbody className="divide-y divide-[var(--gym-border)]">{attendanceRows.map((row) => <tr key={row.id}><td className="px-3 py-3 text-center"><TableSelectionCheckbox label={`${locale === 'ar' ? 'تحديد سجل حضور' : 'Select attendance record'} ${row.memberName}`} checked={isTableRowSelected('attendance', row.id)} onChange={(checked) => toggleTableRow('attendance', row.id, checked)} /></td><td className="px-3 py-3"><div className="font-semibold">{row.memberName}</div><bdi dir="ltr" className="mt-1 block font-mono text-[0.75rem] text-[var(--gym-text-muted)]">{row.memberNo}</bdi></td><td dir="ltr" className="px-3 py-3 text-start font-mono">{new Date(row.checkInAt).toLocaleTimeString(numberLocale, { hour: '2-digit', minute: '2-digit', hourCycle: clubProfileSettings.timeFormat === '12h' ? 'h12' : 'h23' })}</td><td dir="ltr" className="px-3 py-3 text-start font-mono">{row.checkOutAt ? new Date(row.checkOutAt).toLocaleTimeString(numberLocale, { hour: '2-digit', minute: '2-digit', hourCycle: clubProfileSettings.timeFormat === '12h' ? 'h12' : 'h23' }) : <Badge tone="success">{t('attendance.inside')}</Badge>}</td><td className="px-3 py-3">{row.durationMinutes == null ? '—' : t('attendance.durationMinutes', { count: row.durationMinutes })}</td><td className="px-3 py-3">{!row.checkOutAt ? <Button type="button" variant="outline" size="sm" onClick={() => void submitCheckOut(row)}>{t('attendance.checkOut')}</Button> : '—'}</td></tr>)}</tbody></table></div>
                   )}
                 </Card>
-                {cameraQrOpen ? <CameraQrScanner locale={locale} onDecoded={handleCameraQrDecoded} onClose={() => setCameraQrOpen(false)} /> : null}
+                {barcodeScannerTarget ? <CameraQrScanner locale={locale} onDecoded={handleCameraBarcodeDecoded} onClose={() => setBarcodeScannerTarget(null)} /> : null}
               </section>
             ) : null}
 
@@ -2366,7 +2209,7 @@ export function WorkspaceHome({
                 {paymentsData ? <>
                   <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">{[{ label: locale === 'ar' ? 'التحصيل ضمن الفترة' : 'Received in period', value: fmtMoney(paymentsData.summary.receivedMinor) }, { label: locale === 'ar' ? 'عدد الدفعات' : 'Payment count', value: fmtNumber(paymentsData.summary.paymentCount) }, { label: locale === 'ar' ? 'المبالغ المتبقية' : 'Outstanding', value: fmtMoney(paymentsData.summary.outstandingMinor) }, { label: locale === 'ar' ? 'الفواتير المفتوحة' : 'Open invoices', value: fmtNumber(paymentsData.summary.openInvoiceCount) }].map((item) => <Card key={item.label} className="space-y-2 p-4"><div className="text-xs text-[var(--gym-text-muted)]">{item.label}</div><div className="text-xl font-bold tabular-nums">{typeof item.value === 'number' ? fmtNumber(item.value) : item.value}</div></Card>)}</div>
                   <Card className="space-y-4 p-4 sm:p-5"><div className="flex flex-wrap items-end gap-3"><Field label={locale === 'ar' ? 'بحث في الفواتير' : 'Search invoices'} htmlFor="payments-search"><TextInput id="payments-search" value={paymentsQuery} onChange={(event) => setPaymentsQuery(event.currentTarget.value)} placeholder={locale === 'ar' ? 'اسم العضو أو الكود أو رقم الفاتورة' : 'Member, code, or invoice number'} /></Field><Button type="button" variant="outline" loading={paymentsLoading} onClick={() => void loadPayments()}>{locale === 'ar' ? 'بحث' : 'Search'}</Button></div>
-                    <h3 className="font-bold">{locale === 'ar' ? 'الفواتير والمبالغ المتبقية' : 'Invoices and balances due'}</h3>{paymentsData.outstandingInvoices.length === 0 ? <div className="border-t border-[var(--gym-border)] py-6 text-center text-sm text-[var(--gym-text-muted)]">{locale === 'ar' ? 'لا توجد مستحقات مفتوحة.' : 'No open receivables.'}</div> : <div className="overflow-x-auto border-t border-[var(--gym-border)]"><table className="w-full min-w-[760px] text-start text-xs"><thead className="text-[var(--gym-text-muted)]"><tr className="border-b border-[var(--gym-border)]"><th className="px-3 py-3 text-center"><TableSelectionCheckbox label={locale === 'ar' ? 'تحديد كل الفواتير المعروضة' : 'Select all visible invoices'} checked={tableSelectAllChecked('outstandingInvoices', paymentsData.outstandingInvoices.map((row) => row.id))} indeterminate={tableSelectAllMixed('outstandingInvoices', paymentsData.outstandingInvoices.map((row) => row.id))} onChange={(checked) => toggleAllTableRows('outstandingInvoices', paymentsData.outstandingInvoices.map((row) => row.id), checked)} /></th><th className="px-3 py-3">{locale === 'ar' ? 'الفاتورة' : 'Invoice'}</th><th className="px-3 py-3">{locale === 'ar' ? 'العضو' : 'Member'}</th><th className="px-3 py-3">{locale === 'ar' ? 'الإجمالي' : 'Total'}</th><th className="px-3 py-3">{locale === 'ar' ? 'المدفوع' : 'Paid'}</th><th className="px-3 py-3">{locale === 'ar' ? 'المتبقي' : 'Due'}</th><th className="px-3 py-3">{locale === 'ar' ? 'الإجراء' : 'Action'}</th></tr></thead><tbody className="divide-y divide-[var(--gym-border)]">{paymentsData.outstandingInvoices.map((invoice) => <tr key={invoice.id}><td className="px-3 py-3 text-center"><TableSelectionCheckbox label={`${locale === 'ar' ? 'تحديد الفاتورة' : 'Select invoice'} ${invoice.invoiceNo}`} checked={isTableRowSelected('outstandingInvoices', invoice.id)} onChange={(checked) => toggleTableRow('outstandingInvoices', invoice.id, checked)} /></td><td className="px-3 py-3 font-mono" dir="ltr">{invoice.invoiceNo}</td><td className="px-3 py-3">{invoice.memberName}<bdi dir="ltr" className="ms-1 text-[0.75rem] text-[var(--gym-text-muted)]">{invoice.memberNo}</bdi></td><td className="px-3 py-3">{fmtMoney(invoice.totalMinor)}</td><td className="px-3 py-3">{fmtMoney(invoice.paidMinor)}</td><td className="px-3 py-3 font-bold">{fmtMoney(invoice.outstandingMinor)}</td><td className="px-3 py-3"><Button type="button" size="sm" onClick={() => openPaymentDialog(invoice)}>{locale === 'ar' ? 'استلام دفعة' : 'Collect payment'}</Button></td></tr>)}</tbody></table></div>}
+                    <h3 className="font-bold">{locale === 'ar' ? 'الفواتير والمبالغ المتبقية' : 'Invoices and balances due'}</h3>{paymentsData.outstandingInvoices.length === 0 ? <div className="border-t border-[var(--gym-border)] py-6 text-center text-sm text-[var(--gym-text-muted)]">{locale === 'ar' ? 'لا توجد مستحقات مفتوحة.' : 'No open receivables.'}</div> : <div className="overflow-x-auto border-t border-[var(--gym-border)]"><table className="w-full min-w-[760px] text-start text-xs"><thead className="text-[var(--gym-text-muted)]"><tr className="border-b border-[var(--gym-border)]"><th className="px-3 py-3 text-center"><TableSelectionCheckbox label={locale === 'ar' ? 'تحديد كل الفواتير المعروضة' : 'Select all visible invoices'} checked={tableSelectAllChecked('outstandingInvoices', paymentsData.outstandingInvoices.map((row) => row.id))} indeterminate={tableSelectAllMixed('outstandingInvoices', paymentsData.outstandingInvoices.map((row) => row.id))} onChange={(checked) => toggleAllTableRows('outstandingInvoices', paymentsData.outstandingInvoices.map((row) => row.id), checked)} /></th><th className="px-3 py-3">{locale === 'ar' ? 'الفاتورة' : 'Invoice'}</th><th className="px-3 py-3">{locale === 'ar' ? 'العضو' : 'Member'}</th><th className="px-3 py-3">{locale === 'ar' ? 'إجمالي قيمة الاشتراك' : 'Membership total'}</th><th className="px-3 py-3">{locale === 'ar' ? 'المدفوع' : 'Paid'}</th><th className="px-3 py-3">{locale === 'ar' ? 'المتبقي بعد الدفعة' : 'Remaining after payment'}</th><th className="px-3 py-3">{locale === 'ar' ? 'الإجراء' : 'Action'}</th></tr></thead><tbody className="divide-y divide-[var(--gym-border)]">{paymentsData.outstandingInvoices.map((invoice) => <tr key={invoice.id}><td className="px-3 py-3 text-center"><TableSelectionCheckbox label={`${locale === 'ar' ? 'تحديد الفاتورة' : 'Select invoice'} ${invoice.invoiceNo}`} checked={isTableRowSelected('outstandingInvoices', invoice.id)} onChange={(checked) => toggleTableRow('outstandingInvoices', invoice.id, checked)} /></td><td className="px-3 py-3 font-mono" dir="ltr">{invoice.invoiceNo}</td><td className="px-3 py-3">{invoice.memberName}<bdi dir="ltr" className="ms-1 text-[0.75rem] text-[var(--gym-text-muted)]">{invoice.memberNo}</bdi></td><td className="px-3 py-3">{fmtMoney(invoice.totalMinor)}</td><td className="px-3 py-3">{fmtMoney(invoice.paidMinor)}</td><td className="px-3 py-3 font-bold">{fmtMoney(invoice.outstandingMinor)}</td><td className="px-3 py-3"><Button type="button" size="sm" onClick={() => openPaymentDialog(invoice)}>{locale === 'ar' ? 'استلام دفعة' : 'Collect payment'}</Button></td></tr>)}</tbody></table></div>}
                   </Card>
                   <Card className="space-y-3 p-4 sm:p-5"><h3 className="font-bold">{locale === 'ar' ? 'آخر الإيصالات' : 'Recent receipts'}</h3>{paymentsData.recentPayments.length === 0 ? <p className="border-t border-[var(--gym-border)] py-5 text-center text-sm text-[var(--gym-text-muted)]">{locale === 'ar' ? 'لا توجد دفعات خلال الفترة.' : 'No payments in this period.'}</p> : <div className="overflow-x-auto border-t border-[var(--gym-border)]"><table className="w-full min-w-[680px] text-start text-xs"><thead><tr className="border-b border-[var(--gym-border)] text-[var(--gym-text-muted)]"><th className="px-3 py-3 text-center"><TableSelectionCheckbox label={locale === 'ar' ? 'تحديد كل الإيصالات المعروضة' : 'Select all visible receipts'} checked={tableSelectAllChecked('recentPayments', paymentsData.recentPayments.map((row) => row.id))} indeterminate={tableSelectAllMixed('recentPayments', paymentsData.recentPayments.map((row) => row.id))} onChange={(checked) => toggleAllTableRows('recentPayments', paymentsData.recentPayments.map((row) => row.id), checked)} /></th><th className="px-3 py-3">{locale === 'ar' ? 'الإيصال' : 'Receipt'}</th><th className="px-3 py-3">{locale === 'ar' ? 'العضو' : 'Member'}</th><th className="px-3 py-3">{locale === 'ar' ? 'الفاتورة' : 'Invoice'}</th><th className="px-3 py-3">{locale === 'ar' ? 'الطريقة' : 'Method'}</th><th className="px-3 py-3">{locale === 'ar' ? 'المبلغ' : 'Amount'}</th><th className="px-3 py-3">{locale === 'ar' ? 'التاريخ' : 'Date'}</th></tr></thead><tbody className="divide-y divide-[var(--gym-border)]">{paymentsData.recentPayments.map((payment) => <tr key={payment.id}><td className="px-3 py-3 text-center"><TableSelectionCheckbox label={`${locale === 'ar' ? 'تحديد الإيصال' : 'Select receipt'} ${payment.receiptNo}`} checked={isTableRowSelected('recentPayments', payment.id)} onChange={(checked) => toggleTableRow('recentPayments', payment.id, checked)} /></td><td dir="ltr" className="px-3 py-3 font-mono">{payment.receiptNo}</td><td className="px-3 py-3">{payment.memberName}</td><td dir="ltr" className="px-3 py-3 font-mono">{payment.invoiceNo}</td><td className="px-3 py-3">{payment.methodName}</td><td className="px-3 py-3 font-bold">{fmtMoney(payment.amountMinor)}</td><td dir="ltr" className="px-3 py-3">{payment.businessDate}</td></tr>)}</tbody></table></div>}</Card>
                 </> : paymentsLoading ? <Card className="space-y-3 p-5"><div className="skeleton-line w-2/3" /><div className="skeleton-line w-5/6" /></Card> : null}
@@ -2567,18 +2410,8 @@ export function WorkspaceHome({
                       <div className="flex justify-end"><Button type="button" variant="danger" loading={dataManagementBusy} disabled={dataManagementConfirmation !== DATA_MANAGEMENT_ACTIONS[dataManagementAction].confirmation || !dataManagementPassword} onClick={() => void executeDataManagement()}><ShieldAlert aria-hidden="true" className="size-4" />{locale === 'ar' ? 'تنفيذ الإجراء' : 'Perform action'}</Button></div>
                     </div> : null}
                   </Card> : null}
-                  {settingsTab === 'codes' ? <Card className="space-y-4 p-4 sm:p-5">
-                    <div className="flex items-center gap-3"><span className="icon-tile size-10"><QrCode aria-hidden="true" className="size-5" /></span><div><h3 className="text-sm font-bold">{t('home.settingsCodes')}</h3><p className="mt-1 text-xs text-[var(--gym-text-muted)]">{t('home.codeSettingsHint')}</p></div></div>
-                    <Field label={t('home.memberCodeMode')} htmlFor="member-code-mode">
-                      <SelectInput id="member-code-mode" value={memberCodeMode} disabled={!canManageProfile || memberCodeModeSaving} onChange={(event) => setMemberCodeMode(event.currentTarget.value as MemberCodeMode)}>
-                        <option value="barcode">{t('home.memberCodeBarcode')}</option>
-                        <option value="qr">{t('home.memberCodeQr')}</option>
-                      </SelectInput>
-                    </Field>
-                    <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[var(--gym-border)] pt-3">
-                      <p className="text-xs text-[var(--gym-text-muted)]">{canManageProfile ? t('home.clubProfilePermission') : t('home.clubProfileReadOnly')}</p>
-                      {canManageProfile ? <Button type="button" size="sm" loading={memberCodeModeSaving} onClick={() => void saveMemberCodeMode()}><Check aria-hidden="true" className="size-4" />{t('common.save')}</Button> : null}
-                    </div>
+                  {settingsTab === 'codes' ? <Card className="space-y-3 p-4 sm:p-5">
+                    <div className="flex items-center gap-3"><span className="icon-tile size-10"><CreditCard aria-hidden="true" className="size-5" /></span><div><h3 className="text-sm font-bold">{locale === 'ar' ? 'قراءة باركود العملاء' : 'Customer barcode scanning'}</h3><p className="mt-1 text-xs text-[var(--gym-text-muted)]">{locale === 'ar' ? 'البرنامج لا ينشئ باركودًا أو QR. امسح باركود العميل الموجود من ملفه أو شاشة الحضور، وسيُربط بالحضور والاشتراك.' : 'The app does not generate barcodes or QR codes. Scan the customer’s existing barcode from their profile or the attendance screen to link it to attendance and membership.'}</p></div></div>
                   </Card> : null}
                   {settingsTab === 'updates' ? <Card className="space-y-4 p-4 sm:p-5">
                     <div className="flex flex-wrap items-start justify-between gap-3">

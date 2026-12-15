@@ -17,7 +17,7 @@ import { I18nProvider } from '@renderer/i18n/I18nProvider';
 import { ThemeProvider } from '@renderer/theme/ThemeProvider';
 
 const PREFLIGHT: SetupPreflightDto = {
-  currentVersion: 7, latestVersion: 7, appliedCount: 7, upToDate: true,
+  currentVersion: 8, latestVersion: 8, appliedCount: 8, upToDate: true,
   seed: { roles: 8, permissions: 140, businessRules: 12, themes: 9, modules: 22 },
   integrity: { integrityOk: true, foreignKeysOk: true, quickCheckMs: 1.2, fullCheckMs: 1.9 },
 };
@@ -51,7 +51,7 @@ function makeInfo(overrides: Partial<BootstrapInfoDto['setup']> = {}): Bootstrap
     gymNameEn: 'Strength Club',
     setup: {
       setupCompleted: false, setupCompletedAt: null, hasOwner: false, pendingFirstBackup: false, nextStep: 1,
-      database: { currentVersion: 7, latestVersion: 7, upToDate: true, integrityOk: true, foreignKeysOk: true },
+      database: { currentVersion: 8, latestVersion: 8, upToDate: true, integrityOk: true, foreignKeysOk: true },
       firstVerifiedBackupId: null,
       ...overrides,
     },
@@ -61,7 +61,10 @@ function makeInfo(overrides: Partial<BootstrapInfoDto['setup']> = {}): Bootstrap
       currencies: [{ code: 'EGP', nameAr: 'جنيه مصري', nameEn: 'Egyptian Pound', symbol: 'EGP', symbolAr: 'ج.م', fractionDigits: 2, isBase: true, isActive: true }],
       paymentMethods: [
         { code: 'cash', name: 'نقدي', nameEn: 'Cash', kind: 'cash', requiresReference: false, isActive: true },
+        { code: 'card', name: 'بطاقة بنكية', nameEn: 'Bank card', kind: 'card', requiresReference: false, isActive: true },
         { code: 'instapay', name: 'إنستاباي', nameEn: 'InstaPay', kind: 'instapay', requiresReference: true, isActive: false },
+        { code: 'wallet', name: 'محفظة إلكترونية', nameEn: 'Mobile wallet', kind: 'wallet', requiresReference: true, isActive: false },
+        { code: 'bank_transfer', name: 'تحويل بنكي', nameEn: 'Bank transfer', kind: 'bank_transfer', requiresReference: true, isActive: false },
       ],
       incomeCategories: [],
       expenseCategories: [],
@@ -154,7 +157,11 @@ async function advanceThroughSteps(user: ReturnType<typeof userEvent.setup>) {
   await user.type(screen.getByLabelText(/الرصيد الافتتاحي/), '2,500.75');
   await user.clear(screen.getByLabelText(/نسبة الضريبة/));
   await user.type(screen.getByLabelText(/نسبة الضريبة/), '14');
-  await user.click(screen.getByRole('checkbox', { name: /إنستاباي/ }));
+  for (const methodName of ['نقدي', 'بطاقة بنكية', 'إنستاباي', 'محفظة إلكترونية', 'تحويل بنكي']) {
+    const method = screen.getByRole('checkbox', { name: new RegExp(methodName) });
+    expect(method).toBeChecked();
+    expect(method).toBeDisabled();
+  }
   await user.click(screen.getByRole('button', { name: '+ إضافة خطة اشتراك أولية' }));
   await user.type(screen.getByLabelText('كود الخطة'), 'monthly');
   await user.type(screen.getByLabelText('اسم الخطة'), 'اشتراك شهري');
@@ -165,7 +172,7 @@ async function advanceThroughSteps(user: ReturnType<typeof userEvent.setup>) {
   expect(await screen.findByRole('heading', { name: 'حماية البيانات والنسخة الأولى', level: 2 })).toBeInTheDocument();
   expect(await screen.findByText('قاعدة البيانات سليمة وجاهزة.')).toBeInTheDocument();
   await user.click(screen.getByText('عرض التفاصيل الفنية'));
-  expect(await screen.findByText('Schema v7 / v7')).toBeInTheDocument();
+  expect(await screen.findByText('Schema v8 / v8')).toBeInTheDocument();
   await user.click(screen.getByText('تغيير مجلد النسخ الاحتياطية'));
   await user.click(screen.getByRole('button', { name: 'استعراض المجلدات' }));
   expect(screen.getByLabelText('مجلد النسخ الاحتياطية')).toHaveValue('D:\\GymBackups');
@@ -208,7 +215,7 @@ describe('FirstRunWizard UI', () => {
       finance: {
         openingBalanceMinor: 250075,
         defaultTaxBps: 1400,
-        paymentMethodCodes: ['cash', 'instapay'],
+        paymentMethodCodes: ['cash', 'card', 'instapay', 'wallet', 'bank_transfer'],
         initialPlans: [{ code: 'MONTHLY', name: 'اشتراك شهري', kind: 'monthly', priceMinor: 80000 }],
       },
       database: { backupDirectory: 'D:\\GymBackups', confirmedLocalOnlyDatabase: true },

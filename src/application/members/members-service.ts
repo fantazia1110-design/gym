@@ -14,6 +14,7 @@ type MemberFields = {
   fullName: string;
   fullNameEn: string | null;
   phone: string;
+  barcode?: string | null;
   phoneAlt: string | null;
   email: string | null;
   birthDate: string | null;
@@ -34,6 +35,7 @@ function toDto(row: typeof members.$inferSelect): MemberDto {
     fullName: row.fullName,
     fullNameEn: row.fullNameEn,
     phone: row.phone,
+    barcode: row.externalBarcode,
     phoneAlt: row.phoneAlt,
     email: row.email,
     birthDate: row.birthDate,
@@ -70,7 +72,7 @@ export class MembersService {
       const normalized = normalizeSearchText(query);
       const phoneDigits = digitsOnly(query);
       const pattern = `%${normalized || query}%`;
-      const clauses = [like(members.searchNorm, pattern), like(sql`lower(${members.memberNo})`, `%${query.toLowerCase()}%`)];
+      const clauses = [like(members.searchNorm, pattern), like(sql`lower(${members.memberNo})`, `%${query.toLowerCase()}%`), eq(members.externalBarcode, query)];
       if (phoneDigits) clauses.push(like(members.phoneNorm, `%${phoneDigits}%`));
       filters.push(or(...clauses)!);
     }
@@ -249,7 +251,11 @@ export class MembersService {
     if (!phone) throw new AppError('VALIDATION_ERROR', 'Enter a valid phone number.', { fields: [{ path: 'phone', message: 'Invalid phone number.' }] });
     const phoneAlt = fields.phoneAlt ? normalizePhoneForEgypt(fields.phoneAlt)?.national ?? fields.phoneAlt.trim() : null;
     const id = newId();
+    const externalBarcode = fields.barcode?.trim() || null;
     return this.runtime.db.tx((tx) => {
+      if (externalBarcode && tx.select({ id: members.id }).from(members).where(eq(members.externalBarcode, externalBarcode)).get()) {
+        throw new AppError('VALIDATION_ERROR', 'This barcode is already assigned to another member.', { fields: [{ path: 'barcode', message: 'Barcode must be unique.' }] });
+      }
       const occupiedMemberNumbers = new Set(tx.select({ memberNo: members.memberNo }).from(members).all().map((row) => row.memberNo));
       const deletedMemberAudits = tx.select({ beforeJson: auditLogs.beforeJson }).from(auditLogs)
         .where(and(eq(auditLogs.action, 'members.delete'), eq(auditLogs.entityType, 'member')))
@@ -271,7 +277,7 @@ export class MembersService {
       const now = this.runtime.nowIso();
       const values = {
         id, memberNo, fullName: fields.fullName.trim(), fullNameEn: fields.fullNameEn?.trim() || null,
-        phone: phone.national, phoneAlt, phoneNorm: `${digitsOnly(phone.national)} ${phone.e164.replace(/\D/g, '')}`,
+        phone: phone.national, barcode: memberNo, externalBarcode, phoneAlt, phoneNorm: `${digitsOnly(phone.national)} ${phone.e164.replace(/\D/g, '')}`,
         email: fields.email?.trim().toLowerCase() || null, birthDate: fields.birthDate, gender: fields.gender,
         address: fields.address?.trim() || null, joinDate: fields.joinDate, status: fields.status,
         emergencyContactName: fields.emergencyContactName?.trim() || null,
@@ -279,7 +285,7 @@ export class MembersService {
         emergencyContactRelation: fields.emergencyContactRelation?.trim() || null,
         notes: fields.notes?.trim() || null,
         searchNorm: buildMemberSearchNorm(memberSearchParts({ ...fields, phone: phone.national, phoneAlt })),
-        barcode: memberNo, qrCode: `gym-member:${id}`,
+        qrCode: memberNo,
         createdBy: actor.userId, updatedBy: actor.userId, createdAt: now, updatedAt: now,
       };
       tx.insert(members).values(values).run();
@@ -296,13 +302,18 @@ export class MembersService {
     const phone = normalizePhoneForEgypt(fields.phone);
     if (!phone) throw new AppError('VALIDATION_ERROR', 'Enter a valid phone number.', { fields: [{ path: 'phone', message: 'Invalid phone number.' }] });
     const phoneAlt = fields.phoneAlt ? normalizePhoneForEgypt(fields.phoneAlt)?.national ?? fields.phoneAlt.trim() : null;
+    const externalBarcode = fields.barcode?.trim() || null;
     return this.runtime.db.tx((tx) => {
       const before = tx.select().from(members).where(eq(members.id, id)).get();
       if (!before) throw new AppError('NOT_FOUND', 'Member record was not found.');
+      if (externalBarcode && tx.select({ id: members.id }).from(members).where(and(eq(members.externalBarcode, externalBarcode), sql`${members.id} <> ${id}`)).get()) {
+        throw new AppError('VALIDATION_ERROR', 'This barcode is already assigned to another member.', { fields: [{ path: 'barcode', message: 'Barcode must be unique.' }] });
+      }
       const now = this.runtime.nowIso();
       const updateValues = {
         fullName: fields.fullName.trim(), fullNameEn: fields.fullNameEn?.trim() || null,
         phone: phone.national, phoneAlt,
+        externalBarcode: fields.barcode?.trim() || null,
         phoneNorm: `${digitsOnly(phone.national)} ${phone.e164.replace(/\D/g, '')}`,
         email: fields.email?.trim().toLowerCase() || null,
         birthDate: fields.birthDate, gender: fields.gender, address: fields.address?.trim() || null,

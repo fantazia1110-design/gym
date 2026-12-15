@@ -42,7 +42,7 @@ function makeInfo(completed: boolean): BootstrapInfoDto {
       hasOwner: completed,
       pendingFirstBackup: false,
       nextStep: completed ? 5 : 1,
-      database: { currentVersion: 7, latestVersion: 7, upToDate: true, integrityOk: true, foreignKeysOk: true },
+      database: { currentVersion: 8, latestVersion: 8, upToDate: true, integrityOk: true, foreignKeysOk: true },
       firstVerifiedBackupId: completed ? 'b-1' : null,
     },
     defaultBackupDir: '/backups',
@@ -343,7 +343,7 @@ describe('Modern design system primitives & shell integrity', () => {
         }
         if (cmd === 'attendance.list') return ok([...attendanceEntries]);
         if (cmd === 'attendance.checkIn') {
-          if (String(payload?.['lookup']).startsWith('GMB-INVALID')) return ok({ allowed: false, reasonCode: 'INVALID_BARCODE', messageAr: 'الباركود غير صالح.', messageEn: 'Invalid barcode.' });
+          if (String(payload?.['lookup']).startsWith('INVALID-CODE-')) return ok({ allowed: false, reasonCode: 'INVALID_BARCODE', messageAr: 'الباركود غير صالح.', messageEn: 'Invalid barcode.' });
           const member = memberRecords[0]!;
           const entry: AttendanceEntryDto = { id: `attendance-ui-${attendanceEntries.length + 1}`, memberId: member.id, memberName: member.fullName, memberNo: member.memberNo, membershipId: 'membership-ui', checkInAt: '2026-12-10T12:00:00.000Z', checkOutAt: null, businessDate: '2026-12-10', method: String(payload?.['method'] ?? 'search'), durationMinutes: null, isManualOverride: false };
           attendanceEntries.unshift(entry);
@@ -376,7 +376,7 @@ describe('Modern design system primitives & shell integrity', () => {
             id: `membership-ui-${sequence}`, membershipNo: `SUB-${String(sequence).padStart(6, '0')}`, memberId: member.id, memberName: member.fullName,
             planId: plan.id, planName: plan.name, startDate: '2026-12-10', endDate: '2027-01-09',
             totalVisits: null, usedVisits: 0, lifecycle: 'active', status: 'active', totalAmountMinor: plan.priceMinor,
-            paidAmountMinor: 0, invoiceId: 'invoice-ui', createdAt: '2026-12-10T10:00:00Z', qrPayload: null, barcodeValue: 'GMB-INITIAL0123456789ABCDEF0123456789ABCDEF0123456789', activeBarcodeId: 'barcode-ui',
+            paidAmountMinor: 0, invoiceId: 'invoice-ui', createdAt: '2026-12-10T10:00:00Z', qrPayload: null, barcodeValue: null, activeBarcodeId: null,
           };
           subscriptions.push(subscription);
           return ok(subscription);
@@ -447,14 +447,15 @@ describe('Modern design system primitives & shell integrity', () => {
     expect(within(activityTrend!).getByRole('listitem', { name: /حضور: .* جدد: .*/ })).toBeInTheDocument();
     expect(screen.getByText('مريم صلاح')).toBeInTheDocument();
     expect(screen.getByText(/متبقي .* يوم/)).toBeInTheDocument();
-    const dashboardLinks = screen.getByRole('navigation', { name: 'انتقال سريع للتفاصيل' });
-    expect(within(dashboardLinks).getByRole('button', { name: 'الحسابات والخزينة' })).toBeInTheDocument();
-    expect(within(dashboardLinks).getByRole('button', { name: 'التقارير والتحليلات' })).toBeInTheDocument();
+    expect(screen.queryByRole('navigation', { name: 'انتقال سريع للتفاصيل' })).not.toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'المؤشرات المالية' })).toBeInTheDocument();
     expect(screen.getByText('المقبوضات')).toBeInTheDocument();
     expect(screen.getByText('أرصدة غير محصلة')).toBeInTheDocument();
     expect(screen.getByText('صافي الحركة النقدية')).toBeInTheDocument();
-    const financeSection = screen.getByRole('heading', { name: 'المؤشرات المالية' }).closest('section');
+    const financeHeading = screen.getByRole('heading', { name: 'المؤشرات المالية' });
+    const trendHeading = screen.getByRole('heading', { name: 'اتجاه النشاط خلال آخر 14 يومًا' });
+    expect(financeHeading.compareDocumentPosition(trendHeading) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    const financeSection = financeHeading.closest('section');
     expect(financeSection?.querySelectorAll('.dashboard-stat')).toHaveLength(4);
     expect(screen.getByText(/منتهية: 0/)).toBeInTheDocument();
     const quickRanges = screen.getByRole('group', { name: 'فترات سريعة' });
@@ -488,9 +489,10 @@ describe('Modern design system primitives & shell integrity', () => {
     await user.click(screen.getByRole('button', { name: 'إضافة عضو' }));
     const addMemberDialog = screen.getByRole('dialog', { name: 'إضافة عضو جديد' });
     expect(within(addMemberDialog).getByText('يُنشأ كود العضوية تلقائيًا عند الحفظ.')).toBeInTheDocument();
-    for (const label of ['الاسم الكامل', 'الهاتف', 'هاتف إضافي', 'النوع', 'تاريخ التسجيل', 'الحالة', 'العنوان', 'ملاحظات داخلية']) {
+    for (const label of ['الاسم الكامل', 'الهاتف', 'النوع', 'تاريخ التسجيل', 'الحالة', 'العنوان', 'ملاحظات داخلية']) {
       expect(within(addMemberDialog).getByLabelText(label)).toBeInTheDocument();
     }
+    expect(within(addMemberDialog).queryByLabelText('هاتف إضافي')).not.toBeInTheDocument();
     const internalNotes = within(addMemberDialog).getByLabelText('ملاحظات داخلية');
     expect(internalNotes).toHaveAttribute('rows', '4');
     expect(internalNotes).toHaveClass('min-h-28');
@@ -512,7 +514,11 @@ describe('Modern design system primitives & shell integrity', () => {
     await user.click(screen.getByRole('option', { name: 'نشط' }));
     await user.type(screen.getByLabelText('الاسم الكامل'), 'مريم صلاح');
     await user.type(screen.getByLabelText('الهاتف'), '01001234567');
-    expect(within(addMemberDialog).getByText(/الإجمالي/)).toHaveTextContent('500.00');
+    const initialPaymentSummary = within(addMemberDialog).getByRole('group', { name: 'ملخص قيمة الاشتراك' });
+    expect(initialPaymentSummary).toHaveTextContent('إجمالي قيمة الاشتراك');
+    expect(initialPaymentSummary).toHaveTextContent('المدفوع الآن');
+    expect(initialPaymentSummary).toHaveTextContent('المبلغ المتبقي بعد الدفع');
+    expect(initialPaymentSummary).toHaveTextContent('500.00');
     await user.clear(within(addMemberDialog).getByLabelText('المبلغ المدفوع الآن'));
     await user.type(within(addMemberDialog).getByLabelText('المبلغ المدفوع الآن'), '100');
     const initialPaymentMethod = within(addMemberDialog).getByLabelText('طريقة الدفع');
@@ -522,28 +528,22 @@ describe('Modern design system primitives & shell integrity', () => {
     const initialPaymentCashbox = within(addMemberDialog).getByLabelText('الخزينة');
     await user.click(initialPaymentCashbox);
     await user.click(screen.getByRole('option', { name: 'الخزينة الرئيسية' }));
-    expect(within(addMemberDialog).getByText(/المتبقي/)).toHaveTextContent('400.00');
-    expect(within(addMemberDialog).queryByLabelText('اختر الرمز لبطاقة هذا العضو')).not.toBeInTheDocument();
+    expect(initialPaymentSummary).toHaveTextContent('400.00');
+    await user.type(within(addMemberDialog).getByLabelText('باركود العميل (اختياري)'), 'MY-OWN-CODE-001');
+    expect(within(addMemberDialog).getByRole('button', { name: 'امسح' })).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'حفظ' }));
-    const generatedMemberCard = await screen.findByRole('dialog', { name: 'بطاقة العضو' });
     const notificationRegion = await screen.findByRole('region', { name: 'الإشعارات' });
     expect(notificationRegion.parentElement).toHaveClass('fixed', 'z-[2147483000]');
+    expect(invokeMock).toHaveBeenCalledWith('members.create', expect.objectContaining({ fields: expect.objectContaining({ barcode: 'MY-OWN-CODE-001' }) }));
     expect(within(notificationRegion).getByRole('status')).toHaveTextContent('تم حفظ ملف العضو');
+    expect(within(notificationRegion).getByRole('status')).toHaveTextContent('إجمالي قيمة الاشتراك');
+    expect(within(notificationRegion).getByRole('status')).toHaveTextContent('المتبقي بعد الدفعة');
     await user.click(within(notificationRegion).getByRole('button', { name: 'إغلاق الإشعار' }));
     expect(screen.queryByRole('region', { name: 'الإشعارات' })).not.toBeInTheDocument();
-    expect(await within(generatedMemberCard).findByRole('img', { name: 'باركود العضو MEM-000001' })).toBeInTheDocument();
-    expect(within(generatedMemberCard).queryByRole('img', { name: 'رمز QR للعضو MEM-000001' })).not.toBeInTheDocument();
-    await user.click(within(generatedMemberCard).getByRole('button', { name: 'إلغاء' }));
     expect(await screen.findByText('مريم صلاح')).toBeInTheDocument();
     expect(screen.getByText('MEM-000001')).toBeInTheDocument();
     expect(invokeMock).toHaveBeenCalledWith('memberships.create', expect.objectContaining({ memberId: 'member-created-ui', planId: 'plan-ui-default' }));
     expect(invokeMock).toHaveBeenCalledWith('payments.collect', expect.objectContaining({ invoiceId: 'invoice-ui', amountMinor: 10000, paymentMethodId: 'cash-ui', cashboxId: 'cashbox-ui' }));
-    await user.click(screen.getByRole('button', { name: 'بطاقة العضو' }));
-    const memberCard = screen.getByRole('dialog', { name: 'بطاقة العضو' });
-    expect(await within(memberCard).findByRole('img', { name: 'باركود العضو MEM-000001' })).toBeInTheDocument();
-    expect(within(memberCard).queryByRole('img', { name: 'رمز QR للعضو MEM-000001' })).not.toBeInTheDocument();
-    expect(within(memberCard).getByText('امسح باركود رقم العضو للعثور عليه والتحقق من اشتراكه الساري.')).toBeInTheDocument();
-    await user.click(within(memberCard).getByRole('button', { name: 'إلغاء' }));
     const membersTable = screen.getByText('مريم صلاح').closest('table');
     expect(membersTable?.querySelector('thead th:nth-child(2)')).toHaveTextContent('العضو / الكود');
     const selectAllMembers = within(membersTable as HTMLElement).getByRole('checkbox', { name: 'تحديد كل الأعضاء المعروضين' });
@@ -584,32 +584,9 @@ describe('Modern design system primitives & shell integrity', () => {
     expect(screen.getAllByText('مريم صلاح').length).toBeGreaterThanOrEqual(1);
     const membershipRow = screen.getByText('SUB-000001', { selector: 'td' }).closest('tr') as HTMLElement;
     expect(within(membershipRow).getByText('نشط').closest('span')).toHaveAttribute('data-tone', 'success');
-    expect(within(membershipRow).getByRole('button', { name: 'إدارة البطاقة' })).toHaveAttribute('data-variant', 'primary');
-    expect(within(membershipRow).getAllByRole('button')).toHaveLength(2);
+    expect(within(membershipRow).queryByRole('button', { name: 'إدارة البطاقة' })).not.toBeInTheDocument();
+    expect(within(membershipRow).getAllByRole('button')).toHaveLength(1);
     expect(within(membershipRow).getByRole('button', { name: 'إلغاء الاشتراك' })).toHaveAttribute('data-variant', 'danger');
-    const initialBarcodeCard = screen.getByRole('dialog', { name: 'معاينة بطاقة العضوية' });
-    expect(await within(initialBarcodeCard).findByRole('img', { name: /باركود الاشتراك SUB-000002/ })).toBeInTheDocument();
-    const printMock = vi.spyOn(window, 'print').mockImplementation(() => undefined);
-    await user.click(within(initialBarcodeCard).getByRole('button', { name: /طباعة \/ إعادة طباعة/ }));
-    expect(printMock).toHaveBeenCalledOnce();
-    printMock.mockRestore();
-    await user.click(within(initialBarcodeCard).getByRole('button', { name: 'إلغاء' }));
-
-    await user.click(within(membershipRow).getByRole('button', { name: 'إدارة البطاقة' }));
-    const codeManager = screen.getByRole('dialog', { name: 'بطاقة الاشتراك' });
-    expect(within(codeManager).getByRole('region', { name: 'الباركود' })).toBeInTheDocument();
-    expect(within(codeManager).queryByRole('region', { name: 'QR' })).not.toBeInTheDocument();
-    await user.click(within(within(codeManager).getByRole('region', { name: 'الباركود' })).getByRole('button', { name: 'عرض / طباعة' }));
-    const barcodeCard = await screen.findByRole('dialog', { name: 'معاينة بطاقة العضوية' });
-    expect(await within(barcodeCard).findByRole('img', { name: /باركود الاشتراك SUB-000001/ })).toBeInTheDocument();
-    await user.click(within(barcodeCard).getByRole('button', { name: 'إلغاء' }));
-
-    await user.click(within(membershipRow).getByRole('button', { name: 'إدارة البطاقة' }));
-    const renewBarcodeDialog = screen.getByRole('dialog', { name: 'بطاقة الاشتراك' });
-    await user.click(within(renewBarcodeDialog).getByRole('button', { name: 'استبدال' }));
-    expect(invokeMock).toHaveBeenCalledWith('memberships.barcode.reissue', expect.objectContaining({ membershipId: 'membership-ui-1' }));
-    await user.click(within(screen.getByRole('dialog', { name: 'معاينة بطاقة العضوية' })).getByRole('button', { name: 'إلغاء' }));
-
     const refreshedMembershipRow = screen.getByText('SUB-000001', { selector: 'td' }).closest('tr') as HTMLElement;
     await user.click(within(refreshedMembershipRow).getByRole('button', { name: 'إلغاء الاشتراك' }));
     const membershipCancelDialog = screen.getByRole('dialog', { name: 'تأكيد إلغاء الاشتراك' });
@@ -621,15 +598,16 @@ describe('Modern design system primitives & shell integrity', () => {
 
     await user.click(within(nav).getByRole('button', { name: 'الحضور والانصراف' }));
     expect(await screen.findByRole('heading', { name: 'الحضور والانصراف' })).toBeInTheDocument();
-    await user.type(screen.getByLabelText('بحث العضو أو مسح الرمز'), 'GMB-INITIAL0123456789ABCDEF0123456789ABCDEF0123456789{Enter}');
-    expect(invokeMock).toHaveBeenCalledWith('attendance.checkIn', expect.objectContaining({ method: 'barcode', lookup: 'GMB-INITIAL0123456789ABCDEF0123456789ABCDEF0123456789' }));
+    expect(screen.getByRole('button', { name: 'قراءة الباركود بالكاميرا' })).toBeInTheDocument();
+    await user.type(screen.getByLabelText('بحث العضو أو مسح الرمز'), 'MY-OWN-CODE-001{Enter}');
+    expect(invokeMock).toHaveBeenCalledWith('attendance.checkIn', expect.objectContaining({ method: 'search', lookup: 'MY-OWN-CODE-001' }));
     expect(await screen.findByText('تم تسجيل الحضور')).toBeInTheDocument();
     expect(screen.getByText('داخل الجيم')).toBeInTheDocument();
     expect(screen.getByText('مدفوع جزئيًا')).toBeInTheDocument();
     expect(screen.getByText(/محفظة إلكترونية/)).toBeInTheDocument();
     expect(screen.getByText(/المبلغ المدفوع/)).toBeInTheDocument();
-    await user.type(screen.getByLabelText('بحث العضو أو مسح الرمز'), 'GMB-INVALID1234567890{Tab}');
-    expect(invokeMock).toHaveBeenCalledWith('attendance.checkIn', expect.objectContaining({ method: 'barcode', lookup: 'GMB-INVALID1234567890' }));
+    await user.type(screen.getByLabelText('بحث العضو أو مسح الرمز'), 'INVALID-CODE-001{Tab}');
+    expect(invokeMock).toHaveBeenCalledWith('attendance.checkIn', expect.objectContaining({ method: 'search', lookup: 'INVALID-CODE-001' }));
     expect((await screen.findAllByText('الباركود غير صالح.')).length).toBeGreaterThanOrEqual(1);
     expect(attendanceEntries).toHaveLength(1);
     await user.click(screen.getByRole('button', { name: 'تسجيل انصراف' }));
@@ -662,14 +640,16 @@ describe('Modern design system primitives & shell integrity', () => {
     await user.click(within(profileDialog).getByRole('button', { name: 'تجديد الاشتراك' }));
     const renewalDialog = await screen.findByRole('dialog', { name: 'اشتراك جديد' });
     expect(within(renewalDialog).getByLabelText('العضو')).toHaveAttribute('aria-valuetext', 'مريم صلاح · MEM-000001');
-    expect(within(renewalDialog).getByText(/الإجمالي/)).toHaveTextContent('500.00');
+    const renewalPaymentSummary = within(renewalDialog).getByRole('group', { name: 'ملخص قيمة الاشتراك' });
+    expect(renewalPaymentSummary).toHaveTextContent('إجمالي قيمة الاشتراك');
+    expect(renewalPaymentSummary).toHaveTextContent('المدفوع الآن');
+    expect(renewalPaymentSummary).toHaveTextContent('المبلغ المتبقي بعد الدفع');
+    expect(renewalPaymentSummary).toHaveTextContent('500.00');
     await user.clear(within(renewalDialog).getByLabelText('المبلغ المدفوع الآن'));
     await user.type(within(renewalDialog).getByLabelText('المبلغ المدفوع الآن'), '50');
     await user.click(within(renewalDialog).getByRole('button', { name: 'إنشاء الاشتراك والفاتورة' }));
     expect(invokeMock).toHaveBeenCalledWith('memberships.create', expect.objectContaining({ memberId: 'member-created-ui', planId: 'plan-ui-default' }));
     expect(invokeMock).toHaveBeenCalledWith('payments.collect', expect.objectContaining({ invoiceId: 'invoice-ui', amountMinor: 5000, paymentMethodId: 'cash-ui', cashboxId: 'cashbox-ui' }));
-    const renewedMembershipCard = await screen.findByRole('dialog', { name: 'معاينة بطاقة العضوية' });
-    await user.click(within(renewedMembershipCard).getByRole('button', { name: 'إلغاء' }));
 
     await user.click(within(nav).getByRole('button', { name: 'المدفوعات' }));
     expect(await screen.findByRole('heading', { name: 'المدفوعات والمستحقات' })).toBeInTheDocument();
@@ -757,16 +737,7 @@ describe('Modern design system primitives & shell integrity', () => {
     expect(await screen.findByText('تم حفظ إعدادات النسخ الاحتياطي')).toBeInTheDocument();
 
     await user.click(within(settingsNav).getByRole('button', { name: 'رموز الأعضاء' }));
-    const memberCodeModeSelect = await screen.findByLabelText('الرمز الذي يُنشأ ويُطبع');
-    expect(memberCodeModeSelect).toHaveTextContent('باركود فقط');
-    memberCodeSettingsUpdateUnavailable = true;
-    await user.click(screen.getByRole('button', { name: 'حفظ' }));
-    expect(await screen.findByText('يلزم إعادة تشغيل التطبيق')).toBeInTheDocument();
-    expect(screen.getByText(/أغلق التطبيق بالكامل ثم أعد تشغيله/)).toBeInTheDocument();
-    memberCodeSettingsUpdateUnavailable = false;
-    await user.click(screen.getByRole('button', { name: 'حفظ' }));
-    expect(invokeMock).toHaveBeenCalledWith('members.codeSettings.update', { sessionToken: 'tok-design-system', mode: 'barcode' });
-    expect(await screen.findByText('تم حفظ إعدادات الرموز')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'قراءة باركود العملاء' })).toBeInTheDocument();
 
     await user.click(within(settingsNav).getByRole('button', { name: 'اللغة' }));
     expect(screen.getByText('لغة الواجهة')).toBeInTheDocument();

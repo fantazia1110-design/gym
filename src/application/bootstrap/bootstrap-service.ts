@@ -362,14 +362,12 @@ export class BootstrapService {
           .run();
       }
 
-      const enabledMethods = new Set(payload.finance.paymentMethodCodes);
       const allMethods = tx.select().from(paymentMethods).all();
       for (const m of allMethods) {
-        const active = enabledMethods.has(m.code);
         tx.update(paymentMethods)
           .set({
-            isActive: active,
-            defaultCashboxId: active && m.kind === 'cash' ? MAIN_CASHBOX_ID : m.defaultCashboxId,
+            isActive: true,
+            defaultCashboxId: m.kind === 'cash' ? MAIN_CASHBOX_ID : m.defaultCashboxId,
             updatedAt: nowIso,
           })
           .where(eq(paymentMethods.id, m.id))
@@ -470,7 +468,7 @@ export class BootstrapService {
           cashboxId: MAIN_CASHBOX_ID,
           openingBalanceMinor: opening,
           openingEntryNo,
-          paymentMethods: [...enabledMethods],
+          paymentMethods: allMethods.map((method) => method.code),
           initialPlanCodes: payload.finance.initialPlans.map((p) => p.code),
           themeKey: theme.key,
           locale: payload.appearance.locale,
