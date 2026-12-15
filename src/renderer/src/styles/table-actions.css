@@ -21,21 +21,27 @@
   table[class] td {
     overflow-wrap: break-word;
     word-break: normal;
+    font-weight: 700;
+  }
+
+  table[class] :is(th, td) :not(svg):not(path) {
+    font-weight: 700;
   }
 
   /* Give the subscription ledger stable columns so headings and values never stack letter by letter. */
   table.membership-table {
     table-layout: fixed;
-    min-width: 78rem;
+    min-width: 90rem;
   }
 
-  table.membership-table :is(th, td):nth-child(1) { width: 9rem; }
-  table.membership-table :is(th, td):nth-child(2) { width: 12rem; }
+  table.membership-table :is(th, td):nth-child(1) { width: 4rem; }
+  table.membership-table :is(th, td):nth-child(2) { width: 10rem; }
   table.membership-table :is(th, td):nth-child(3) { width: 13rem; }
   table.membership-table :is(th, td):nth-child(4) { width: 12rem; }
-  table.membership-table :is(th, td):nth-child(5) { width: 8rem; }
+  table.membership-table :is(th, td):nth-child(5) { width: 14rem; }
   table.membership-table :is(th, td):nth-child(6) { width: 9rem; }
-  table.membership-table :is(th, td):nth-child(7) { width: 15rem; }
+  table.membership-table :is(th, td):nth-child(7) { width: 14rem; }
+  table.membership-table :is(th, td):nth-child(8) { width: 14rem; }
 
   table.membership-table tbody td:nth-child(1),
   table.membership-table tbody td:nth-child(4),
@@ -50,6 +56,7 @@
     flex: 0 1 auto;
     padding-inline: 0.65rem;
     font-size: var(--gym-font-size-small, 13px);
+    font-weight: 700;
     text-align: center;
     line-height: 1.25;
     white-space: normal;
