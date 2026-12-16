@@ -7,10 +7,15 @@ const root = path.resolve();
 describe('Windows NSIS installer presentation', () => {
   it('ships an Arabic-only RTL installer with legible copy and configured MUI contrast', () => {
     const packageJson = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')) as {
-      build: { nsis: { installerLanguages: string[]; include: string; warningsAsErrors: boolean } };
+      build: {
+        toolsets: { nsis: string };
+        nsis: { installerLanguages: string[]; include: string; warningsAsErrors: boolean };
+      };
     };
     const nsis = packageJson.build.nsis;
     const scriptPath = path.resolve(root, nsis.include);
+
+    expect(packageJson.build.toolsets.nsis).toBe('1.2.1');
     const script = fs.readFileSync(scriptPath, 'utf8').replace(/^\uFEFF/, '');
 
     expect(nsis.installerLanguages).toEqual(['ar_SA']);

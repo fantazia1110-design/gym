@@ -94,6 +94,9 @@
   "build": {
     "appId": "com.fantazia1110.gym",
     "productName": "GYMORA",
+    "toolsets": {
+      "nsis": "1.2.1"
+    },
     "directories": {
       "output": "release"
     },
