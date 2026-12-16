@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process';
-import { access, cp, copyFile, mkdtemp, rm } from 'node:fs/promises';
+import { access, cp, copyFile, mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
@@ -22,13 +22,26 @@ export async function withNativeNsisToolset(compilerPath, run) {
   await access(path.join(windowsDir, 'Bin', 'makensis.exe'));
   await access(path.join(bundleDir, 'elevate.exe'));
 
-  const stagedDir = await mkdtemp(path.join(os.tmpdir(), 'gymora-nsis-'));
+  const stagingRoot = await mkdtemp(path.join(os.tmpdir(), 'gymora-nsis-'));
+  const stagedDir = path.join(stagingRoot, 'compiler');
+  const pluginsDir = path.join(stagingRoot, 'resources', 'plugins');
   try {
     await cp(windowsDir, stagedDir, { recursive: true });
     await copyFile(path.join(bundleDir, 'elevate.exe'), path.join(stagedDir, 'elevate.exe'));
-    return await run({ ...process.env, ELECTRON_BUILDER_NSIS_DIR: stagedDir });
+
+    // NSIS already searches NSISDIR\\Plugins. Keep its compiler plugins in one
+    // place and expose them through electron-builder's explicit plugin path only.
+    await rm(path.join(stagedDir, 'Plugins'), { recursive: true, force: true });
+    await mkdir(path.dirname(pluginsDir), { recursive: true });
+    await cp(path.join(windowsDir, 'Plugins'), pluginsDir, { recursive: true });
+
+    return await run({
+      ...process.env,
+      ELECTRON_BUILDER_NSIS_DIR: stagedDir,
+      ELECTRON_BUILDER_NSIS_RESOURCES_DIR: path.dirname(pluginsDir),
+    });
   } finally {
-    await rm(stagedDir, { recursive: true, force: true });
+    await rm(stagingRoot, { recursive: true, force: true });
   }
 }
 
