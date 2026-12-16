@@ -1,5 +1,6 @@
 ﻿; GYMORA Arabic installer copy and contrast defaults.
 ; Electron-builder includes this file before the assisted installer pages are declared.
+!include LogicLib.nsh
 !ifndef MUI_RTL
   !define MUI_RTL
 !endif
