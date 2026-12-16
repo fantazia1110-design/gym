@@ -530,7 +530,10 @@ describe('Modern design system primitives & shell integrity', () => {
     await user.click(screen.getByRole('option', { name: 'الخزينة الرئيسية' }));
     expect(initialPaymentSummary).toHaveTextContent('400.00');
     await user.type(within(addMemberDialog).getByLabelText('باركود العميل (اختياري)'), 'MY-OWN-CODE-001');
-    expect(within(addMemberDialog).getByRole('button', { name: 'امسح' })).toBeInTheDocument();
+    await user.click(within(addMemberDialog).getByRole('button', { name: 'امسح' }));
+    const cameraDialog = await screen.findByRole('dialog', { name: 'قراءة الباركود بالكاميرا' });
+    expect(cameraDialog).toBeInTheDocument();
+    await user.click(within(cameraDialog).getByRole('button', { name: 'إغلاق' }));
     await user.click(screen.getByRole('button', { name: 'حفظ' }));
     const notificationRegion = await screen.findByRole('region', { name: 'الإشعارات' });
     expect(notificationRegion.parentElement).toHaveClass('fixed', 'z-[2147483000]');
