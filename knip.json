@@ -1,0 +1,14 @@
+{
+  "$schema": "https://unpkg.com/knip@6/schema.json",
+  "entry": [
+    "src/preload/index.ts",
+    "src/renderer/src/main.tsx",
+    "scripts/**/*.{ts,mts,mjs}",
+    "tests/**/*.{ts,tsx}"
+  ],
+  "project": [
+    "src/**/*.{ts,tsx,css}",
+    "scripts/**/*.{ts,mts,mjs}",
+    "tests/**/*.{ts,tsx}"
+  ]
+}

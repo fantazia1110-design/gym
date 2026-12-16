@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Check, HardDrive, ShieldCheck } from 'lucide-react';
+import { Check, ShieldCheck } from 'lucide-react';
 import type { ErrorPayload } from '@shared/errors';
 import type { BootstrapInfoDto, FirstRunResultDto, SetupPreflightDto } from '@shared/ipc/contracts';
 import { WIZARD_STEPS, firstRunPayloadSchema, type WizardStepNumber } from '@shared/setup/wizard';
@@ -63,20 +63,58 @@ export function FirstRunWizard({ info, onCompleted }: Props) {
   const { themeKey, density } = useTheme();
   const rootRef = useRef<HTMLDivElement>(null);
   const revealAfterStepRef = useRef(false);
-  const [step, setStep] = useState<WizardStepNumber>(1);
+  const [step, setStep] = useState<WizardStepNumber>(() => info.setup.pendingFirstBackup ? 4 : info.setup.nextStep === 'complete' ? 1 : info.setup.nextStep);
   const [form, setForm] = useState<WizardFormState>(() => createInitialWizardForm(info));
+  const [resumePassword, setResumePassword] = useState('');
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [globalError, setGlobalError] = useState<ErrorPayload | null>(null);
   const [busy, setBusy] = useState(false);
   const [preflight, setPreflight] = useState<SetupPreflightDto | null>(null);
   const [preflightBusy, setPreflightBusy] = useState(false);
+  const [backupPickerBusy, setBackupPickerBusy] = useState(false);
   const [completed, setCompleted] = useState<FirstRunResultDto | null>(null);
 
   const resuming = info.setup.pendingFirstBackup;
+  // Bootstrap can update while this wizard stays mounted (for example after setup was committed
+  // but its first backup failed). Resume mode must show step 4 even if local step state is stale.
+  const visibleStep: WizardStepNumber = resuming ? 4 : step;
   const patch = (p: Partial<WizardFormState>) => setForm((prev) => ({ ...prev, ...p }));
+  const patchResumePassword = (password: string) => {
+    setResumePassword(password);
+    if (errors.ownerPassword) {
+      setErrors((current) => {
+        const next = { ...current };
+        delete next.ownerPassword;
+        return next;
+      });
+      setGlobalError(null);
+    }
+  };
   const appearance = useMemo(() => ({ themeKey, locale, density }), [themeKey, locale, density]);
-  const progressPct = Math.round((step / WIZARD_STEPS.length) * 100);
-  const clubPreview = locale === 'ar' ? form.name.trim() || form.nameEn.trim() : form.nameEn.trim() || form.name.trim();
+  const progressPct = Math.round((visibleStep / WIZARD_STEPS.length) * 100);
+
+  const friendlyFieldError = (field: string, message: string): string => {
+    if (message === 'PASSWORD_MISMATCH') return t('setup.passwordMismatch');
+    if (field === 'username') return /start with a letter|3\.\.32 chars/i.test(message) ? t('setup.usernameRule') : t('setup.usernameInvalid');
+    if (field === 'password') {
+      const min = message.match(/(?:>=|at least)\s*(\d+)\s*characters?/i);
+      if (min) return t('setup.passwordMin', { count: min[1]! });
+      if (/exceed|at most|<=/i.test(message)) return t('setup.maxChars', { count: '128' });
+      return t('setup.fieldInvalid');
+    }
+    if (field === 'recoveryKeySaved') return t('setup.recoveryAckError');
+    const min = message.match(/(?:>=|at least)\s*(\d+)\s*characters?/i);
+    if (min) return t('setup.minChars', { count: min[1]! });
+    const max = message.match(/(?:<=|at most)\s*(\d+)\s*characters?/i);
+    if (max) return t('setup.maxChars', { count: max[1]! });
+    return locale === 'ar' ? t('setup.fieldInvalid') : message;
+  };
+
+  const friendlyServerFields = (target: WizardStepNumber, fields: Parameters<typeof mapServerStepFields>[1]) => {
+    const mapped = mapServerStepFields(target, fields);
+    return Object.fromEntries(Object.entries(mapped).map(([field, message]) => [field, friendlyFieldError(field, message)]));
+  };
+  const clubPreview = form.name.trim();
 
   // The scroll container is App's [data-app-scroll], not window: always open each step at its header,
   // unless we just jumped back to an earlier step to reveal a validation issue.
@@ -106,6 +144,19 @@ export function FirstRunWizard({ info, onCompleted }: Props) {
     }
   };
 
+  const chooseBackupDirectory = async () => {
+    setBackupPickerBusy(true);
+    setGlobalError(null);
+    try {
+      const directory = await callIpc('setup.chooseBackupDirectory', {});
+      if (directory) patch({ backupDirectory: directory });
+    } catch (error) {
+      setGlobalError(errorPayloadOf(error));
+    } finally {
+      setBackupPickerBusy(false);
+    }
+  };
+
   const runPreflight = async (): Promise<SetupPreflightDto | null> => {
     setPreflightBusy(true);
     setGlobalError(null);
@@ -122,9 +173,9 @@ export function FirstRunWizard({ info, onCompleted }: Props) {
   };
 
   useEffect(() => {
-    if (step === 4 && !preflight && !preflightBusy) void runPreflight();
+    if (visibleStep === 4 && !preflight && !preflightBusy) void runPreflight();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [step]);
+  }, [visibleStep]);
 
   if (completed) return <SetupComplete result={completed} onContinue={() => onCompleted(completed)} />;
 
@@ -137,7 +188,7 @@ export function FirstRunWizard({ info, onCompleted }: Props) {
     }
     const res = await callIpc('setup.validateStep', { step: target, data: built.data });
     if (!res.valid) {
-      setErrors(mapServerStepFields(target, res.fields));
+      setErrors(friendlyServerFields(target, res.fields));
       setGlobalError({ code: 'VALIDATION_ERROR', message: t('setup.validationFailed'), fields: res.fields });
       return false;
     }
@@ -170,6 +221,35 @@ export function FirstRunWizard({ info, onCompleted }: Props) {
     setBusy(true);
     setGlobalError(null);
     try {
+      if (resuming) {
+        const database = buildStepData(4, form, info, appearance);
+        if (Object.keys(database.errors).length > 0) {
+          setErrors(database.errors);
+          setGlobalError({ code: 'VALIDATION_ERROR', message: t('setup.validationFailed') });
+          return;
+        }
+        if (!resumePassword.trim()) {
+          setErrors({ ownerPassword: t('setup.resumePasswordRequired') });
+          setGlobalError({ code: 'VALIDATION_ERROR', message: t('setup.validationFailed') });
+          return;
+        }
+        const validation = await callIpc('setup.validateStep', { step: 4, data: database.data });
+        if (!validation.valid) {
+          setErrors(friendlyServerFields(4, validation.fields));
+          setGlobalError({ code: 'VALIDATION_ERROR', message: t('setup.validationFailed'), fields: validation.fields });
+          return;
+        }
+        if (!(await runPreflight())) return;
+        const result = await callIpc('setup.resumeFirstBackup', {
+          password: resumePassword,
+          ...(form.backupDirectory.trim() ? { backupDirectory: form.backupDirectory.trim() } : {}),
+          confirmedLocalOnlyDatabase: true,
+        });
+        resetAppScroll(rootRef.current);
+        setCompleted(result);
+        return;
+      }
+
       for (const s of [1, 2, 3, 4, 5] as const) {
         const built = buildStepData(s, form, info, appearance);
         if (Object.keys(built.errors).length > 0) {
@@ -180,7 +260,7 @@ export function FirstRunWizard({ info, onCompleted }: Props) {
         if (!res.valid) {
           jumpToIssue(
             s,
-            mapServerStepFields(s, res.fields),
+            friendlyServerFields(s, res.fields),
             { code: 'VALIDATION_ERROR', message: t('setup.validationFailed'), fields: res.fields },
           );
           return;
@@ -219,18 +299,26 @@ export function FirstRunWizard({ info, onCompleted }: Props) {
       let fieldErrors: Record<string, string> = {};
       if (error instanceof BridgeCallError && payload.fields && payload.fields.length > 0) {
         targetStep = payload.fields.map((f) => stepForServerPath(f.path)).find((s): s is WizardStepNumber => s !== null) ?? null;
-        if (targetStep) fieldErrors = mapServerStepFields(targetStep, payload.fields);
+        if (targetStep) fieldErrors = friendlyServerFields(targetStep, payload.fields);
       } else if (payload.code === 'WEAK_PASSWORD') {
         targetStep = 2;
-        fieldErrors = mapServerStepFields(2, payload.fields);
+        fieldErrors = payload.fields && payload.fields.length > 0
+          ? friendlyServerFields(2, payload.fields)
+          : { password: t('setup.passwordWeak') };
       } else if (payload.code === 'INVALID_CREDENTIALS') {
-        targetStep = 2;
-        fieldErrors = { password: payload.message };
+        targetStep = resuming ? 4 : 2;
+        fieldErrors = resuming
+          ? { ownerPassword: t('setup.resumePasswordMismatch') }
+          : { password: payload.message };
       } else if (payload.code === 'BACKUP_FAILED' || payload.code === 'BACKUP_VERIFICATION_FAILED') {
         targetStep = 4;
       }
-      if (targetStep) jumpToIssue(targetStep, fieldErrors, payload);
-      else {
+      if (targetStep) {
+        const shownPayload: ErrorPayload = resuming && payload.code === 'INVALID_CREDENTIALS'
+          ? { code: 'VALIDATION_ERROR', message: t('setup.validationFailed') }
+          : payload;
+        jumpToIssue(targetStep, fieldErrors, shownPayload);
+      } else {
         setGlobalError(payload);
         revealValidationIssue(rootRef);
       }
@@ -246,37 +334,33 @@ export function FirstRunWizard({ info, onCompleted }: Props) {
           <div className="flex min-w-0 items-center gap-3">
             <BrandLockup title={t('app.name')} size={34} />
             {clubPreview ? (
-              <span className="hidden max-w-44 truncate border-s border-[var(--gym-border)] ps-3 text-xs font-semibold text-[var(--gym-text-muted)] sm:block">
+              <span className="hidden max-w-44 whitespace-normal break-words border-s border-[var(--gym-border)] ps-3 text-xs font-semibold text-[var(--gym-text-muted)] sm:block">
                 {clubPreview}
               </span>
             ) : null}
           </div>
           <div className="flex items-center gap-2.5">
-            <span className="hidden items-center gap-1.5 text-[11px] font-medium text-[var(--gym-text-muted)] md:inline-flex">
-              <HardDrive aria-hidden="true" className="size-3.5 text-[var(--gym-success)]" />
-              <span>{t('setup.localOnlyShort')}</span>
-            </span>
             <LanguageToggle />
           </div>
         </header>
 
         {/* Single horizontal stepper (one accessible list across mobile & desktop). */}
         <div className="surface-card px-3 py-3 sm:px-4">
-          <div className="flex items-center justify-between gap-2 text-[11px] font-semibold text-[var(--gym-text-muted)]">
-            <span className="tabular-nums">{t('common.stepOf', { current: step, total: WIZARD_STEPS.length })}</span>
+          <div className="flex items-center justify-between gap-2 text-[0.8125rem] font-semibold text-[var(--gym-text-muted)]">
+            <span className="tabular-nums">{t('common.stepOf', { current: visibleStep, total: WIZARD_STEPS.length })}</span>
             <span dir="ltr" className="font-mono tabular-nums">{progressPct}%</span>
           </div>
           <ol aria-label={t('setup.title')} className="mt-2.5 grid grid-cols-5 gap-1 sm:gap-1.5">
             {WIZARD_STEPS.map((s) => {
-              const active = s.step === step;
-              const done = s.step < step;
+              const active = s.step === visibleStep;
+              const done = s.step < visibleStep;
               return (
                 <li key={s.key} className="min-w-0">
                   <button
                     type="button"
-                    disabled={s.step > step || busy}
+                    disabled={resuming || s.step > visibleStep || busy}
                     onClick={() => {
-                      if (s.step <= step) goToStep(s.step);
+                      if (!resuming && s.step <= visibleStep) goToStep(s.step);
                     }}
                     aria-current={active ? 'step' : undefined}
                     aria-label={t(STEP_TITLE_KEYS[s.step])}
@@ -302,7 +386,7 @@ export function FirstRunWizard({ info, onCompleted }: Props) {
                     >
                       {done ? <Check aria-hidden="true" className="size-3.5" /> : s.step}
                     </span>
-                    <span className={cn('w-full truncate text-[11px]', active ? 'font-bold' : 'font-medium')}>
+                    <span className={cn('w-full whitespace-normal break-words text-[0.8125rem]', active ? 'font-bold' : 'font-medium')}>
                       {t(STEP_SHORT_KEYS[s.step])}
                     </span>
                   </button>
@@ -323,36 +407,41 @@ export function FirstRunWizard({ info, onCompleted }: Props) {
         </div>
 
         <main className="flex min-w-0 flex-col gap-3">
-          {resuming && step !== 2 ? <Alert tone="warning" title={t('setup.resumeNotice')} /> : null}
+          {resuming ? <Alert tone="warning" title={t('setup.resumeNotice')} /> : null}
           {globalError ? (
-            <Alert tone="danger" title={globalError.code}>
-              <div>{globalError.message}</div>
+            <Alert tone="danger" title={globalError.code === 'VALIDATION_ERROR' ? t('setup.validationTitle') : globalError.code}>
+              <div>{globalError.code === 'VALIDATION_ERROR' ? t('setup.validationFailed') : globalError.message}</div>
             </Alert>
           ) : null}
 
           <div className="surface-card overflow-hidden">
             <div className="border-b border-[var(--gym-border)] px-4 py-3.5 sm:px-6">
-              <h2 className="text-lg font-bold">{t(STEP_TITLE_KEYS[step])}</h2>
-              <p className="mt-1 text-[0.82rem] leading-relaxed text-[var(--gym-text-muted)]">{t(STEP_DESC_KEYS[step])}</p>
+              <h2 className="text-lg font-bold">{t(STEP_TITLE_KEYS[visibleStep])}</h2>
+              <p className="mt-1 text-[0.82rem] leading-relaxed text-[var(--gym-text-muted)]">{t(STEP_DESC_KEYS[visibleStep])}</p>
             </div>
 
             <div className="density-pad">
-              <div key={step} data-wizard-step={step}>
-                {step === 1 ? <StepProfile form={form} patch={patch} errors={errors} info={info} /> : null}
-                {step === 2 ? <StepOwner form={form} patch={patch} errors={errors} resuming={resuming} /> : null}
-                {step === 3 ? <StepFinance form={form} patch={patch} errors={errors} info={info} /> : null}
-                {step === 4 ? (
+              <div key={visibleStep} data-wizard-step={visibleStep}>
+                {visibleStep === 1 ? <StepProfile form={form} patch={patch} errors={errors} info={info} /> : null}
+                {visibleStep === 2 ? <StepOwner form={form} patch={patch} errors={errors} resuming={resuming} /> : null}
+                {visibleStep === 3 ? <StepFinance form={form} patch={patch} errors={errors} info={info} /> : null}
+                {visibleStep === 4 ? (
                   <StepDatabase
                     form={form}
+                    resuming={resuming}
+                    resumePassword={resumePassword}
+                    onResumePasswordChange={patchResumePassword}
                     patch={patch}
                     errors={errors}
                     defaultBackupDir={info.defaultBackupDir}
                     preflight={preflight}
                     preflightBusy={preflightBusy}
+                    backupPickerBusy={backupPickerBusy}
+                    onChooseBackupDirectory={() => void chooseBackupDirectory()}
                     onRunPreflight={() => void runPreflight()}
                   />
                 ) : null}
-                {step === 5 ? <StepAppearance themes={info.catalogs.themes} /> : null}
+                {visibleStep === 5 ? <StepAppearance themes={info.catalogs.themes} /> : null}
               </div>
             </div>
           </div>
@@ -363,9 +452,9 @@ export function FirstRunWizard({ info, onCompleted }: Props) {
               type="button"
               variant="ghost"
               size="sm"
-              disabled={step === 1 || busy}
+              disabled={resuming || visibleStep === 1 || busy}
               onClick={() => {
-                if (step > 1) goToStep((step - 1) as WizardStepNumber);
+                if (visibleStep > 1) goToStep((visibleStep - 1) as WizardStepNumber);
               }}
             >
               <BackArrow className="size-4" />
@@ -375,10 +464,10 @@ export function FirstRunWizard({ info, onCompleted }: Props) {
             <div className="flex items-center gap-3">
               {busy || preflightBusy ? (
                 <span className="text-xs font-medium text-[var(--gym-text-muted)]">
-                  {step === 5 && busy ? t('common.saving') : t('common.loading')}
+                  {visibleStep === 5 && busy ? t('common.saving') : t('common.loading')}
                 </span>
               ) : null}
-              {step < 5 ? (
+              {visibleStep < 5 && !resuming ? (
                 <Button type="button" loading={busy || preflightBusy} onClick={() => void handleNext()}>
                   <span>{t('common.next')}</span>
                   <NextArrow className="size-4" />

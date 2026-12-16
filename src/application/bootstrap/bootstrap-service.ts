@@ -362,14 +362,12 @@ export class BootstrapService {
           .run();
       }
 
-      const enabledMethods = new Set(payload.finance.paymentMethodCodes);
       const allMethods = tx.select().from(paymentMethods).all();
       for (const m of allMethods) {
-        const active = enabledMethods.has(m.code);
         tx.update(paymentMethods)
           .set({
-            isActive: active,
-            defaultCashboxId: active && m.kind === 'cash' ? MAIN_CASHBOX_ID : m.defaultCashboxId,
+            isActive: true,
+            defaultCashboxId: m.kind === 'cash' ? MAIN_CASHBOX_ID : m.defaultCashboxId,
             updatedAt: nowIso,
           })
           .where(eq(paymentMethods.id, m.id))
@@ -434,6 +432,15 @@ export class BootstrapService {
       this.upsertSetting(tx, 'system.locale', payload.appearance.locale, 'string', ownerId, nowIso);
       this.upsertSetting(tx, 'system.theme_key', theme.key, 'string', ownerId, nowIso);
       this.upsertSetting(tx, 'system.density', payload.appearance.density, 'string', ownerId, nowIso);
+      const backupDirectory = payload.database.backupDirectory?.trim();
+      this.upsertSetting(
+        tx,
+        'system.backup_directory',
+        backupDirectory ? path.resolve(backupDirectory) : '',
+        'string',
+        ownerId,
+        nowIso,
+      );
       this.upsertSetting(tx, 'system.setup_step', 'awaiting_first_backup', 'string', ownerId, nowIso);
 
       for (const [key, value] of [
@@ -461,7 +468,7 @@ export class BootstrapService {
           cashboxId: MAIN_CASHBOX_ID,
           openingBalanceMinor: opening,
           openingEntryNo,
-          paymentMethods: [...enabledMethods],
+          paymentMethods: allMethods.map((method) => method.code),
           initialPlanCodes: payload.finance.initialPlans.map((p) => p.code),
           themeKey: theme.key,
           locale: payload.appearance.locale,
@@ -505,6 +512,100 @@ export class BootstrapService {
       ownerUsername: payload.owner.username.trim(),
       recoveryKey,
       recoveryKeyAlreadyIssued: recoveryKey === null,
+      setupCompletedAt: completedAt,
+      preflight,
+      backup,
+    };
+  }
+
+  /** Retry only the first verified backup after the initial setup transaction already committed. */
+  async resumeFirstBackup(input: {
+    password: string;
+    backupDirectory?: string;
+    confirmedLocalOnlyDatabase: true;
+  }): Promise<FirstRunCompletionResult> {
+    const profile = this.db.orm.select().from(gymProfile).where(eq(gymProfile.id, 'main')).get();
+    const owner = this.findOwner();
+    if (!profile || profile.setupCompletedAt || !owner) {
+      throw new AppError('STATE_CONFLICT', 'There is no pending first backup to resume.');
+    }
+    if (!input.confirmedLocalOnlyDatabase) {
+      throw new AppError('VALIDATION_ERROR', 'Confirm the local database notice before retrying the first backup.');
+    }
+
+    const passwordMatches = await verifyPassword(owner.passwordHash, input.password);
+    if (!passwordMatches) {
+      throw new AppError('INVALID_CREDENTIALS', 'Owner password does not match the pending setup account.');
+    }
+
+    const savedDirectoryRow = this.db.orm
+      .select({ valueJson: appSettings.valueJson })
+      .from(appSettings)
+      .where(eq(appSettings.key, 'system.backup_directory'))
+      .get();
+    let savedDirectory = '';
+    if (savedDirectoryRow) {
+      try {
+        const value: unknown = JSON.parse(savedDirectoryRow.valueJson);
+        if (typeof value === 'string') savedDirectory = value.trim();
+      } catch {
+        // Invalid persisted preference falls through to the explicit path supplied by the user.
+      }
+    }
+    const directory = input.backupDirectory?.trim() || savedDirectory;
+    if (!directory) {
+      throw new AppError('VALIDATION_ERROR', 'Choose a destination for the first verified backup.');
+    }
+
+    const preflight = this.preflight();
+    const ownerActor: Actor = {
+      userId: owner.id,
+      username: owner.username,
+      displayName: owner.displayName,
+      roleId: 'role-owner',
+      roleKey: 'owner',
+      permissions: new Set(),
+      sessionId: null,
+      source: 'system',
+    };
+    const nowIso = this.now().toISOString();
+    this.db.tx((tx) => {
+      this.upsertSetting(tx, 'system.backup_directory', path.resolve(directory), 'string', owner.id, nowIso);
+      this.upsertSetting(tx, 'system.setup_step', 'awaiting_first_backup', 'string', owner.id, nowIso);
+    });
+
+    const backup = await this.backups.createVerifiedBackup({
+      directory: path.resolve(directory),
+      triggerType: 'first_run',
+      actor: ownerActor,
+      note: 'First-run baseline backup retry',
+      pin: true,
+      now: () => this.now(),
+    });
+    const completedAt = this.now().toISOString();
+    const postHealth = this.db.checkIntegrity(false);
+    if (!postHealth.integrityOk || !postHealth.foreignKeysOk) {
+      throw new AppError('INTEGRITY_ERROR', 'Live database failed post-backup health check; setup remains pending.');
+    }
+    this.db.tx((tx) => {
+      tx.update(gymProfile).set({ setupCompletedAt: completedAt, updatedAt: completedAt }).where(eq(gymProfile.id, 'main')).run();
+      this.upsertSetting(tx, 'system.first_backup_id', backup.recordId, 'string', owner.id, completedAt);
+      this.upsertSetting(tx, 'system.setup_step', 'complete', 'string', owner.id, completedAt);
+      this.runtime.audit(tx, ownerActor, {
+        action: 'setup.completed',
+        entityType: 'gym_profile',
+        entityId: 'main',
+        summaryAr: 'اكتمل الإعداد الأول بنجاح مع نسخة احتياطية موثّقة',
+        summaryEn: 'First-run setup completed with verified baseline backup',
+        after: { setupCompletedAt: completedAt, firstBackupId: backup.recordId, backupSha256: backup.sha256, resumed: true },
+      });
+    });
+
+    return {
+      ownerUserId: owner.id,
+      ownerUsername: owner.username,
+      recoveryKey: null,
+      recoveryKeyAlreadyIssued: true,
       setupCompletedAt: completedAt,
       preflight,
       backup,

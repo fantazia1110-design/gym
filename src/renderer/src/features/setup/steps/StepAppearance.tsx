@@ -3,14 +3,14 @@ import { CheckCircle2, Contrast, Moon, Sun } from 'lucide-react';
 import { getBuiltInTheme, type DensityKey } from '@shared/design-tokens';
 import type { Locale } from '@shared/i18n/messages';
 import type { ThemeOptionDto } from '@shared/ipc/contracts';
-import { Field, FormSection, SelectInput } from '@renderer/components/ui';
+import { Checkbox, Field, FormSection, SelectInput } from '@renderer/components/ui';
 import { useI18n } from '@renderer/i18n/I18nProvider';
 import { cn } from '@renderer/lib/cn';
 import { useTheme } from '@renderer/theme/ThemeProvider';
 
 export function StepAppearance({ themes }: { themes: ThemeOptionDto[] }) {
   const { t, locale, setLocale } = useI18n();
-  const { themeKey, density, setThemeKey, setDensity } = useTheme();
+  const { themeKey, density, setThemeKey, setDensity, mouseEffectsEnabled, setMouseEffectsEnabled } = useTheme();
 
   return (
     <div className="space-y-5">
@@ -35,7 +35,7 @@ export function StepAppearance({ themes }: { themes: ThemeOptionDto[] }) {
       <div className="space-y-3 border-t border-[var(--gym-border)] pt-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h3 className="text-[0.85rem] font-bold">{t('setup.theme')}</h3>
-          <span className="text-[11px] text-[var(--gym-text-muted)]">{t('setup.appearanceLiveHint')}</span>
+          <span className="text-[0.8125rem] text-[var(--gym-text-muted)]">{t('setup.appearanceLiveHint')}</span>
         </div>
 
         <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3" role="radiogroup" aria-label={t('setup.theme')}>
@@ -76,8 +76,8 @@ export function StepAppearance({ themes }: { themes: ThemeOptionDto[] }) {
                   <span className="h-3 flex-1 rounded-[3px] bg-[var(--sw-accent)]" />
                 </span>
                 <span className="min-w-0 flex-1">
-                  <span className="block truncate text-[0.82rem] font-semibold">{locale === 'ar' ? opt.nameAr : opt.name}</span>
-                  <span className="mt-0.5 flex items-center gap-1 text-[11px] text-[var(--gym-text-muted)]">
+                  <span className="block whitespace-normal break-words text-[0.82rem] font-semibold">{locale === 'ar' ? opt.nameAr : opt.name}</span>
+                  <span className="mt-0.5 flex items-center gap-1 text-[0.8125rem] text-[var(--gym-text-muted)]">
                     <ModeIcon aria-hidden="true" className="size-3 shrink-0" />
                     <span>{t(opt.mode === 'dark' ? 'theme.mode.dark' : 'theme.mode.light')}</span>
                   </span>
@@ -87,6 +87,14 @@ export function StepAppearance({ themes }: { themes: ThemeOptionDto[] }) {
             );
           })}
         </div>
+
+        <Checkbox
+          framed
+          checked={mouseEffectsEnabled}
+          label={t('home.mouseEffects')}
+          description={t('home.mouseEffectsHint')}
+          onChange={(event) => setMouseEffectsEnabled(event.currentTarget.checked)}
+        />
       </div>
     </div>
   );

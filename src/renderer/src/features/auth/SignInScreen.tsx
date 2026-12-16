@@ -9,7 +9,6 @@ import {
   LogIn,
   Printer,
   RotateCcw,
-  ShieldCheck,
   UserRound,
 } from 'lucide-react';
 import type { ErrorPayload } from '@shared/errors';
@@ -57,6 +56,7 @@ export function SignInScreen({
   const [mode, setMode] = useState<'login' | 'recover'>('login');
   const [username, setUsername] = useState(initialUsername);
   const [password, setPassword] = useState('');
+  const [rememberMe, setRememberMe] = useState(true);
   const [showPassword, setShowPassword] = useState(false);
   const [recoveryKey, setRecoveryKey] = useState('');
   const [newPassword, setNewPassword] = useState('');
@@ -89,7 +89,7 @@ export function SignInScreen({
     try {
       const result = locked
         ? await callIpc('auth.unlock', { sessionToken: locked.token, password })
-        : await callIpc('auth.login', { username, password });
+        : await callIpc('auth.login', { username, password, remember: rememberMe });
       setPassword('');
       onAuthenticated(result);
     } catch (err) {
@@ -182,6 +182,15 @@ export function SignInScreen({
             </div>
           ) : mode === 'login' ? (
             <form className="space-y-4" onSubmit={(e) => void submitLogin(e)} noValidate>
+              {!locked && info.setup.setupCompleted ? (
+                <div className="soft-panel flex items-start gap-3 px-3.5 py-3">
+                  <UserRound aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-[var(--gym-primary-text)]" />
+                  <div className="space-y-0.5">
+                    <p className="text-sm font-bold">{t('auth.localDataFound')}</p>
+                    <p className="text-xs leading-relaxed text-[var(--gym-text-muted)]">{t('auth.returningHint')}</p>
+                  </div>
+                </div>
+              ) : null}
               <div className="space-y-1">
                 <h2 className="text-xl font-bold">{locked ? t('auth.lockedTitle') : t('auth.title')}</h2>
                 <p className="text-xs leading-relaxed text-[var(--gym-text-muted)]">
@@ -195,8 +204,8 @@ export function SignInScreen({
                     {initialsOf(locked.displayName)}
                   </span>
                   <div className="min-w-0 flex-1">
-                    <div className="truncate text-sm font-bold">{locked.displayName}</div>
-                    <div dir="ltr" className="truncate text-start font-mono text-xs text-[var(--gym-text-muted)]">{locked.username}</div>
+                    <div className="whitespace-normal break-words text-sm font-bold">{locked.displayName}</div>
+                    <div dir="ltr" className="whitespace-normal break-all text-start font-mono text-xs text-[var(--gym-text-muted)]">{locked.username}</div>
                   </div>
                   <LockKeyhole aria-hidden="true" className="size-4 shrink-0 text-[var(--gym-warning)]" />
                 </div>
@@ -243,6 +252,21 @@ export function SignInScreen({
                   </Button>
                 </div>
               </Field>
+
+              {!locked ? (
+                <label className="flex cursor-pointer items-start gap-2.5 rounded-lg border border-[var(--gym-border)] bg-[var(--gym-surface-alt)] px-3 py-2.5 text-xs">
+                  <input
+                    type="checkbox"
+                    className="gym-checkbox mt-0.5"
+                    checked={rememberMe}
+                    onChange={(event) => setRememberMe(event.currentTarget.checked)}
+                  />
+                  <span className="space-y-0.5">
+                    <span className="block font-semibold text-[var(--gym-text)]">{t('auth.rememberMe')}</span>
+                    <span className="block leading-relaxed text-[var(--gym-text-muted)]">{t('auth.rememberMeHint')}</span>
+                  </span>
+                </label>
+              ) : null}
 
               {error ? (
                 <Alert tone="danger" title={error.code}>
@@ -374,12 +398,6 @@ export function SignInScreen({
           )}
         </Card>
 
-        <p className="no-print flex flex-wrap items-center justify-center gap-x-2 gap-y-1 text-center text-[11px] text-[var(--gym-text-muted)]">
-          <ShieldCheck aria-hidden="true" className="size-3.5 text-[var(--gym-success)]" />
-          <span>{t('setup.localStatusLine')}</span>
-          <span aria-hidden="true">·</span>
-          <bdi dir="ltr" className="font-mono">Schema v{info.setup.database.currentVersion}</bdi>
-        </p>
       </div>
     </div>
   );

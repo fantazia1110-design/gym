@@ -5,6 +5,7 @@ import { createMainServices, createResilientCommandHandlers, type MainServices }
 import { dispatchIpcCommand, type CommandHandlers } from '../src/main/ipc/router';
 import { resolveRuntimePaths, type RuntimePaths } from '../src/main/runtime-paths';
 import { sidecarPathFor } from '../src/shared/backup/manifest';
+import { createPreviewSessionVault } from './preview-session-vault';
 import { toErrorPayload, type ErrorPayload } from '../src/shared/errors';
 import { IPC_PAYLOAD_MAX_CHARS } from '../src/shared/ipc/contracts';
 
@@ -109,6 +110,7 @@ export async function createPreviewRuntime(options: {
 }): Promise<PreviewRuntime> {
   const root = assertIsolatedPreviewRoot(path.join(options.repoRoot, PREVIEW_RELATIVE_ROOT), options.repoRoot);
   let services: MainServices | null = null;
+  const rememberedSessionVault = createPreviewSessionVault(path.join(root, 'remembered-session.enc'));
   let startupError: ErrorPayload | null = null;
   let activePaths: RuntimePaths | null = null;
   let queue: Promise<unknown> = Promise.resolve();
@@ -129,6 +131,9 @@ export async function createPreviewRuntime(options: {
       const svc = await createMainServices(paths, {
         appVersion: options.appVersion ?? '1.0.0-browser-trial',
         migrationsDir: options.migrationsDir,
+        platform: 'browser-preview',
+        allowPreviewLogin: true,
+        rememberedSessionVault,
       });
       services = svc;
       startupError = null;
@@ -182,6 +187,19 @@ export async function createPreviewRuntime(options: {
             : null,
           ...(startupError ? { startupError } : {}),
         });
+        return;
+      }
+
+      if (method === 'POST' && url.pathname === '/session') {
+        if (!isSameOriginMutation(req)) {
+          sendJson(res, 403, { error: 'Cross-origin preview session request rejected.' });
+          return;
+        }
+        if (!services) {
+          sendJson(res, 503, { error: 'Preview services are unavailable.' });
+          return;
+        }
+        sendJson(res, 200, services.previewLogin());
         return;
       }
 

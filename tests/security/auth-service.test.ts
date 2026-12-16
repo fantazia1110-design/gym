@@ -6,6 +6,7 @@ import { asc, eq } from 'drizzle-orm';
 import { createMainServices, type MainServices } from '../../src/main/service-container';
 import { resolveRuntimePaths } from '../../src/main/runtime-paths';
 import { AuthService, fingerprintSessionToken } from '../../src/application/auth/auth-service';
+import type { RememberedSessionVault } from '../../src/main/remembered-session-vault';
 import { auditLogs, sessions, userPermissions, users } from '../../src/db/schema';
 import { AppError } from '../../src/shared/errors';
 import { hashPassword } from '../../src/security/password';
@@ -118,6 +119,73 @@ describe('P05 core — AuthService sessions, throttling, lock/unlock, one-time r
     const chain = verifyAuditChain(h.svc.db.orm.select().from(auditLogs).orderBy(asc(auditLogs.seq)).all());
     expect(chain.valid).toBe(true);
     expect(chain.checked).toBeGreaterThanOrEqual(5);
+  });
+
+  it('restores an opted-in remembered session and clears it on logout', async () => {
+    let savedToken: string | null = null;
+    const vault: RememberedSessionVault = {
+      read: () => savedToken,
+      write: (token) => { savedToken = token; },
+      clear: () => { savedToken = null; },
+    };
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'gym-auth-remembered-test-'));
+    roots.push(root);
+    const paths = resolveRuntimePaths({
+      platform: process.platform,
+      appDataDir: path.join(root, 'appdata'),
+      userHomeDir: path.join(root, 'home'),
+      installDir: path.join(root, 'install'),
+      env: { GYM_DATA_DIR: path.join(root, 'data'), GYM_BACKUP_DIR: path.join(root, 'backups') },
+    });
+    let nowMs = T0;
+    const options = {
+      appVersion: '1.0.0-test', migrationsDir, now: () => new Date(nowMs), rememberedSessionVault: vault,
+    };
+    let svc = await createMainServices(paths, options);
+    services.push(svc);
+    await svc.bootstrap.completeFirstRun(testFirstRunPayload(paths.backupDir));
+
+    const login = await svc.handlers['auth.login']({ username: 'gym.owner', password: TEST_OWNER_PASSWORD, remember: true });
+    expect(savedToken).toBe(login.token);
+    expect(login.session.expiresAt).toBe('9999-12-31T23:59:59.999Z');
+    expect(svc.db.orm.select().from(sessions).where(eq(sessions.id, login.session.id)).get()?.persistent).toBe(true);
+    svc.close();
+    services.splice(services.indexOf(svc), 1);
+    nowMs += 100 * 24 * 60 * 60 * 1000;
+    svc = await createMainServices(paths, options);
+    services.push(svc);
+
+    const restored = svc.handlers['auth.restoreRemembered']({});
+    expect(restored?.token).toBe(login.token);
+    expect(restored?.user.username).toBe('gym.owner');
+    expect(restored?.session.locked).toBe(false);
+    expect(svc.db.orm.select().from(sessions).where(eq(sessions.id, login.session.id)).get()?.persistent).toBe(true);
+
+    svc.handlers['auth.lock']({ sessionToken: login.token });
+    const lockedRestore = svc.handlers['auth.restoreRemembered']({});
+    expect(lockedRestore?.session.locked).toBe(true);
+
+    svc.handlers['auth.logout']({ sessionToken: login.token });
+    expect(savedToken).toBeNull();
+    expect(svc.handlers['auth.restoreRemembered']({})).toBeNull();
+  });
+
+  it('allows passwordless preview sessions only when the isolated preview runtime explicitly enables them', async () => {
+    const h = await makeHarness();
+    expect(() => h.auth.previewLogin()).toThrowError(expectCode('FORBIDDEN'));
+    expect(() => h.svc.previewLogin()).toThrowError(expectCode('FORBIDDEN'));
+
+    const previewAuth = new AuthService(h.svc.runtime, {
+      allowPreviewLogin: true,
+      clientInfo: 'browser-preview',
+      now: () => new Date(h.nowMs()),
+    });
+    const session = previewAuth.previewLogin();
+    expect(session.actor.roleKey).toBe('owner');
+    expect(session.session.clientInfo).toBe('browser-preview');
+    expect(previewAuth.resolveSession(session.token).actor.userId).toBe(session.actor.userId);
+    expect(dumpSecurityTables(h.svc)).not.toContain(session.token);
+    expect(verifyAuditChain(h.svc.db.orm.select().from(auditLogs).orderBy(asc(auditLogs.seq)).all()).valid).toBe(true);
   });
 
   it('throttles repeated failures with progressive delay and temporary lockout, then resets on valid sign-in', async () => {

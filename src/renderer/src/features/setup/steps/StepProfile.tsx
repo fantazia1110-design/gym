@@ -1,6 +1,9 @@
+import { useState, type ChangeEvent } from 'react';
+import { ImagePlus } from 'lucide-react';
 import type { MessageKey } from '@shared/i18n/messages';
 import type { BootstrapInfoDto } from '@shared/ipc/contracts';
 import {
+  Button,
   Checkbox,
   Disclosure,
   Field,
@@ -12,11 +15,9 @@ import {
 } from '@renderer/components/ui';
 import { useI18n } from '@renderer/i18n/I18nProvider';
 import { cn } from '@renderer/lib/cn';
-import { COMMON_TIMEZONES, selectedCurrencyNeedsRate, type WeekdayKey, type WizardFormState } from '../wizard-form';
+import { COUNTRY_OPTIONS, selectedCurrencyNeedsRate, type WeekdayKey, type WizardFormState } from '../wizard-form';
 
 const WEEKDAYS: readonly WeekdayKey[] = ['6', '0', '1', '2', '3', '4', '5'];
-const CONTACT_ERROR_KEYS = ['nameEn', 'email', 'address', 'city', 'taxRegistrationNo'] as const;
-const REGIONAL_ERROR_KEYS = ['defaultCurrencyCode', 'nonBaseExchangeRateMicros', 'timezone', 'dateFormat', 'weekStartsOn'] as const;
 const SCHEDULE_ERROR_KEYS = ['workingHours', 'holidays'] as const;
 
 interface Props {
@@ -29,22 +30,11 @@ interface Props {
 export function StepProfile({ form, patch, errors, info }: Props) {
   const { t, locale } = useI18n();
   const needsRate = selectedCurrencyNeedsRate(info, form.defaultCurrencyCode);
-  const tzOptions = COMMON_TIMEZONES.includes(form.timezone as (typeof COMMON_TIMEZONES)[number])
-    ? COMMON_TIMEZONES
-    : [form.timezone, ...COMMON_TIMEZONES];
   const optional = t('common.optional');
-
-  const contactFilled = [form.nameEn, form.email, form.address, form.city, form.taxRegistrationNo].some((v) => v.trim() !== '');
-  const contactErrors = countGroupErrors(errors, CONTACT_ERROR_KEYS);
-
-  const regionalChanged =
-    needsRate ||
-    form.fxRateMajor.trim() !== '' ||
-    form.defaultCurrencyCode !== info.defaults.currencyCode ||
-    form.timezone !== info.defaults.timezone ||
-    form.dateFormat !== info.defaults.dateFormat ||
-    form.weekStartsOn !== 6;
-  const regionalErrors = countGroupErrors(errors, REGIONAL_ERROR_KEYS);
+  const selectedCountry = COUNTRY_OPTIONS.find((option) => option.code === form.country);
+  const countryOptions = selectedCountry
+    ? COUNTRY_OPTIONS
+    : [{ code: form.country, ar: form.country, en: form.country }, ...COUNTRY_OPTIONS];
 
   const hoursCustomized = WEEKDAYS.some((d) => {
     const day = form.workingHours[d];
@@ -52,11 +42,42 @@ export function StepProfile({ form, patch, errors, info }: Props) {
   });
   const scheduleChanged = hoursCustomized || form.holidaysText.trim() !== '';
   const scheduleErrors = countGroupErrors(errors, SCHEDULE_ERROR_KEYS);
+  const [logoError, setLogoError] = useState('');
+
+  const handleLogoFile = (event: ChangeEvent<HTMLInputElement>) => {
+    const file = event.currentTarget.files?.[0];
+    event.currentTarget.value = '';
+    setLogoError('');
+    if (!file) return;
+    if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type)) {
+      setLogoError(t('setup.logoInvalid'));
+      return;
+    }
+    if (file.size > 700 * 1024) {
+      setLogoError(t('setup.logoTooLarge'));
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result !== 'string') {
+        setLogoError(t('setup.logoInvalid'));
+        return;
+      }
+      patch({ logoImageDataUrl: reader.result });
+    };
+    reader.onerror = () => setLogoError(t('setup.logoInvalid'));
+    reader.readAsDataURL(file);
+  };
 
   return (
-    <div className="space-y-4">
-      <FormSection title={t('setup.sectionIdentity')} description={t('setup.requiredFirstHint')}>
-        <div className="grid gap-3.5 sm:grid-cols-2">
+    <div className="space-y-5">
+      <FormSection
+        title={t('setup.sectionIdentity')}
+        description={t('setup.requiredFirstHint')}
+        framed
+        className="space-y-4 p-4 sm:p-5"
+      >
+        <div className="grid gap-4 sm:grid-cols-2">
           <Field label={t('setup.gymNameAr')} htmlFor="gym-name" required error={errors['name']}>
             <TextInput
               id="gym-name"
@@ -80,79 +101,50 @@ export function StepProfile({ form, patch, errors, info }: Props) {
             />
           </Field>
         </div>
+        <Field label={t('setup.logo')} htmlFor="gym-logo" optionalBadge={optional}>
+          <div className="flex flex-col gap-4 rounded-xl border border-[var(--gym-border)] bg-[var(--gym-surface-alt)]/50 p-4 sm:flex-row sm:items-center">
+            {form.logoImageDataUrl ? (
+              <img src={form.logoImageDataUrl} alt={t('setup.logoAlt')} className="size-20 shrink-0 rounded-xl border border-[var(--gym-border)] bg-[var(--gym-surface)] object-contain p-1" />
+            ) : (
+              <span className="flex size-20 shrink-0 items-center justify-center rounded-xl border border-dashed border-[var(--gym-border-strong)] bg-[var(--gym-surface)] text-[var(--gym-primary-text)]"><ImagePlus aria-hidden="true" className="size-7" /></span>
+            )}
+            <div className="min-w-0 flex-1 space-y-2">
+              <p className="text-xs leading-relaxed text-[var(--gym-text-muted)]">{t('setup.logoHint')}</p>
+              <div className="flex flex-wrap items-center gap-2">
+                <label htmlFor="gym-logo" className="gym-button relative inline-flex min-h-9 cursor-pointer items-center justify-center gap-2 rounded-[calc(var(--gym-radius-button)-2px)] border border-[var(--gym-border)] px-3 text-sm font-bold hover:bg-[var(--gym-surface-alt)]"><ImagePlus aria-hidden="true" className="size-4" />{t('setup.logoChoose')}</label>
+                {form.logoImageDataUrl ? <Button type="button" size="sm" variant="outline" onClick={() => { patch({ logoImageDataUrl: '' }); setLogoError(''); }}>{t('setup.logoRemove')}</Button> : null}
+              </div>
+              {logoError ? <p role="alert" className="text-xs font-semibold text-[var(--gym-danger)]">{logoError}</p> : null}
+            </div>
+            <input id="gym-logo" className="sr-only" type="file" accept="image/png,image/jpeg,image/webp" onChange={handleLogoFile} />
+          </div>
+        </Field>
       </FormSection>
 
-      <Disclosure
-        title={t('setup.moreContact')}
-        summary={t('setup.moreContactSummary')}
-        defaultOpen={contactFilled}
-        hasError={contactErrors > 0}
-        errorCount={contactErrors}
-      >
-        <div className="space-y-3.5">
-          <div className="grid gap-3.5 sm:grid-cols-2">
-            <Field label={t('setup.gymNameEn')} htmlFor="gym-name-en" optionalBadge={optional} error={errors['nameEn']}>
-              <TextInput
-                id="gym-name-en"
-                dir="ltr"
-                placeholder="Strength Club"
-                value={form.nameEn}
-                onChange={(e) => patch({ nameEn: e.target.value })}
-                aria-invalid={Boolean(errors['nameEn'])}
-              />
-            </Field>
-            <Field label={t('setup.email')} htmlFor="gym-email" optionalBadge={optional} error={errors['email']}>
-              <TextInput
-                id="gym-email"
-                dir="ltr"
-                type="email"
-                placeholder="info@club.example"
-                value={form.email}
-                onChange={(e) => patch({ email: e.target.value })}
-                aria-invalid={Boolean(errors['email'])}
-                autoComplete="email"
-              />
-            </Field>
-          </div>
-          <div className="grid gap-3.5 sm:grid-cols-2">
-            <Field label={t('setup.address')} htmlFor="gym-address" optionalBadge={optional} error={errors['address']} className="sm:col-span-2">
-              <TextInput
-                id="gym-address"
-                value={form.address}
-                onChange={(e) => patch({ address: e.target.value })}
-                aria-invalid={Boolean(errors['address'])}
-                autoComplete="street-address"
-              />
-            </Field>
-            <Field label={t('setup.city')} htmlFor="gym-city" optionalBadge={optional} error={errors['city']}>
-              <TextInput
-                id="gym-city"
-                value={form.city}
-                onChange={(e) => patch({ city: e.target.value })}
-                aria-invalid={Boolean(errors['city'])}
-              />
-            </Field>
-            <Field label={t('setup.taxNo')} htmlFor="gym-tax" optionalBadge={optional} error={errors['taxRegistrationNo']}>
-              <TextInput
-                id="gym-tax"
-                dir="ltr"
-                value={form.taxRegistrationNo}
-                onChange={(e) => patch({ taxRegistrationNo: e.target.value })}
-                aria-invalid={Boolean(errors['taxRegistrationNo'])}
-              />
-            </Field>
-          </div>
-        </div>
-      </Disclosure>
-
-      <Disclosure
+      <FormSection
         title={t('setup.sectionRegional')}
-        summary={<bdi dir="ltr" className="font-mono">{form.defaultCurrencyCode} · {form.timezone}</bdi>}
-        defaultOpen={regionalChanged}
-        hasError={regionalErrors > 0}
-        errorCount={regionalErrors}
+        action={<span className="inline-flex items-center rounded-full border border-[var(--gym-border)] bg-[var(--gym-surface)] px-2.5 py-1 text-xs font-bold"><bdi dir="ltr" className="font-mono">{form.defaultCurrencyCode}</bdi></span>}
+        framed
+        className="space-y-4 p-4 sm:p-5"
       >
-        <div className="grid gap-3.5 sm:grid-cols-2">
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Field label={t('setup.country')} htmlFor="gym-country" required>
+            <SelectInput
+              id="gym-country"
+              value={form.country}
+              onChange={(event) => {
+                const country = event.currentTarget.value;
+                const timezone = COUNTRY_OPTIONS.find((option) => option.code === country)?.timezone ?? form.timezone;
+                patch(country === 'EG'
+                  ? { country, timezone, defaultCurrencyCode: 'EGP', dateFormat: 'dd/MM/yyyy' }
+                  : { country, timezone });
+              }}
+            >
+              {countryOptions.map((country) => (
+                <option key={country.code} value={country.code}>{locale === 'ar' ? country.ar : country.en}</option>
+              ))}
+            </SelectInput>
+          </Field>
           <Field label={t('setup.currency')} htmlFor="gym-currency" required error={errors['defaultCurrencyCode']}>
             <SelectInput
               id="gym-currency"
@@ -180,18 +172,6 @@ export function StepProfile({ form, patch, errors, info }: Props) {
               />
             </Field>
           ) : null}
-          <Field label={t('setup.timezone')} htmlFor="gym-tz" required error={errors['timezone']}>
-            <SelectInput
-              id="gym-tz"
-              value={form.timezone}
-              onChange={(e) => patch({ timezone: e.target.value })}
-              aria-invalid={Boolean(errors['timezone'])}
-            >
-              {tzOptions.map((tz) => (
-                <option key={tz} value={tz}>{tz}</option>
-              ))}
-            </SelectInput>
-          </Field>
           <Field label={t('setup.dateFormat')} htmlFor="gym-df" required error={errors['dateFormat']}>
             <SelectInput
               id="gym-df"
@@ -218,7 +198,7 @@ export function StepProfile({ form, patch, errors, info }: Props) {
             </SelectInput>
           </Field>
         </div>
-      </Disclosure>
+      </FormSection>
 
       <Disclosure
         title={t('setup.scheduleAndHolidays')}
@@ -257,7 +237,7 @@ export function StepProfile({ form, patch, errors, info }: Props) {
                 <div className="flex min-w-0 items-center gap-2">
                   <span className="text-[0.82rem] font-semibold">{dayName}</span>
                   {isStart ? (
-                    <span className="rounded-md bg-[var(--gym-primary-soft)] px-1.5 py-px text-[10px] font-semibold whitespace-nowrap text-[var(--gym-primary-text)]">
+                    <span className="rounded-md bg-[var(--gym-primary-soft)] px-1.5 py-px text-[0.75rem] font-semibold whitespace-nowrap text-[var(--gym-primary-text)]">
                       {t('setup.weekStart')}
                     </span>
                   ) : null}
@@ -269,7 +249,7 @@ export function StepProfile({ form, patch, errors, info }: Props) {
                   onChange={(e) => patch({ workingHours: { ...form.workingHours, [d]: { ...day, closed: e.target.checked } } })}
                 />
                 <div className="col-span-2 flex flex-wrap items-center gap-2 sm:col-span-1 sm:flex-nowrap sm:justify-end">
-                  <span className="text-[11px] text-[var(--gym-text-muted)]">{t('setup.opensAt')}</span>
+                  <span className="text-[0.8125rem] text-[var(--gym-text-muted)]">{t('setup.opensAt')}</span>
                   <TextInput
                     type="time"
                     dir="ltr"
@@ -279,7 +259,7 @@ export function StepProfile({ form, patch, errors, info }: Props) {
                     value={day.open}
                     onChange={(e) => patch({ workingHours: { ...form.workingHours, [d]: { ...day, open: e.target.value } } })}
                   />
-                  <span className="text-[11px] text-[var(--gym-text-muted)]">{t('setup.closesAt')}</span>
+                  <span className="text-[0.8125rem] text-[var(--gym-text-muted)]">{t('setup.closesAt')}</span>
                   <TextInput
                     type="time"
                     dir="ltr"

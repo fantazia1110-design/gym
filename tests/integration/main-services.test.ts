@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { DatabaseSync } from 'node:sqlite';
 import { GymDatabase } from '../../src/db/client';
 import { seedSystemData } from '../../src/db/seed';
+import { appSettings } from '../../src/db/schema';
 import { loadAndVerifyManifest, type MigrationManifest } from '../../src/db/migrator';
 import {
   createMainServices,
@@ -72,6 +73,45 @@ afterEach(() => {
 });
 
 describe('Main service container startup gates', () => {
+  it('restores the saved backup destination after the app restarts', async () => {
+    const root = makeRoot();
+    const paths = pathsFor(root);
+    const firstRun = await createMainServices(paths, { appVersion: '1.0.0-test', migrationsDir: fullMigrations });
+    openServices.push(firstRun);
+    const selectedDirectory = path.join(root, 'saved-backups');
+    firstRun.db.orm.insert(appSettings).values({
+      key: 'system.backup_directory',
+      valueJson: JSON.stringify(selectedDirectory),
+      valueType: 'string',
+      scope: 'system',
+      updatedAt: '2026-12-10T00:00:00.000Z',
+    }).run();
+    firstRun.close();
+    openServices.splice(openServices.indexOf(firstRun), 1);
+
+    const restarted = await createMainServices(paths, { appVersion: '1.0.0-test', migrationsDir: fullMigrations });
+    openServices.push(restarted);
+    expect(restarted.paths.backupDir).toBe(selectedDirectory);
+  });
+
+  it('returns the selected backup directory from the native picker while initial setup is pending', async () => {
+    const root = makeRoot();
+    const paths = pathsFor(root);
+    let pickerDefaultPath = '';
+    const svc = await createMainServices(paths, {
+      appVersion: '1.0.0-test',
+      migrationsDir: fullMigrations,
+      selectBackupDirectory: async (defaultPath) => {
+        pickerDefaultPath = defaultPath;
+        return path.join(root, 'chosen-backups');
+      },
+    });
+    openServices.push(svc);
+
+    await expect(svc.handlers['setup.chooseBackupDirectory']({})).resolves.toBe(path.join(root, 'chosen-backups'));
+    expect(pickerDefaultPath).toBe(paths.backupDir);
+  });
+
   it('boots a fresh local DB, applies all migrations, seeds catalog data only, and serves typed bootstrap info', async () => {
     const root = makeRoot();
     const paths = pathsFor(root);
@@ -79,7 +119,7 @@ describe('Main service container startup gates', () => {
     openServices.push(svc);
 
     expect(svc.preMigrationBackupId).toBeNull();
-    expect(svc.db.migrationStatus()).toMatchObject({ currentVersion: 3, latestVersion: 3, upToDate: true });
+    expect(svc.db.migrationStatus()).toMatchObject({ currentVersion: 9, latestVersion: 9, upToDate: true });
     const info = svc.handlers['app.getBootstrap']();
     expect(info.platform).toBe('win32');
     expect(info.setup).toMatchObject({ setupCompleted: false, hasOwner: false, pendingFirstBackup: false, nextStep: 1 });
@@ -87,6 +127,9 @@ describe('Main service container startup gates', () => {
     expect(info.catalogs.paymentMethods.length).toBeGreaterThan(0);
     expect(info.catalogs.themes).toHaveLength(9);
     expect(info.catalogs.currencies.length).toBeGreaterThan(1);
+    expect(() => svc.handlers['dashboard.summary']({
+      sessionToken: 'invalid-session-token-for-dashboard', fromDate: '2026-12-01', toDate: '2026-12-10',
+    })).toThrowError(expect.objectContaining({ code: 'UNAUTHENTICATED' }));
     // Essential catalog only — never fake members/plans/demo transactions.
     expect(svc.db.raw.prepare('SELECT count(*) n FROM users').get()).toMatchObject({ n: 0 });
     expect(svc.db.raw.prepare('SELECT count(*) n FROM members').get()).toMatchObject({ n: 0 });
@@ -94,6 +137,32 @@ describe('Main service container startup gates', () => {
     const step1 = svc.handlers['setup.validateStep']({ step: 1, data: { name: 'Gym', country: 'EG' } });
     expect(step1.valid).toBe(false);
     expect(step1.fields.map((f) => f.path)).toContain('phone');
+  });
+
+  it('stores a first-run gym logo as a managed local file and returns it through bootstrap info', async () => {
+    const root = makeRoot();
+    const paths = pathsFor(root);
+    const svc = await createMainServices(paths, { appVersion: '1.0.0-test', migrationsDir: fullMigrations });
+    openServices.push(svc);
+    const logoImageDataUrl = `data:image/png;base64,${Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]).toString('base64')}`;
+    const workingHours = Object.fromEntries(Array.from({ length: 7 }, (_, day) => [String(day), { closed: false, open: '08:00', close: '23:00' }]));
+
+    await svc.handlers['setup.complete']({
+      profile: {
+        name: 'نادي القوة', phone: '01001234567', country: 'EG', logoImageDataUrl,
+        defaultCurrencyCode: 'EGP', timezone: 'Africa/Cairo', dateFormat: 'yyyy-MM-dd', weekStartsOn: 6,
+        workingHours, holidays: [],
+      },
+      owner: { username: 'gym.owner', displayName: 'Owner', password: 'N7#kQ9!vR2#mX4', recoveryKeySaved: true },
+      finance: { cashboxName: 'الخزينة الرئيسية', openingBalanceMinor: 0, paymentMethodCodes: ['cash'], customIncomeCategories: [], customExpenseCategories: [], initialPlans: [], defaultTaxBps: 0, pricesIncludeTax: false },
+      database: { backupDirectory: path.join(root, 'first-backup'), confirmedLocalOnlyDatabase: true },
+      appearance: { themeKey: 'dark-professional', locale: 'ar', density: 'comfortable' },
+    });
+
+    const profile = svc.db.raw.prepare("SELECT logo_path AS logoPath FROM gym_profile WHERE id = 'main'").get() as { logoPath: string };
+    expect(profile.logoPath).toMatch(/^club-[a-f0-9-]+\.png$/);
+    expect(fs.readFileSync(path.join(paths.logosDir, profile.logoPath))).toEqual(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]));
+    expect(svc.handlers['app.getBootstrap']().clubLogoDataUrl).toBe(logoImageDataUrl);
   });
 
   it('creates a verified pre_migration backup BEFORE upgrading a populated v2 DB to v3', async () => {
@@ -104,7 +173,7 @@ describe('Main service container startup gates', () => {
     const svc = await createMainServices(paths, { appVersion: '1.0.0-test', migrationsDir: fullMigrations });
     openServices.push(svc);
     expect(svc.preMigrationBackupId).toBeTruthy();
-    expect(svc.db.migrationStatus()).toMatchObject({ currentVersion: 3, latestVersion: 3, upToDate: true });
+    expect(svc.db.migrationStatus()).toMatchObject({ currentVersion: 9, latestVersion: 9, upToDate: true });
 
     // IPC backups.list is session-gated even for pre-migration records; internal service inspects them.
     expect(() => svc.handlers['backups.list']({})).toThrowError(expect.objectContaining({ code: 'UNAUTHENTICATED' }));
@@ -187,7 +256,7 @@ describe('Main service container startup gates', () => {
     // User fixes the backup destination and presses Retry — no process restart required.
     activePaths = pathsFor(root);
     const info = await handlers['app.retryStartup']({});
-    expect(info.setup.database).toMatchObject({ currentVersion: 3, latestVersion: 3, upToDate: true });
+    expect(info.setup.database).toMatchObject({ currentVersion: 9, latestVersion: 9, upToDate: true });
     expect(services!.preMigrationBackupId).toBeTruthy();
     expect(() => handlers['backups.list']({})).toThrowError(expect.objectContaining({ code: 'UNAUTHENTICATED' }));
     expect(services!.backups.list().some((b) => b.id === services!.preMigrationBackupId && b.status === 'verified')).toBe(true);

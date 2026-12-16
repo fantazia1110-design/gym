@@ -30,6 +30,7 @@ function makeAuth(token: string, locked = false): AuthResultDto {
       lastActivityAt: '2026-12-09T20:30:00.000Z',
       idleExpiresAt: '2026-12-09T20:50:00.000Z',
       expiresAt: '2026-12-10T08:30:00.000Z',
+      persistent: false,
       locked,
     },
     user: {
@@ -46,7 +47,7 @@ function readyInfo(): BootstrapInfoDto {
     gymName: 'نادي القوة', gymNameEn: 'Strength Club',
     setup: {
       setupCompleted: true, setupCompletedAt: '2026-12-09T20:00:00.000Z', hasOwner: true, pendingFirstBackup: false, nextStep: 5,
-      database: { currentVersion: 3, latestVersion: 3, upToDate: true, integrityOk: true, foreignKeysOk: true },
+      database: { currentVersion: 9, latestVersion: 9, upToDate: true, integrityOk: true, foreignKeysOk: true },
       firstVerifiedBackupId: 'b-first',
     },
     defaultBackupDir: '/backups',
@@ -68,6 +69,15 @@ describe('Sign-in, lock/unlock, live backups & Owner recovery UI', () => {
 
     const invoke = vi.fn(async (command: string, payload: Record<string, unknown>) => {
       if (command === 'app.getBootstrap') return ok(readyInfo());
+      if (command === 'dashboard.summary') return ok({
+        range: { fromDate: '2026-12-01', toDate: '2026-12-10', today: '2026-12-10' },
+        trends: [],
+        members: { total: 0, active: 0, inactive: 0, newInRange: 0 },
+        memberRoster: [],
+        attendance: { today: 0, insideNow: 0 },
+        memberships: { active: 0, expiringIn7Days: 0, expired: 0 },
+        finance: { cashInMinor: 0, cashOutMinor: 0, netCashMovementMinor: 0, outstandingReceivablesMinor: 0 },
+      });
       if (command === 'auth.login') {
         if (payload['password'] !== 'N7!kQ9-vR2-mX4') {
           wrongAttempts += 1;
@@ -112,6 +122,8 @@ describe('Sign-in, lock/unlock, live backups & Owner recovery UI', () => {
     expect(await screen.findByRole('heading', { name: 'تسجيل الدخول' })).toBeInTheDocument();
 
     await user.type(screen.getByLabelText('اسم المستخدم'), 'gym.owner');
+    expect(screen.getByText('بيانات ناديك محفوظة على هذا الجهاز')).toBeInTheDocument();
+    expect(screen.getByRole('checkbox', { name: /تذكّرني على هذا الجهاز/u })).toBeChecked();
     await user.type(screen.getByLabelText('كلمة المرور'), 'wrong-pass');
     await user.click(screen.getByRole('button', { name: 'دخول' }));
     expect((await screen.findByRole('alert')).textContent).toContain('اسم المستخدم أو كلمة المرور غير صحيحة.');
@@ -122,6 +134,13 @@ describe('Sign-in, lock/unlock, live backups & Owner recovery UI', () => {
     await user.type(screen.getByLabelText('كلمة المرور'), 'N7!kQ9-vR2-mX4');
     await user.click(screen.getByRole('button', { name: 'دخول' }));
 
+    expect(invoke).toHaveBeenCalledWith('auth.login', {
+      username: 'gym.owner', password: 'N7!kQ9-vR2-mX4', remember: true,
+    });
+    expect(await screen.findByRole('heading', { name: 'لوحة التحكم' })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'الإعدادات' }));
+    await user.click(within(screen.getByRole('navigation', { name: 'أقسام الإعدادات' })).getByRole('button', { name: 'النسخ الاحتياطي' }));
+    await user.click(screen.getByRole('button', { name: 'النسخ الاحتياطية الموثّقة' }));
     expect(await screen.findByRole('heading', { name: 'النسخ الاحتياطية الموثّقة' })).toBeInTheDocument();
     expect(await screen.findByText('gym-backup-first.sqlite')).toBeInTheDocument();
     expect(screen.getByText('صلاحيات المالك الكاملة')).toBeInTheDocument();
@@ -147,11 +166,41 @@ describe('Sign-in, lock/unlock, live backups & Owner recovery UI', () => {
     await user.clear(screen.getByLabelText('كلمة المرور'));
     await user.type(screen.getByLabelText('كلمة المرور'), 'N7!kQ9-vR2-mX4');
     await user.click(screen.getByRole('button', { name: 'فتح الجلسة' }));
+    expect(await screen.findByRole('heading', { name: 'لوحة التحكم' })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'الإعدادات' }));
+    await user.click(within(screen.getByRole('navigation', { name: 'أقسام الإعدادات' })).getByRole('button', { name: 'النسخ الاحتياطي' }));
+    await user.click(screen.getByRole('button', { name: 'النسخ الاحتياطية الموثّقة' }));
     expect(await screen.findByRole('heading', { name: 'النسخ الاحتياطية الموثّقة' })).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: 'تسجيل الخروج' }));
     expect(await screen.findByRole('heading', { name: 'تسجيل الدخول' })).toBeInTheDocument();
     expect(invoke).toHaveBeenCalledWith('auth.logout', { sessionToken: 'tok-login-abcdefghijklmnopqrstuvwxyz' });
+  });
+
+  it('restores an opted-in desktop session automatically after app startup', async () => {
+    const info = { ...readyInfo(), platform: 'win32' };
+    const restored = makeAuth('tok-remembered-session-abcdefghijklmnopqrstuvwxyz');
+    const invoke = vi.fn(async (command: string) => {
+      if (command === 'app.getBootstrap') return ok(info);
+      if (command === 'auth.restoreRemembered') return ok(restored);
+      if (command === 'dashboard.summary') return ok({
+        range: { fromDate: '2026-12-01', toDate: '2026-12-10', today: '2026-12-10' },
+        trends: [],
+        members: { total: 0, active: 0, inactive: 0, newInRange: 0 },
+        memberRoster: [],
+        attendance: { today: 0, insideNow: 0 },
+        memberships: { active: 0, expiringIn7Days: 0, expired: 0 },
+        finance: { cashInMinor: 0, cashOutMinor: 0, netCashMovementMinor: 0, outstandingReceivablesMinor: 0 },
+      });
+      return fail({ code: 'UNKNOWN_COMMAND', message: command });
+    });
+    window.gym = { platform: 'win32', invoke, onEvent: () => () => undefined } as unknown as GymBridge;
+
+    render(<App />);
+
+    expect(await screen.findByRole('heading', { name: 'لوحة التحكم' })).toBeInTheDocument();
+    expect(invoke).toHaveBeenCalledWith('auth.restoreRemembered', {});
+    expect(screen.queryByRole('heading', { name: 'تسجيل الدخول' })).not.toBeInTheDocument();
   });
 
   it('recovers Owner with one-time key, shows rotated key once, and switches UI to English LTR', async () => {
@@ -193,7 +242,7 @@ describe('Sign-in, lock/unlock, live backups & Owner recovery UI', () => {
     await user.type(screen.getByLabelText('Confirm new password'), 'Z4!pL8#wT6@qY9');
     await user.click(screen.getByRole('button', { name: 'Recover & rotate key' }));
 
-    expect(await screen.findByLabelText('Owner recovery key (shown once)')).toHaveTextContent('NEW00-KEY11-ROT22-ATED3-KEY456');
+    expect(await screen.findByLabelText('Owner recovery key')).toHaveTextContent('NEW00-KEY11-ROT22-ATED3-KEY456');
     expect(screen.getByText(/3 active session\(s\) were revoked/)).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Copy' }));
     await waitFor(() => expect(navigator.clipboard.writeText).toHaveBeenCalledWith('NEW00-KEY11-ROT22-ATED3-KEY456'));

@@ -20,7 +20,19 @@ export function I18nProvider({ initialLocale = 'ar', children }: { initialLocale
   }, [locale, dir]);
 
   const t = useCallback(
-    (key: MessageKey, vars?: Record<string, string | number>) => translate(locale, key, vars),
+    (key: MessageKey, vars?: Record<string, string | number>) => {
+      if (!vars) return translate(locale, key);
+      const style = document.documentElement.dataset['digitStyle'];
+      const numberingSystem = style === 'arabic' ? 'arab' : 'latn';
+      const numberLocale = `${locale === 'ar' ? 'ar-EG' : 'en-US'}-u-nu-${numberingSystem}`;
+      const localizedVars = Object.fromEntries(Object.entries(vars).map(([name, value]) => [
+        name,
+        typeof value === 'number'
+          ? new Intl.NumberFormat(numberLocale, { useGrouping: false, maximumFractionDigits: 20 }).format(value)
+          : value,
+      ]));
+      return translate(locale, key, localizedVars);
+    },
     [locale],
   );
   const value = useMemo(() => ({ locale, dir, setLocale, t }), [locale, dir, t]);

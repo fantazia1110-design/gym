@@ -246,7 +246,8 @@ export class BackupService {
       }
 
       // Publish data file atomically within the destination filesystem, then fsync before manifest.
-      const fd = fs.openSync(partialPath, 'r');
+      // Windows FlushFileBuffers requires a write-capable handle; opening read-only makes fsync fail with EPERM.
+      const fd = fs.openSync(partialPath, 'r+');
       try {
         fs.fsyncSync(fd);
       } finally {

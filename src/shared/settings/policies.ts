@@ -250,7 +250,7 @@ export const BUSINESS_RULES = {
     descriptionAr: 'طول كلمة المرور وحد محاولات الدخول والقفل المؤقت ومدة الجلسة وقفل الخمول ومحاولات الاسترداد.',
     descriptionEn: 'Password length, failed-login lockout, progressive delay, session duration, idle lock, and recovery attempt limits.',
     schema: securityPolicySchema, requiredPermission: 'control:manage',
-    defaultValue: { minPasswordLength: 10, maxFailedLogins: 5, lockoutMinutes: 15, progressiveDelayMs: 750, sessionHours: 12, idleLockMinutes: 20, recoveryMaxAttempts: 5 },
+    defaultValue: { minPasswordLength: 8, maxFailedLogins: 5, lockoutMinutes: 15, progressiveDelayMs: 750, sessionHours: 12, idleLockMinutes: 20, recoveryMaxAttempts: 5 },
   }),
   'pos.rules': rule({
     key: 'pos.rules', module: 'pos',

@@ -48,11 +48,11 @@ export function Disclosure({
         <span className="flex min-w-0 flex-wrap items-baseline gap-x-2.5 gap-y-0.5">
           <span>{title}</span>
           {hasError ? (
-            <span className="text-[11px] font-semibold text-[var(--gym-danger)]">
+            <span className="text-[0.8125rem] font-semibold text-[var(--gym-danger)]">
               {errorCount > 1 ? `(${errorCount})` : '•'}
             </span>
           ) : summary ? (
-            <span className="min-w-0 truncate text-[11px] font-normal text-[var(--gym-text-muted)]">{summary}</span>
+            <span className="min-w-0 whitespace-normal break-words text-[0.8125rem] font-normal text-[var(--gym-text-muted)]">{summary}</span>
           ) : null}
         </span>
         <ChevronDown aria-hidden="true" className="disclosure-chevron size-4" />

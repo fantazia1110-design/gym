@@ -21,7 +21,7 @@ const INFO: BootstrapInfoDto = {
     hasOwner: false,
     pendingFirstBackup: false,
     nextStep: 1,
-    database: { currentVersion: 3, latestVersion: 3, upToDate: true, integrityOk: true, foreignKeysOk: true },
+    database: { currentVersion: 9, latestVersion: 9, upToDate: true, integrityOk: true, foreignKeysOk: true },
     firstVerifiedBackupId: null,
   },
   defaultBackupDir: '/backups',
@@ -44,7 +44,7 @@ const COMPLETE: FirstRunResultDto = {
   recoveryKeyAlreadyIssued: false,
   setupCompletedAt: '2026-12-09T20:00:00.000Z',
   preflight: {
-    currentVersion: 3, latestVersion: 3, appliedCount: 3, upToDate: true,
+    currentVersion: 9, latestVersion: 9, appliedCount: 9, upToDate: true,
     seed: { roles: 8, permissions: 140, businessRules: 12, themes: 9, modules: 22 },
     integrity: { integrityOk: true, foreignKeysOk: true },
   },
@@ -103,7 +103,7 @@ describe('Nested app scroller reset (body is overflow:hidden)', () => {
     );
     expect(scroller).not.toBeNull();
     await vi.waitFor(() => expect(scroller!.scrollTop).toBe(0));
-    expect(screen.getByLabelText('مفتاح استرداد المالك (يُعرض مرة واحدة)')).toHaveTextContent(COMPLETE.recoveryKey!);
+    expect(screen.getByLabelText('مفتاح استرداد المالك')).toHaveTextContent(COMPLETE.recoveryKey!);
   });
 });
 
@@ -128,41 +128,49 @@ function installZodBridge() {
 }
 
 describe('Wizard progressive disclosure', () => {
-  it('starts step 1 collapsed and re-opens + focuses an optional email group when Zod rejects it', async () => {
+  it('hides the unwanted first-run notice and extra club fields, and submits the selected country with its internal local-time default', async () => {
     const user = userEvent.setup();
-    installZodBridge();
+    const invoke = vi.fn(async (command: string, payload: unknown) => {
+      if (command === 'setup.validateStep') {
+        const { step, data } = payload as { step: 1 | 2 | 3 | 4; data: unknown };
+        const schema = { 1: wizardStep1Schema, 2: wizardStep2Schema, 3: wizardStep3Schema, 4: wizardStep4Schema }[step];
+        const parsed = schema.safeParse(data);
+        if (!parsed.success) return ok({ valid: false, fields: parsed.error.issues.map((issue) => ({ path: issue.path.join('.'), message: issue.message })) });
+        return ok({ valid: true, fields: [], normalized: parsed.data });
+      }
+      return ok({});
+    });
+    window.gym = { platform: 'browser-preview', invoke, onEvent: () => () => undefined } as unknown as GymBridge;
     const { container } = render(
       <I18nProvider initialLocale="ar">
         <ThemeProvider initialThemeKey="dark-professional">
-          <div data-app-scroll>
-            <FirstRunWizard info={INFO} onCompleted={vi.fn()} />
-          </div>
+          <FirstRunWizard info={INFO} onCompleted={vi.fn()} />
         </ThemeProvider>
       </I18nProvider>,
     );
 
-    const groups = Array.from(container.querySelectorAll<HTMLDetailsElement>('details.disclosure'));
-    expect(groups).toHaveLength(3);
-    for (const g of groups) expect(g.open).toBe(false);
+    expect(screen.queryByText('لم نعثر على حساب محفوظ على هذا الجهاز')).not.toBeInTheDocument();
+    const countrySelector = screen.getByRole('combobox', { name: 'البلد' });
+    expect(countrySelector).toHaveTextContent('مصر');
+    for (const label of ['الاسم بالإنجليزية', 'البريد الإلكتروني', 'العنوان', 'الرقم الضريبي', 'المنطقة الزمنية']) {
+      expect(screen.queryByLabelText(label)).not.toBeInTheDocument();
+    }
+    expect(screen.queryByText('بيانات إضافية للنادي')).not.toBeInTheDocument();
+    expect(container.querySelectorAll('details.disclosure')).toHaveLength(1);
+    expect(screen.getByLabelText('البلد').closest('section')).toBe(screen.getByLabelText('العملة الافتراضية').closest('section'));
+    expect(screen.getByLabelText('تنسيق التاريخ').closest('section')).toBe(screen.getByLabelText('البلد').closest('section'));
 
     await user.type(screen.getByLabelText(/اسم النادي/), 'نادي القوة');
     await user.type(screen.getByLabelText('هاتف النادي'), '01001234567');
-
-    const contactGroup = screen.getByText('بيانات إضافية للنادي').closest('details')!;
-    await user.click(screen.getByText('بيانات إضافية للنادي'));
-    expect(contactGroup.open).toBe(true);
-    const email = screen.getByLabelText('البريد الإلكتروني');
-    await user.type(email, 'not-an-email');
-
-    // User collapses the group again; validation must reopen it and focus the offending input.
-    await user.click(screen.getByText('بيانات إضافية للنادي'));
-    expect(contactGroup.open).toBe(false);
+    await user.click(countrySelector);
+    await user.click(screen.getByRole('option', { name: 'السعودية' }));
     await user.click(screen.getByRole('button', { name: 'التالي' }));
 
-    await waitFor(() => expect(contactGroup.open).toBe(true));
-    expect(email).toHaveAttribute('aria-invalid', 'true');
-    await waitFor(() => expect(document.activeElement).toBe(email));
-    expect(screen.getByRole('heading', { level: 2, name: 'بيانات الجيم والمواعيد' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { level: 2, name: 'حساب المالك والاسترداد' })).toBeInTheDocument();
+    expect(invoke).toHaveBeenCalledWith('setup.validateStep', expect.objectContaining({
+      step: 1,
+      data: expect.objectContaining({ country: 'SA', timezone: 'Asia/Riyadh' }),
+    }));
   });
 
   it('advances from step 3 using untouched defaults (no tax or starter plan clicks needed)', async () => {
@@ -194,7 +202,7 @@ describe('Wizard progressive disclosure', () => {
     expect(container.querySelectorAll('input[id$="-code"]')).toHaveLength(0);
 
     await user.click(screen.getByRole('button', { name: 'التالي' }));
-    expect(await screen.findByRole('heading', { level: 2, name: 'قاعدة البيانات والنسخة الأولى' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { level: 2, name: 'حماية البيانات والنسخة الأولى' })).toBeInTheDocument();
     expect(screen.getByText('تغيير مجلد النسخ الاحتياطية').closest('details')!.open).toBe(false);
   });
 });

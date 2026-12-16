@@ -38,11 +38,6 @@ export function StepFinance({ form, patch, errors, info }: Props) {
   const taxTrimmed = form.defaultTaxPercent.trim();
   const taxEnabled = (taxTrimmed !== '' && Number(taxTrimmed) !== 0) || form.pricesIncludeTax;
 
-  const toggleMethod = (code: string, checked: boolean) => {
-    const next = checked ? [...new Set([...form.paymentMethodCodes, code])] : form.paymentMethodCodes.filter((c) => c !== code);
-    patch({ paymentMethodCodes: next });
-  };
-
   const updatePlan = (localId: string, p: Partial<PlanFormRow>) => {
     patch({ plans: form.plans.map((row) => (row.localId === localId ? { ...row, ...p } : row)) });
   };
@@ -66,17 +61,17 @@ export function StepFinance({ form, patch, errors, info }: Props) {
             error={errors['openingBalanceMinor']}
             hint={t('setup.openingBalanceHint')}
           >
-            <div className="relative">
+            <div className="relative" dir="ltr">
               <TextInput
                 id="opening-balance"
                 dir="ltr"
                 inputMode="decimal"
-                className="pr-16 font-mono font-semibold tabular-nums"
+                className="pe-16 font-mono font-semibold tabular-nums"
                 value={form.openingBalanceMajor}
                 onChange={(e) => patch({ openingBalanceMajor: e.target.value })}
                 aria-invalid={Boolean(errors['openingBalanceMinor'])}
               />
-              <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-[11px] font-bold text-[var(--gym-text-muted)]">
+              <span className="pointer-events-none absolute end-3 top-1/2 -translate-y-1/2 text-[0.8125rem] font-bold text-[var(--gym-text-muted)]">
                 {symbol}
               </span>
             </div>
@@ -92,7 +87,7 @@ export function StepFinance({ form, patch, errors, info }: Props) {
         <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
           {info.catalogs.paymentMethods.map((m) => {
             const MethodIcon = methodIcon(m.kind);
-            const selected = form.paymentMethodCodes.includes(m.code);
+            const selected = true;
             return (
               <div key={m.code} className="relative">
                 <MethodIcon
@@ -107,14 +102,14 @@ export function StepFinance({ form, patch, errors, info }: Props) {
                   className="h-full min-h-[var(--gym-control-height)] items-center pe-8"
                   label={<span className="text-[0.82rem]">{locale === 'ar' ? m.name : m.nameEn}</span>}
                   checked={selected}
-                  onChange={(e) => toggleMethod(m.code, e.target.checked)}
+                  disabled
                 />
               </div>
             );
           })}
         </div>
         {info.catalogs.paymentMethods.some((m) => m.requiresReference && form.paymentMethodCodes.includes(m.code)) ? (
-          <p className="mt-2 text-[11px] leading-relaxed text-[var(--gym-text-muted)]">{t('setup.referenceMethodsNote')}</p>
+          <p className="mt-2 text-[0.8125rem] leading-relaxed text-[var(--gym-text-muted)]">{t('setup.referenceMethodsNote')}</p>
         ) : null}
         {errors['paymentMethodCodes'] ? (
           <p role="alert" className="mt-2 text-xs font-semibold text-[var(--gym-danger)]">{errors['paymentMethodCodes']}</p>
@@ -134,17 +129,17 @@ export function StepFinance({ form, patch, errors, info }: Props) {
       >
         <div className="grid items-end gap-3.5 sm:grid-cols-2">
           <Field label={t('setup.defaultTax')} htmlFor="default-tax" optionalBadge={t('common.optional')} error={errors['defaultTaxBps']}>
-            <div className="relative">
+            <div className="relative" dir="ltr">
               <TextInput
                 id="default-tax"
                 dir="ltr"
                 inputMode="decimal"
-                className="pr-9 font-mono tabular-nums"
+                className="pe-9 font-mono tabular-nums"
                 value={form.defaultTaxPercent}
                 onChange={(e) => patch({ defaultTaxPercent: e.target.value })}
                 aria-invalid={Boolean(errors['defaultTaxBps'])}
               />
-              <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-xs font-bold text-[var(--gym-text-muted)]">%</span>
+              <span className="pointer-events-none absolute end-3 top-1/2 -translate-y-1/2 text-xs font-bold text-[var(--gym-text-muted)]">%</span>
             </div>
           </Field>
           <Checkbox
@@ -178,7 +173,7 @@ export function StepFinance({ form, patch, errors, info }: Props) {
                     <div className="flex items-center gap-2">
                       <Badge tone="neutral" className="tabular-nums">#{i + 1}</Badge>
                       <span className="text-xs font-semibold">{PLAN_KIND_LABELS[p.kind][locale]}</span>
-                      {p.code ? <span dir="ltr" className="font-mono text-[11px] font-bold text-[var(--gym-text-muted)]">{p.code.toUpperCase()}</span> : null}
+                      {p.code ? <span dir="ltr" className="font-mono text-[0.8125rem] font-bold text-[var(--gym-text-muted)]">{p.code.toUpperCase()}</span> : null}
                     </div>
                     <Button
                       type="button"
@@ -230,7 +225,7 @@ export function StepFinance({ form, patch, errors, info }: Props) {
                       label={t('setup.planPrice')}
                       htmlFor={`${p.localId}-price`}
                       required
-                      labelAside={<span className="font-mono text-[11px] text-[var(--gym-text-muted)]">{symbol}</span>}
+                      labelAside={<span className="font-mono text-[0.8125rem] text-[var(--gym-text-muted)]">{symbol}</span>}
                       error={err('priceMinor')}
                     >
                       <TextInput

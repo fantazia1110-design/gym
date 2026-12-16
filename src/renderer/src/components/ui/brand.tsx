@@ -55,8 +55,8 @@ export function BrandLockup({
     <div className={cn('flex min-w-0 items-center gap-3', className)}>
       <BrandMark size={size} />
       <div className="min-w-0">
-        <div className="truncate text-sm leading-tight font-bold text-[var(--gym-text)]">{title}</div>
-        {subtitle ? <div className="mt-1 truncate text-xs text-[var(--gym-text-muted)]">{subtitle}</div> : null}
+        <div className="break-words text-sm leading-tight font-bold text-[var(--gym-text)]">{title}</div>
+        {subtitle ? <div className="mt-1 whitespace-normal break-words text-xs text-[var(--gym-text-muted)]">{subtitle}</div> : null}
       </div>
     </div>
   );

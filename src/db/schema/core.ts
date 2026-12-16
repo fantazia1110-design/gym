@@ -145,6 +145,7 @@ export const sessions = sqliteTable('sessions', {
   lastActivityAt: text('last_activity_at').notNull().default(isoNow),
   expiresAt: text('expires_at').notNull(),
   idleExpiresAt: text('idle_expires_at').notNull(),
+  persistent: bool('persistent', false),
   lockedAt: text('locked_at'),
   revokedAt: text('revoked_at'),
   revokeReason: text('revoke_reason'),

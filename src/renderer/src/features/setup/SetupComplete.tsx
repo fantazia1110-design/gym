@@ -42,7 +42,7 @@ export function SetupComplete({ result, onContinue }: { result: FirstRunResultDt
     <div ref={rootRef} className="app-canvas min-h-full">
       <div className="mx-auto flex w-full max-w-2xl flex-col gap-3.5 px-4 py-4 sm:px-6 sm:py-6">
         <div className="no-print flex items-center justify-between gap-3">
-          <BrandLockup title={t('app.name')} subtitle={t('app.offlineReady')} size={34} />
+          <BrandLockup title={t('app.name')} size={34} />
           <LanguageToggle />
         </div>
 
@@ -116,7 +116,7 @@ export function SetupComplete({ result, onContinue }: { result: FirstRunResultDt
             <dl className="space-y-2.5 text-xs">
               <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
                 <dt className="shrink-0 text-[var(--gym-text-muted)]">{t('setup.backupFile')}</dt>
-                <dd className="flex flex-wrap items-center gap-2 font-mono text-[11px]">
+                <dd className="flex flex-wrap items-center gap-2 font-mono text-[0.8125rem]">
                   <bdi dir="ltr">{result.backup.fileName}</bdi>
                   <span aria-hidden="true" className="text-[var(--gym-border-strong)]">·</span>
                   <bdi dir="ltr" className="tabular-nums text-[var(--gym-text-muted)]">
@@ -126,7 +126,7 @@ export function SetupComplete({ result, onContinue }: { result: FirstRunResultDt
               </div>
               <div className="space-y-1">
                 <dt className="sr-only">{t('setup.backupDir')}</dt>
-                <dd dir="ltr" className="font-mono text-[11px] leading-relaxed text-start text-[var(--gym-text-muted)] [overflow-wrap:anywhere]">
+                <dd dir="ltr" className="font-mono text-[0.8125rem] leading-relaxed text-start text-[var(--gym-text-muted)] [overflow-wrap:anywhere]">
                   {result.backup.filePath}
                 </dd>
               </div>
@@ -134,13 +134,13 @@ export function SetupComplete({ result, onContinue }: { result: FirstRunResultDt
                 <div className="flex items-center justify-between gap-2">
                   <dt className="font-semibold text-[var(--gym-text-muted)]">{t('setup.backupHash')}</dt>
                   <dd>
-                    <Button type="button" variant="ghost" size="sm" className="min-h-7 px-2 text-[11px]" onClick={() => void copyHash()}>
+                    <Button type="button" variant="ghost" size="sm" className="min-h-7 px-2 text-[0.8125rem]" onClick={() => void copyHash()}>
                       {hashCopied ? <Check aria-hidden="true" className="size-3.5" /> : <Copy aria-hidden="true" className="size-3.5" />}
                       <span>{hashCopied ? t('home.hashCopied') : t('home.copyHash')}</span>
                     </Button>
                   </dd>
                 </div>
-                <div dir="ltr" data-testid="backup-sha256" className="break-all text-start font-mono text-[11px] leading-relaxed [overflow-wrap:anywhere]">
+                <div dir="ltr" data-testid="backup-sha256" className="break-all text-start font-mono text-[0.8125rem] leading-relaxed [overflow-wrap:anywhere]">
                   {result.backup.sha256}
                 </div>
               </div>

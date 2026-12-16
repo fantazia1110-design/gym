@@ -24,12 +24,9 @@ export interface PlanFormRow {
 
 export interface WizardFormState {
   name: string;
-  nameEn: string;
   phone: string;
-  email: string;
-  address: string;
-  city: string;
-  taxRegistrationNo: string;
+  country: string;
+  logoImageDataUrl: string;
   defaultCurrencyCode: string;
   fxRateMajor: string;
   timezone: string;
@@ -69,10 +66,27 @@ export const PLAN_KIND_LABELS: Record<PlanKind, { ar: string; en: string }> = {
   custom: { ar: 'مخصص', en: 'Custom' },
 };
 
-export const COMMON_TIMEZONES = [
-  'Africa/Cairo', 'Africa/Algiers', 'Africa/Tunis', 'Africa/Casablanca', 'Africa/Khartoum', 'Africa/Tripoli',
-  'Asia/Riyadh', 'Asia/Dubai', 'Asia/Kuwait', 'Asia/Qatar', 'Asia/Bahrain', 'Asia/Muscat', 'Asia/Amman', 'Asia/Beirut', 'Asia/Baghdad',
-  'Europe/Istanbul', 'Europe/London', 'Europe/Paris', 'Europe/Berlin', 'UTC',
+export const COUNTRY_OPTIONS = [
+  { code: 'EG', timezone: 'Africa/Cairo', ar: 'مصر', en: 'Egypt' },
+  { code: 'SA', timezone: 'Asia/Riyadh', ar: 'السعودية', en: 'Saudi Arabia' },
+  { code: 'AE', timezone: 'Asia/Dubai', ar: 'الإمارات العربية المتحدة', en: 'United Arab Emirates' },
+  { code: 'KW', timezone: 'Asia/Kuwait', ar: 'الكويت', en: 'Kuwait' },
+  { code: 'QA', timezone: 'Asia/Qatar', ar: 'قطر', en: 'Qatar' },
+  { code: 'BH', timezone: 'Asia/Bahrain', ar: 'البحرين', en: 'Bahrain' },
+  { code: 'OM', timezone: 'Asia/Muscat', ar: 'عُمان', en: 'Oman' },
+  { code: 'JO', timezone: 'Asia/Amman', ar: 'الأردن', en: 'Jordan' },
+  { code: 'LB', timezone: 'Asia/Beirut', ar: 'لبنان', en: 'Lebanon' },
+  { code: 'IQ', timezone: 'Asia/Baghdad', ar: 'العراق', en: 'Iraq' },
+  { code: 'PS', timezone: 'Asia/Gaza', ar: 'فلسطين', en: 'Palestine' },
+  { code: 'YE', timezone: 'Asia/Aden', ar: 'اليمن', en: 'Yemen' },
+  { code: 'LY', timezone: 'Africa/Tripoli', ar: 'ليبيا', en: 'Libya' },
+  { code: 'SD', timezone: 'Africa/Khartoum', ar: 'السودان', en: 'Sudan' },
+  { code: 'TN', timezone: 'Africa/Tunis', ar: 'تونس', en: 'Tunisia' },
+  { code: 'DZ', timezone: 'Africa/Algiers', ar: 'الجزائر', en: 'Algeria' },
+  { code: 'MA', timezone: 'Africa/Casablanca', ar: 'المغرب', en: 'Morocco' },
+  { code: 'TR', timezone: 'Europe/Istanbul', ar: 'تركيا', en: 'Türkiye' },
+  { code: 'GB', timezone: 'Europe/London', ar: 'المملكة المتحدة', en: 'United Kingdom' },
+  { code: 'US', timezone: 'America/New_York', ar: 'الولايات المتحدة', en: 'United States' },
 ] as const;
 
 let rowCounter = 0;
@@ -93,19 +107,22 @@ export function newPlanRow(kind: PlanKind = 'monthly'): PlanFormRow {
 }
 
 export function createInitialWizardForm(info: BootstrapInfoDto): WizardFormState {
-  const activeMethods = info.catalogs.paymentMethods.filter((m) => m.isActive).map((m) => m.code);
+  const availableMethods = info.catalogs.paymentMethods.map((m) => m.code);
   const hours = {} as Record<WeekdayKey, WorkingDayForm>;
   for (const d of ['0', '1', '2', '3', '4', '5', '6'] as const) {
     hours[d] = { closed: false, open: d === '5' ? '10:00' : '08:00', close: '23:00' };
   }
+  const country = info.clubProfile?.country || 'EG';
+  const timezone = COUNTRY_OPTIONS.find((option) => option.code === country)?.timezone ?? info.defaults.timezone;
+  const dateFormat = info.clubProfile?.dateFormat ?? (country === 'EG' ? 'dd/MM/yyyy' : info.defaults.dateFormat);
   return {
-    name: '', nameEn: '', phone: '', email: '', address: '', city: '', taxRegistrationNo: '',
-    defaultCurrencyCode: info.defaults.currencyCode,
+    name: '', phone: '', country, logoImageDataUrl: '',
+    defaultCurrencyCode: info.clubProfile?.defaultCurrencyCode || (country === 'EG' ? 'EGP' : info.defaults.currencyCode),
     fxRateMajor: '',
-    timezone: info.defaults.timezone,
-    dateFormat: (['yyyy-MM-dd', 'dd/MM/yyyy', 'dd-MM-yyyy', 'MM/dd/yyyy'].includes(info.defaults.dateFormat)
-      ? info.defaults.dateFormat
-      : 'yyyy-MM-dd') as WizardFormState['dateFormat'],
+    timezone,
+    dateFormat: (['yyyy-MM-dd', 'dd/MM/yyyy', 'dd-MM-yyyy', 'MM/dd/yyyy'].includes(dateFormat)
+      ? dateFormat
+      : 'dd/MM/yyyy') as WizardFormState['dateFormat'],
     weekStartsOn: 6,
     workingHours: hours,
     holidaysText: '',
@@ -114,12 +131,12 @@ export function createInitialWizardForm(info: BootstrapInfoDto): WizardFormState
 
     cashboxName: 'الخزينة الرئيسية',
     openingBalanceMajor: '0',
-    paymentMethodCodes: activeMethods.length > 0 ? activeMethods : ['cash'],
+    paymentMethodCodes: availableMethods.length > 0 ? availableMethods : ['cash', 'card', 'instapay', 'wallet', 'bank_transfer'],
     defaultTaxPercent: '0',
     pricesIncludeTax: false,
     plans: [],
 
-    backupDirectory: '',
+    backupDirectory: info.setup.pendingFirstBackup ? info.defaultBackupDir : '',
     confirmedLocalOnlyDatabase: false,
   };
 }
@@ -202,13 +219,9 @@ export function buildStepData(
       errors,
       data: {
         name: form.name,
-        nameEn: form.nameEn,
         phone: form.phone,
-        email: form.email,
-        address: form.address,
-        city: form.city,
-        country: 'EG',
-        taxRegistrationNo: form.taxRegistrationNo,
+        country: form.country,
+        logoImageDataUrl: form.logoImageDataUrl,
         defaultCurrencyCode: form.defaultCurrencyCode,
         ...(fxMicros !== undefined ? { nonBaseExchangeRateMicros: fxMicros } : {}),
         timezone: form.timezone,
