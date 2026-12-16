@@ -68,6 +68,9 @@
     "tailwind-merge": "^3.3.1",
     "zod": "^4.6.7"
   },
+  "overrides": {
+    "cross-spawn": "7.0.6"
+  },
   "devDependencies": {
     "@tailwindcss/vite": "^4.3.5",
     "@testing-library/jest-dom": "^6.9.1",
