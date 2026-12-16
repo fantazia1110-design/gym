@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process';
-import { access, cp, copyFile, mkdtemp, rm } from 'node:fs/promises';
+import { access, cp, copyFile, mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
@@ -24,15 +24,20 @@ export async function withNativeNsisToolset(compilerPath, run) {
 
   const stagingRoot = await mkdtemp(path.join(os.tmpdir(), 'gymora-nsis-'));
   const stagedDir = path.join(stagingRoot, 'compiler');
+  const pluginOverrideDir = path.join(stagingRoot, 'plugin-override');
   try {
     await cp(windowsDir, stagedDir, { recursive: true });
     await copyFile(path.join(bundleDir, 'elevate.exe'), path.join(stagedDir, 'elevate.exe'));
 
-    // The unified bundle also supplies its own plugin path to electron-builder.
-    // Do not duplicate it under NSISDIR, where makensis would scan both copies.
-    await rm(path.join(stagedDir, 'Plugins'), { recursive: true, force: true });
+    // NSIS already scans NSISDIR\\Plugins. Point electron-builder's additional
+    // plugin path at an empty directory to prevent duplicate plugin registration.
+    await mkdir(path.join(pluginOverrideDir, 'plugins', 'x86-unicode'), { recursive: true });
 
-    return await run({ ...process.env, ELECTRON_BUILDER_NSIS_DIR: stagedDir });
+    return await run({
+      ...process.env,
+      ELECTRON_BUILDER_NSIS_DIR: stagedDir,
+      ELECTRON_BUILDER_NSIS_RESOURCES_DIR: pluginOverrideDir,
+    });
   } finally {
     await rm(stagingRoot, { recursive: true, force: true });
   }

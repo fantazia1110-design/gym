@@ -1,4 +1,4 @@
-import { access, mkdtemp, mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { access, mkdtemp, mkdir, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import { describe, expect, it } from 'vitest';
 import os from 'node:os';
 import path from 'node:path';
@@ -7,7 +7,7 @@ import { withNativeNsisToolset } from '../../scripts/build-win-installer.mjs';
 const exists = async (file: string) => access(file).then(() => true, () => false);
 
 describe('Windows native NSIS toolset staging', () => {
-  it('selects the native compiler without duplicating the bundled plugin search path', async () => {
+  it('selects the native compiler and avoids duplicate plugin registration', async () => {
     const bundle = await mkdtemp(path.join(os.tmpdir(), 'gymora-nsis-fixture-'));
     const files = [
       ['windows/Bin/makensis.exe', 'compiler'],
@@ -27,17 +27,19 @@ describe('Windows native NSIS toolset staging', () => {
 
       await withNativeNsisToolset(path.join(bundle, 'makensis.cmd'), async (env) => {
         const stagedDir = env.ELECTRON_BUILDER_NSIS_DIR ?? '';
+        const pluginOverride = path.join(
+          env.ELECTRON_BUILDER_NSIS_RESOURCES_DIR ?? '',
+          'plugins',
+          'x86-unicode',
+        );
         stagingRoot = path.dirname(stagedDir);
         expect(stagedDir).not.toBe('');
-        expect(env.ELECTRON_BUILDER_NSIS_RESOURCES_DIR).toBeUndefined();
         expect(await exists(path.join(stagedDir, 'makensis.cmd'))).toBe(false);
-        expect(await exists(path.join(stagedDir, 'Plugins'))).toBe(false);
         for (const [relativePath, contents] of files) {
-          const stagedPath = relativePath.includes('/Plugins/')
-            ? path.join(bundle, relativePath)
-            : path.join(stagedDir, relativePath.replace(/^windows\//, ''));
+          const stagedPath = path.join(stagedDir, relativePath.replace(/^windows\//, ''));
           await expect(readFile(stagedPath, 'utf8')).resolves.toBe(contents);
         }
+        expect(await readdir(pluginOverride)).toEqual([]);
       });
 
       await expect(stat(stagingRoot)).rejects.toMatchObject({ code: 'ENOENT' });
