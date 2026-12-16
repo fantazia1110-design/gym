@@ -118,6 +118,7 @@
     },
     "nsis": {
       "oneClick": false,
+      "warningsAsErrors": false,
       "perMachine": true,
       "allowToChangeInstallationDirectory": true,
       "installerSidebar": "build/installerSidebar.bmp",
