@@ -31,8 +31,12 @@ jobs:
           npm run dist:win 2>&1 | Tee-Object -FilePath windows-build.log
           $buildExitCode = $LASTEXITCODE
           if ($buildExitCode -ne 0) {
-            $diagnostic = Get-Content windows-build.log -Tail 70 | Where-Object { $_ -notmatch '^Command line defined:' }
-            $diagnostic = ($diagnostic -join "`n") -replace '%', '%25' -replace '\r', '%0D' -replace '\n', '%0A'
+            $diagnostic = Get-Content windows-build.log -Raw
+            $diagnostic = $diagnostic -replace '(?m)^Command line defined:.*(?:\r?\n|$)', ''
+            if ($diagnostic.Length -gt 6000) {
+              $diagnostic = $diagnostic.Substring($diagnostic.Length - 6000)
+            }
+            $diagnostic = $diagnostic -replace '%', '%25' -replace '\r', '%0D' -replace '\n', '%0A'
             Write-Output "::error file=.github/workflows/windows-test-installer.yml,title=Windows NSIS build log::$diagnostic"
             exit $buildExitCode
           }
