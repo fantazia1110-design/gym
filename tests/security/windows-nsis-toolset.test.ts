@@ -7,9 +7,9 @@ import { withNativeNsisToolset } from '../../scripts/build-win-installer.mjs';
 const exists = async (file: string) => access(file).then(() => true, () => false);
 
 describe('Windows native NSIS toolset staging', () => {
-  it('uses the bundled native compiler and keeps plugin loading to one search directory', async () => {
+  it('selects the native compiler without duplicating the bundled plugin search path', async () => {
     const bundle = await mkdtemp(path.join(os.tmpdir(), 'gymora-nsis-fixture-'));
-    const stagedFiles = [
+    const files = [
       ['windows/Bin/makensis.exe', 'compiler'],
       ['windows/Plugins/x86-unicode/StdUtils.dll', 'plugin'],
       ['windows/Contrib/Graphics/Wizard/header.bmp', 'wizard resources'],
@@ -18,7 +18,7 @@ describe('Windows native NSIS toolset staging', () => {
     let stagingRoot = '';
 
     try {
-      for (const [relativePath, contents] of stagedFiles) {
+      for (const [relativePath, contents] of files) {
         const file = path.join(bundle, relativePath);
         await mkdir(path.dirname(file), { recursive: true });
         await writeFile(file, contents);
@@ -27,15 +27,14 @@ describe('Windows native NSIS toolset staging', () => {
 
       await withNativeNsisToolset(path.join(bundle, 'makensis.cmd'), async (env) => {
         const stagedDir = env.ELECTRON_BUILDER_NSIS_DIR ?? '';
-        const stagedPluginsDir = path.join(env.ELECTRON_BUILDER_NSIS_RESOURCES_DIR ?? '', 'plugins');
         stagingRoot = path.dirname(stagedDir);
         expect(stagedDir).not.toBe('');
-        expect(stagedPluginsDir).not.toBe('plugins');
+        expect(env.ELECTRON_BUILDER_NSIS_RESOURCES_DIR).toBeUndefined();
         expect(await exists(path.join(stagedDir, 'makensis.cmd'))).toBe(false);
         expect(await exists(path.join(stagedDir, 'Plugins'))).toBe(false);
-        for (const [relativePath, contents] of stagedFiles) {
+        for (const [relativePath, contents] of files) {
           const stagedPath = relativePath.includes('/Plugins/')
-            ? path.join(stagedPluginsDir, relativePath.replace(/^windows\/Plugins\//, ''))
+            ? path.join(bundle, relativePath)
             : path.join(stagedDir, relativePath.replace(/^windows\//, ''));
           await expect(readFile(stagedPath, 'utf8')).resolves.toBe(contents);
         }
