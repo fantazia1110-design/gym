@@ -1,11 +1,12 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { MonitorX, RefreshCw } from 'lucide-react';
 import type { ErrorPayload } from '@shared/errors';
 import type { AuthResultDto, BootstrapInfoDto, FirstRunResultDto, LicenseStatusDto } from '@shared/ipc/contracts';
 import { Alert, BrandLockup, BrandMark, Button, Card, Spinner } from '@renderer/components/ui';
 import { WindowHeader } from '@renderer/components/ui/WindowHeader';
 import { SignInScreen } from '@renderer/features/auth/SignInScreen';
-import { WorkspaceHome } from '@renderer/features/home/WorkspaceHome';
+import { PasswordChangeScreen } from '@renderer/features/auth/PasswordChangeScreen';
+const WorkspaceHome = lazy(() => import('@renderer/features/home/WorkspaceHome').then((module) => ({ default: module.WorkspaceHome })));
 import { FirstRunWizard } from '@renderer/features/setup/FirstRunWizard';
 import { LocalAccountWelcome } from '@renderer/features/setup/LocalAccountWelcome';
 import { LicenseActivation } from '@renderer/features/licensing/LicenseActivation';
@@ -34,6 +35,7 @@ function AppInner() {
   const [accountChoiceResolved, setAccountChoiceResolved] = useState(false);
   // Bearer token stays in memory only; remembered-session restore is performed through the secure Main-side vault.
   const [auth, setAuth] = useState<AuthResultDto | null>(null);
+  const [nextLoginUsername, setNextLoginUsername] = useState('');
   const [licenseStatus, setLicenseStatus] = useState<LicenseStatusDto | null>(null);
   const [previewLoginFailed, setPreviewLoginFailed] = useState(false);
   const [rememberedRestoreStatus, setRememberedRestoreStatus] = useState<'pending' | 'done'>('pending');
@@ -295,10 +297,14 @@ function AppInner() {
     return (
       <SignInScreen
         info={info}
-        initialUsername={completed?.ownerUsername ?? ''}
-        onAuthenticated={(res) => setAuth(res)}
+        initialUsername={nextLoginUsername || completed?.ownerUsername || ''}
+        onAuthenticated={(res) => { setNextLoginUsername(''); setAuth(res); }}
       />
     );
+  }
+
+  if (auth.user.mustChangePassword) {
+    return <PasswordChangeScreen auth={auth} onChanged={(username) => { setNextLoginUsername(username); setAuth(null); }} />;
   }
 
   if (auth.session.locked) {
@@ -313,7 +319,8 @@ function AppInner() {
   }
 
   return (
-    <WorkspaceHome
+    <Suspense fallback={<div className="flex min-h-screen items-center justify-center" role="status"><Spinner /></div>}>
+      <WorkspaceHome
       info={info}
       auth={auth}
       showSessionControls={!PREVIEW_AUTO_LOGIN}
@@ -321,6 +328,7 @@ function AppInner() {
         const refreshedInfo = await callIpc('app.getBootstrap', {});
         setState((current) => current.phase === 'ready' ? { ...current, info: refreshedInfo } : current);
       }}
+      onCredentialsChanged={(username) => { setNextLoginUsername(username); setAuth(null); }}
       onLocked={() => {
         if (PREVIEW_AUTO_LOGIN) {
           previewLoginRequested.current = false;
@@ -339,7 +347,8 @@ function AppInner() {
         setCompleted(null);
         void load();
       }}
-    />
+      />
+    </Suspense>
   );
 }
 

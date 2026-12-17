@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import {
   Activity,
@@ -57,6 +57,7 @@ import type { DensityKey } from '@shared/design-tokens';
 import type { MessageKey } from '@shared/i18n/messages';
 import type { BackupTrigger } from '@shared/ipc/types';
 import { DATA_MANAGEMENT_ACTIONS, type DataManagementAction } from '@shared/settings/data-management';
+import { RESTORE_DATABASE_CONFIRMATIONS } from '@shared/backup/restore';
 import type { AppUpdateAction, AppUpdateState, AuthResultDto, BackupPolicySettingsDto, BackupRecordDto, BootstrapInfoDto, ClubProfileSettingsDto, DashboardSummaryDto, MemberDto, MemberProfileDto, MembershipDto, MembershipPlanDto, AttendanceEntryDto, TrainerDto, PTPackageDto, PTSessionDto, GroupClassDto, ClassScheduleDto, ClassBookingDto, PaymentsOverviewDto, ReportsOverviewDto, AttendanceCheckInDto, VerifiedBackupDto, FinanceOverviewDto } from '@shared/ipc/contracts';
 import {
   Alert,
@@ -76,7 +77,9 @@ import { callIpc, errorPayloadOf } from '@renderer/lib/bridge';
 import { cn } from '@renderer/lib/cn';
 import { describeError, formatDigits, formatLocalDateTime } from '@renderer/lib/error-text';
 import { useTheme } from '@renderer/theme/ThemeProvider';
-import { CameraQrScanner } from './CameraQrScanner';
+const CameraQrScanner = lazy(() => import('./CameraQrScanner').then((module) => ({ default: module.CameraQrScanner })));
+const UserManagementPanel = lazy(() => import('./UserManagementPanel').then((module) => ({ default: module.UserManagementPanel })));
+const PasswordChangePanel = lazy(() => import('@renderer/features/auth/PasswordChangePanel').then((module) => ({ default: module.PasswordChangePanel })));
 import { UpdateErrorNotice } from './UpdateErrorNotice';
 
 type Notice = { tone: 'success' | 'warning' | 'danger'; title: string; body: string } | null;
@@ -122,7 +125,7 @@ function memberProfileLabel(value: string, locale: 'ar' | 'en'): string {
 }
 
 type HomeSection = 'overview' | 'members' | 'memberships' | 'attendance' | 'trainers' | 'pt' | 'classes' | 'finance' | 'payments' | 'reports' | 'backups' | 'session' | 'settings';
-type SettingsTab = 'profile' | 'design' | 'backups' | 'language' | 'codes' | 'updates' | 'data';
+type SettingsTab = 'profile' | 'design' | 'backups' | 'language' | 'codes' | 'updates' | 'data' | 'users' | 'security';
 const DEFAULT_CLUB_HOURS: ClubProfileSettingsDto['workingHours'] = Object.fromEntries(
   Array.from({ length: 7 }, (_, day) => [String(day), { closed: false, open: '08:00', close: '23:00' }]),
 ) as ClubProfileSettingsDto['workingHours'];
@@ -280,6 +283,7 @@ export function WorkspaceHome({
   onLocked,
   onLoggedOut,
   onProfileUpdated,
+  onCredentialsChanged,
 }: {
   info: BootstrapInfoDto;
   auth: AuthResultDto;
@@ -287,6 +291,7 @@ export function WorkspaceHome({
   onLocked: () => void;
   onLoggedOut: () => void;
   onProfileUpdated?: () => Promise<void>;
+  onCredentialsChanged?: (username: string) => void;
 }) {
   const { t, locale } = useI18n();
   const { themeKey, density, setThemeKey, setDensity, typography, setTypography, resetTypography, mouseEffectsEnabled, setMouseEffectsEnabled } = useTheme();
@@ -364,6 +369,10 @@ export function WorkspaceHome({
   const [membershipCancelTarget, setMembershipCancelTarget] = useState<MembershipDto | null>(null);
   const [membershipCancelReason, setMembershipCancelReason] = useState('');
   const [membershipCancelling, setMembershipCancelling] = useState(false);
+  const [membershipFreezeTarget, setMembershipFreezeTarget] = useState<MembershipDto | null>(null);
+  const [membershipFreezeDays, setMembershipFreezeDays] = useState('7');
+  const [membershipFreezeReason, setMembershipFreezeReason] = useState('');
+  const [membershipFreezeSaving, setMembershipFreezeSaving] = useState(false);
   const [planDialogOpen, setPlanDialogOpen] = useState(false);
   const [planSaving, setPlanSaving] = useState(false);
   const [attendanceRows, setAttendanceRows] = useState<AttendanceEntryDto[]>([]);
@@ -444,6 +453,10 @@ export function WorkspaceHome({
   const [dashboardRangePreset, setDashboardRangePreset] = useState<DashboardRangePreset>('allTime');
   const [creating, setCreating] = useState(false);
   const [verifyingId, setVerifyingId] = useState<string | null>(null);
+  const [restoreTarget, setRestoreTarget] = useState<BackupRecordDto | null>(null);
+  const [restorePassword, setRestorePassword] = useState('');
+  const [restoreConfirmation, setRestoreConfirmation] = useState('');
+  const [restoring, setRestoring] = useState(false);
   const [pin, setPin] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(() => typeof window !== 'undefined' && window.innerWidth < 1024);
   const [activeSection, setActiveSection] = useState<HomeSection>('overview');
@@ -1352,6 +1365,31 @@ export function WorkspaceHome({
     }
   };
 
+  const submitMembershipFreeze = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!membershipFreezeTarget || membershipFreezeSaving) return;
+    setMembershipFreezeSaving(true);
+    try {
+      const reason = membershipFreezeReason.trim();
+      if (membershipFreezeTarget.status === 'frozen') {
+        const result = await callIpc('memberships.unfreeze', { sessionToken: auth.token, membershipId: membershipFreezeTarget.id, reason });
+        setNotice({ tone: 'success', title: locale === 'ar' ? 'أُعيد تفعيل الاشتراك' : 'Membership reactivated', body: `${membershipFreezeTarget.membershipNo} · ${result.appliedDays} ${locale === 'ar' ? 'يومًا أُضيفت إلى المدة' : 'day(s) added to the term'}` });
+      } else {
+        const result = await callIpc('memberships.freeze', { sessionToken: auth.token, membershipId: membershipFreezeTarget.id, requestedDays: Number(membershipFreezeDays), reason });
+        setNotice({ tone: 'success', title: locale === 'ar' ? 'تم تجميد الاشتراك' : 'Membership frozen', body: `${membershipFreezeTarget.membershipNo} · ${locale === 'ar' ? 'حتى' : 'through'} ${result.endDate}` });
+      }
+      setMembershipFreezeTarget(null);
+      setMembershipFreezeReason('');
+      await loadMembershipWorkspace();
+      await refreshDashboardSummary();
+    } catch (err) {
+      const payload = errorPayloadOf(err);
+      if (!handleAuthFailure(payload)) setNotice({ tone: 'danger', title: payload.code, body: describeError(payload, t) });
+    } finally {
+      setMembershipFreezeSaving(false);
+    }
+  };
+
   const createPlan = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     setPlanSaving(true);
@@ -1552,6 +1590,32 @@ export function WorkspaceHome({
       }
     } finally {
       setVerifyingId(null);
+    }
+  };
+
+  const restoreBackup = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!restoreTarget || restoring) return;
+    setRestoring(true);
+    try {
+      const result = await callIpc('backups.restore', {
+        sessionToken: auth.token, id: restoreTarget.id, password: restorePassword, confirmation: restoreConfirmation,
+      });
+      setNotice({
+        tone: 'success',
+        title: locale === 'ar' ? 'تمت استعادة النسخة' : 'Backup restored',
+        body: locale === 'ar'
+          ? `سيعاد تشغيل التطبيق الآن. النسخة الحالية محفوظة كنسخة أمان: ${result.preRestoreBackupFileName}`
+          : `The app will restart now. A safety copy of the previous database was saved as ${result.preRestoreBackupFileName}`,
+      });
+      setRestoreTarget(null);
+      setRestorePassword('');
+      setRestoreConfirmation('');
+    } catch (err) {
+      const payload = errorPayloadOf(err);
+      if (!handleAuthFailure(payload)) setNotice({ tone: 'danger', title: payload.code, body: describeError(payload, t) });
+    } finally {
+      setRestoring(false);
     }
   };
 
@@ -2097,6 +2161,7 @@ export function WorkspaceHome({
                   {membershipLoading && membershipRows.length === 0 ? <div aria-label={t('common.loading')} className="space-y-3"><div className="skeleton-line w-2/3" /><div className="skeleton-line w-5/6" /></div> : membershipRows.length === 0 ? <div className="border-t border-[var(--gym-border)] py-8 text-center text-sm text-[var(--gym-text-muted)]">{t('memberships.empty')}</div> : (
                     <div className="overflow-x-auto border-t border-[var(--gym-border)]"><table className="membership-table w-full min-w-[90rem] text-start text-sm text-[var(--gym-text)]"><thead className="text-[var(--gym-text-muted)]"><tr className="border-b border-[var(--gym-border)]"><th className="px-4 py-3 text-center"><TableSelectionCheckbox label={locale === 'ar' ? 'تحديد كل الاشتراكات المعروضة' : 'Select all visible memberships'} checked={tableSelectAllChecked('memberships', membershipRows.map((row) => row.id))} indeterminate={tableSelectAllMixed('memberships', membershipRows.map((row) => row.id))} onChange={(checked) => toggleAllTableRows('memberships', membershipRows.map((row) => row.id), checked)} /></th><th className="px-4 py-3 font-bold">{t('memberships.number')}</th><th className="px-4 py-3 font-bold">{t('memberships.member')}</th><th className="px-4 py-3 font-bold">{t('memberships.plan')}</th><th className="px-4 py-3 font-bold">{t('memberships.period')}</th><th className="px-4 py-3 font-bold">{t('memberships.status')}</th><th className="px-4 py-3 font-bold">{t('memberships.amount')}</th><th className="px-4 py-3 font-bold">{locale === 'ar' ? 'الإجراءات' : 'Actions'}</th></tr></thead><tbody className="divide-y divide-[var(--gym-border)]">{membershipRows.map((row) => <tr key={row.id}><td className="px-4 py-3 text-center"><TableSelectionCheckbox label={`${locale === 'ar' ? 'تحديد الاشتراك' : 'Select membership'} ${row.membershipNo}`} checked={isTableRowSelected('memberships', row.id)} onChange={(checked) => toggleTableRow('memberships', row.id, checked)} /></td><td dir="ltr" className="px-4 py-3 text-start font-mono">{row.membershipNo}</td><td className="px-4 py-3 font-bold">{row.memberName}</td><td className="px-4 py-3">{row.planName}</td><td dir="ltr" className="px-4 py-3 text-start font-mono">{formatDigits(row.startDate, digitStyle)} – {formatDigits(row.endDate, digitStyle)}</td><td className="px-4 py-3"><Badge dot className="px-2.5 py-1 text-xs leading-5" tone={row.status === 'active' ? 'success' : row.status === 'expired' || row.status === 'cancelled' ? 'neutral' : 'warning'}>{t(`memberships.status.${row.status}` as MessageKey)}</Badge></td><td dir="ltr" className="px-4 py-3 text-start font-mono">{new Intl.NumberFormat(numberLocale, { style: 'currency', currency: 'EGP' }).format(row.totalAmountMinor / 100)}</td><td className="px-4 py-3"><div className="min-w-[10rem]">
                       <div className="flex min-w-[10rem] flex-col gap-1.5">
+                        {row.status === 'frozen' ? <Button type="button" variant="outline" size="sm" className="w-full min-w-0 whitespace-normal px-2 text-[0.8125rem] leading-tight" onClick={() => { setMembershipFreezeTarget(row); setMembershipFreezeReason(''); }}>{locale === 'ar' ? 'إنهاء التجميد' : 'Resume membership'}</Button> : row.lifecycle === 'active' && ['active', 'expiring_soon'].includes(row.status) ? <Button type="button" variant="outline" size="sm" className="w-full min-w-0 whitespace-normal px-2 text-[0.8125rem] leading-tight" onClick={() => { setMembershipFreezeTarget(row); setMembershipFreezeDays('7'); setMembershipFreezeReason(''); }}>{locale === 'ar' ? 'تجميد مؤقت' : 'Freeze membership'}</Button> : null}
                         {row.lifecycle === 'active' || row.lifecycle === 'suspended' ? <Button type="button" variant="danger" size="sm" className="w-full min-w-0 whitespace-normal px-2 text-[0.8125rem] leading-tight" onClick={() => { setMembershipCancelTarget(row); setMembershipCancelReason(''); }}>{locale === 'ar' ? 'إلغاء الاشتراك' : 'Cancel membership'}</Button> : null}
                       </div>
                     </div></td></tr>)}</tbody></table></div>
@@ -2140,6 +2205,7 @@ export function WorkspaceHome({
                     </Card>
                   </div>
                 ) : null}
+                {membershipFreezeTarget ? <div className="fixed inset-0 z-[1050] flex items-center justify-center overflow-y-auto bg-black/60 p-3 backdrop-blur-sm"><Card role="dialog" aria-modal="true" aria-labelledby="membership-freeze-title" dir={locale === 'ar' ? 'rtl' : 'ltr'} className="w-full max-w-lg p-5"><form onSubmit={(event) => void submitMembershipFreeze(event)} className="space-y-4"><h3 id="membership-freeze-title" className="font-bold">{membershipFreezeTarget.status === 'frozen' ? (locale === 'ar' ? 'إنهاء تجميد الاشتراك' : 'Resume membership') : (locale === 'ar' ? 'تجميد الاشتراك مؤقتًا' : 'Freeze membership')}</h3><p className="text-sm leading-6">{membershipFreezeTarget.membershipNo} · {membershipFreezeTarget.status === 'frozen' ? (locale === 'ar' ? 'ستُضاف أيام التجميد الفعلية إلى نهاية الاشتراك.' : 'Actual frozen days will be added to the membership end date.') : (locale === 'ar' ? 'سيُمنع تسجيل الحضور خلال فترة التجميد.' : 'Attendance will be blocked during the freeze.')}</p>{membershipFreezeTarget.status !== 'frozen' ? <Field label={locale === 'ar' ? 'عدد أيام التجميد' : 'Freeze duration in days'} htmlFor="membership-freeze-days" required><TextInput id="membership-freeze-days" type="number" min="1" max="365" required value={membershipFreezeDays} onChange={(event) => setMembershipFreezeDays(event.currentTarget.value)} /></Field> : null}<Field label={locale === 'ar' ? 'السبب' : 'Reason'} htmlFor="membership-freeze-reason" required><TextareaInput id="membership-freeze-reason" rows={3} minLength={3} maxLength={300} required value={membershipFreezeReason} onChange={(event) => setMembershipFreezeReason(event.currentTarget.value)} /></Field><div className="flex justify-end gap-2"><Button type="button" variant="outline" disabled={membershipFreezeSaving} onClick={() => setMembershipFreezeTarget(null)}>{t('common.cancel')}</Button><Button type="submit" loading={membershipFreezeSaving}>{membershipFreezeTarget.status === 'frozen' ? (locale === 'ar' ? 'إنهاء التجميد' : 'Resume') : (locale === 'ar' ? 'تأكيد التجميد' : 'Confirm freeze')}</Button></div></form></Card></div> : null}
                 {membershipCancelTarget ? <div className="fixed inset-0 z-[1050] flex items-center justify-center overflow-y-auto bg-black/60 p-3 backdrop-blur-sm"><Card role="dialog" aria-modal="true" aria-labelledby="membership-cancel-title" dir={locale === 'ar' ? 'rtl' : 'ltr'} className="w-full max-w-lg p-5"><form onSubmit={(event) => void submitMembershipCancellation(event)} className="space-y-4"><h3 id="membership-cancel-title" className="font-bold">{locale === 'ar' ? 'تأكيد إلغاء الاشتراك' : 'Confirm membership cancellation'}</h3><p className="text-sm leading-6">{membershipCancelTarget.membershipNo} · {locale === 'ar' ? 'سيُمنع استخدام الاشتراك. لا يؤدي هذا الإجراء تلقائيًا إلى رد المبلغ أو إلغاء الفاتورة؛ سجّل أي رد مالي منفصلًا.' : 'Access will be disabled. This does not automatically refund or void the invoice; record any refund separately.'}</p><Field label={locale === 'ar' ? 'سبب الإلغاء' : 'Cancellation reason'} htmlFor="membership-cancel-reason" required><TextareaInput id="membership-cancel-reason" rows={3} minLength={3} maxLength={300} required value={membershipCancelReason} onChange={(event) => setMembershipCancelReason(event.currentTarget.value)} /></Field><div className="flex justify-end gap-2"><Button type="button" variant="outline" disabled={membershipCancelling} onClick={() => setMembershipCancelTarget(null)}>{t('common.cancel')}</Button><Button type="submit" variant="danger" loading={membershipCancelling}>{locale === 'ar' ? 'تأكيد إلغاء الاشتراك' : 'Confirm cancellation'}</Button></div></form></Card></div> : null}
                 {planDialogOpen ? <div className="fixed inset-0 z-[1000] flex items-center justify-center bg-black/55 p-3 backdrop-blur-sm"><Card role="dialog" aria-modal="true" aria-labelledby="plan-dialog-title" className="w-full max-w-xl p-5"><form onSubmit={(event) => void createPlan(event)} className="space-y-4"><h3 id="plan-dialog-title" className="text-lg font-bold">{t('memberships.addPlan')}</h3><Field label={t('memberships.planCode')} htmlFor="plan-code" required><TextInput id="plan-code" required value={planCode} onChange={(event) => setPlanCode(event.currentTarget.value.toUpperCase())} /></Field><Field label={t('memberships.planName')} htmlFor="plan-name" required><TextInput id="plan-name" required value={planName} onChange={(event) => setPlanName(event.currentTarget.value)} /></Field><Field label={t('memberships.monthlyPrice')} htmlFor="plan-price" required><TextInput id="plan-price" type="number" min="0" step="0.01" required value={planPrice} onChange={(event) => setPlanPrice(event.currentTarget.value)} /></Field><p className="text-xs text-[var(--gym-text-muted)]">{t('memberships.planDefaultDetails')}</p><div className="flex justify-end gap-2 border-t border-[var(--gym-border)] pt-4"><Button type="button" variant="outline" disabled={planSaving} onClick={() => setPlanDialogOpen(false)}>{t('common.cancel')}</Button><Button type="submit" loading={planSaving}>{t('common.save')}</Button></div></form></Card></div> : null}
               </section>
@@ -2331,6 +2397,9 @@ export function WorkspaceHome({
                           <Button type="button" variant="outline" size="sm" loading={verifyingId === row.id} onClick={() => void verifyBackup(row.id)}>
                             {verifyingId !== row.id ? <ShieldCheck aria-hidden="true" className="size-3.5" /> : null}<span>{t('home.verifyRow')}</span>
                           </Button>
+                          {auth.user.roleKey === 'owner' && row.status === 'verified' && row.existsOnDisk ? <Button type="button" variant="outline" size="sm" onClick={() => { setRestoreTarget(row); setRestorePassword(''); setRestoreConfirmation(''); }}>
+                            <RotateCcw aria-hidden="true" className="size-3.5" /><span>{locale === 'ar' ? 'استعادة' : 'Restore'}</span>
+                          </Button> : null}
                         </div>
                       </li>
                     );
@@ -2338,6 +2407,14 @@ export function WorkspaceHome({
                 </ul>
               )}
             </Card> : null}
+
+            {restoreTarget ? <div className="fixed inset-0 z-[1000] flex items-center justify-center bg-black/60 p-3 backdrop-blur-sm"><Card role="dialog" aria-modal="true" aria-labelledby="backup-restore-title" className="w-full max-w-xl p-5"><form onSubmit={(event) => void restoreBackup(event)} className="space-y-4">
+              <div className="flex items-start gap-3"><span className="icon-tile size-9"><ShieldAlert aria-hidden="true" className="size-4" /></span><div><h3 id="backup-restore-title" className="text-lg font-bold">{locale === 'ar' ? 'استعادة قاعدة البيانات' : 'Restore database'}</h3><p className="mt-1 text-sm text-[var(--gym-text-muted)]">{locale === 'ar' ? 'سيستبدل هذا جميع البيانات الحالية ببيانات النسخة المحددة، ثم يعاد تشغيل التطبيق. سيُنشأ أولاً ملف أمان موثّق للحالة الحالية.' : 'This replaces the current database with the selected backup and restarts the app. A verified safety copy of the current database is created first.'}</p></div></div>
+              <div className="rounded-lg border border-[var(--gym-border)] bg-[var(--gym-surface-alt)] p-3 text-xs"><bdi dir="ltr" className="font-mono break-all">{restoreTarget.fileName}</bdi><p className="mt-1 text-[var(--gym-text-muted)]">SHA-256: {restoreTarget.sha256 ?? '—'}</p></div>
+              <Field label={locale === 'ar' ? 'كلمة مرور المالك الحالية' : 'Current Owner password'} htmlFor="backup-restore-password" required><TextInput id="backup-restore-password" type="password" autoComplete="current-password" required maxLength={256} value={restorePassword} onChange={(event) => setRestorePassword(event.currentTarget.value)} /></Field>
+              <Field label={locale === 'ar' ? 'اكتب عبارة التأكيد حرفيًا' : 'Type the exact confirmation phrase'} htmlFor="backup-restore-confirmation" required><TextInput id="backup-restore-confirmation" required maxLength={100} value={restoreConfirmation} onChange={(event) => setRestoreConfirmation(event.currentTarget.value)} /><span className="mt-1 block select-all font-semibold">{locale === 'ar' ? RESTORE_DATABASE_CONFIRMATIONS.ar : RESTORE_DATABASE_CONFIRMATIONS.en}</span></Field>
+              <div className="flex justify-end gap-2 border-t border-[var(--gym-border)] pt-4"><Button type="button" variant="outline" disabled={restoring} onClick={() => setRestoreTarget(null)}>{t('common.cancel')}</Button><Button type="submit" loading={restoring} disabled={restoreConfirmation !== (locale === 'ar' ? RESTORE_DATABASE_CONFIRMATIONS.ar : RESTORE_DATABASE_CONFIRMATIONS.en) || !restorePassword}>{locale === 'ar' ? 'استعادة وإعادة التشغيل' : 'Restore and restart'}</Button></div>
+            </form></Card></div> : null}
 
             {activeSection === 'session' ? <Card id="home-session" className="scroll-mt-24 p-4 sm:p-5">
               <div className="max-w-3xl space-y-3">
@@ -2373,7 +2450,11 @@ export function WorkspaceHome({
                       { key: 'codes', label: t('home.settingsCodes'), Icon: QrCode },
                       { key: 'language', label: t('home.settingsLanguage'), Icon: Languages },
                       { key: 'updates', label: t('home.settingsUpdates'), Icon: Download },
-                      ...(auth.user.roleKey === 'owner' ? [{ key: 'data' as const, label: locale === 'ar' ? 'إدارة البيانات' : 'Data management', Icon: ShieldAlert }] : []),
+                      { key: 'security', label: locale === 'ar' ? 'الأمان وكلمة المرور' : 'Security & password', Icon: LockKeyhole },
+                      ...(auth.user.roleKey === 'owner' ? [
+                        { key: 'users' as const, label: locale === 'ar' ? 'المستخدمون والصلاحيات' : 'Users & permissions', Icon: Users },
+                        { key: 'data' as const, label: locale === 'ar' ? 'إدارة البيانات' : 'Data management', Icon: ShieldAlert },
+                      ] : []),
                     ] as const).map(({ key, label, Icon }) => (
                       <Button key={key} type="button" variant={settingsTab === key ? 'primary' : 'ghost'} className="shrink-0 justify-start lg:w-full" aria-pressed={settingsTab === key} onClick={() => setSettingsTab(key)}>
                         <Icon aria-hidden="true" className="size-4" /><span>{label}</span>
@@ -2381,6 +2462,8 @@ export function WorkspaceHome({
                     ))}
                   </nav>
                   <div className="min-w-0 space-y-4">
+                  {settingsTab === 'security' ? <Suspense fallback={<Card role="status" className="p-5">{locale === 'ar' ? 'جارٍ تحميل إعدادات الأمان…' : 'Loading security settings…'}</Card>}><PasswordChangePanel sessionToken={auth.token} username={auth.user.username} locale={locale} onChanged={(username) => onCredentialsChanged?.(username)} /></Suspense> : null}
+                  {settingsTab === 'users' && auth.user.roleKey === 'owner' ? <Suspense fallback={<Card role="status" className="p-5">{locale === 'ar' ? 'جارٍ تحميل إدارة المستخدمين…' : 'Loading user management…'}</Card>}><UserManagementPanel sessionToken={auth.token} currentUserId={auth.user.id} locale={locale} /></Suspense> : null}
                   {settingsTab === 'data' && auth.user.roleKey === 'owner' ? <Card className="space-y-4 border-[var(--gym-danger)] p-4 sm:p-5">
                     <div className="flex items-start gap-3"><span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-[var(--gym-danger-soft)] text-[var(--gym-danger)]"><ShieldAlert aria-hidden="true" className="size-5" /></span><div><h3 className="text-base font-bold">{locale === 'ar' ? 'إدارة البيانات الحساسة' : 'Sensitive data management'}</h3><p className="mt-1 text-sm text-[var(--gym-text-muted)]">{locale === 'ar' ? 'كل إجراء يتطلب كلمة مرور المالك وكتابة عبارة التأكيد حرفيًا. تُنشأ نسخة احتياطية موثقة قبل أي تغيير؛ النسخ القديمة تظل محتفظة بالبيانات السابقة ولا تُحذف تلقائيًا.' : 'Every action requires the Owner password and exact confirmation phrase. A verified backup is created first; older backups retain the previous data and are never deleted automatically.'}</p></div></div>
                     <div className="grid gap-3 xl:grid-cols-3">
@@ -2615,7 +2698,7 @@ export function WorkspaceHome({
           </div>
         </main>
 
-        {barcodeScannerTarget ? <CameraQrScanner locale={locale} onDecoded={handleCameraBarcodeDecoded} onClose={() => setBarcodeScannerTarget(null)} /> : null}
+        {barcodeScannerTarget ? <Suspense fallback={<div className="fixed inset-0 z-[1200] flex items-center justify-center bg-black/60" role="status">{locale === 'ar' ? 'جارٍ تحميل ماسح الكاميرا…' : 'Loading camera scanner…'}</div>}><CameraQrScanner locale={locale} onDecoded={handleCameraBarcodeDecoded} onClose={() => setBarcodeScannerTarget(null)} /></Suspense> : null}
         {bulkActionDialogView}
 
         <aside dir={locale === 'ar' ? 'rtl' : 'ltr'} className="order-first flex min-h-0 flex-col border-b border-[var(--gym-border)] bg-[var(--gym-sidebar-bg)] text-[var(--gym-sidebar-text)] min-[680px]:order-none min-[680px]:sticky min-[680px]:top-0 min-[680px]:h-screen min-[680px]:border-b-0 min-[680px]:border-s">

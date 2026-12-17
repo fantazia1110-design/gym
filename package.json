@@ -1,7 +1,7 @@
 {
   "name": "gymora-desktop",
   "productName": "GYMORA",
-  "version": "1.0.15",
+  "version": "1.0.16",
   "description": "GYMORA offline-first Windows desktop gym management system (Arabic RTL / English LTR)",
   "author": "GYMORA | جيمورا",
   "license": "UNLICENSED",
@@ -38,7 +38,7 @@
     "db:prepare": "tsx scripts/prepare-migrations.ts",
     "db:check": "tsx scripts/prepare-migrations.ts --check",
     "verify:migrations": "tsx scripts/verify-migrations.ts",
-    "audit:dead-code": "node scripts/run-knip.mjs --config knip.json",
+    "audit:dead-code": "node scripts/run-knip.mjs --config knip.json --include files,dependencies,unlisted,unresolved",
     "dist:win": "npm run build && node scripts/build-win-installer.mjs",
     "release:win": "npm run build && electron-builder --win nsis --x64 --publish always",
     "dist:dir": "npm run build && electron-builder --dir"
@@ -60,9 +60,7 @@
     "clsx": "^2.1.1",
     "drizzle-orm": "^0.45.4",
     "electron-updater": "^6.8.11",
-    "jsbarcode": "^3.12.3",
     "lucide-react": "^1.89.0",
-    "qrcode": "^1.5.4",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "tailwind-merge": "^3.3.1",
@@ -74,11 +72,11 @@
     "@testing-library/react": "^16.3.3",
     "@testing-library/user-event": "^14.6.6",
     "@types/node": "^22.18.0",
-    "@types/qrcode": "^1.5.5",
     "@types/react": "^19.2.0",
     "@types/react-dom": "^19.2.0",
     "@vitejs/plugin-react": "^6.3.1",
     "@vitest/coverage-v8": "^5.1.2",
+    "app-builder-lib": "^26.18.1",
     "concurrently": "^10.1.0",
     "drizzle-kit": "^0.31.11",
     "electron": "^45.7.0",
@@ -136,5 +134,11 @@
       "multiLanguageInstaller": true,
       "displayLanguageSelector": false
     }
+  },
+  "overrides": {
+    "app-builder-lib": {
+      "semver": "^7.8.6"
+    },
+    "tar": "^8.1.9"
   }
 }

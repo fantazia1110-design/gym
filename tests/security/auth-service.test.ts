@@ -121,6 +121,50 @@ describe('P05 core — AuthService sessions, throttling, lock/unlock, one-time r
     expect(chain.checked).toBeGreaterThanOrEqual(5);
   });
 
+  it('manages user accounts with permission checks, Argon2id passwords, forced password rotation, and session invalidation', async () => {
+    const h = await makeHarness();
+    const ownerLogin = await h.svc.handlers['auth.login']({ username: 'gym.owner', password: TEST_OWNER_PASSWORD });
+    const catalog = h.svc.handlers['users.list']({ sessionToken: ownerLogin.token });
+    const receptionist = catalog.roles.find((role) => role.key === 'receptionist')!;
+    const created = await h.svc.handlers['users.create']({
+      sessionToken: ownerLogin.token, username: 'front.desk', displayName: 'Front Desk',
+      password: 'Temp#FrontDesk987', roleId: receptionist.id, phone: '01000000000',
+    });
+    expect(created.username).toBe('front.desk');
+    const stored = h.svc.db.orm.select().from(users).where(eq(users.id, created.userId)).get()!;
+    expect(stored.passwordHash.startsWith('$argon2id$')).toBe(true);
+    expect(stored.passwordHash).not.toContain('Temp#FrontDesk987');
+    expect(stored.mustChangePassword).toBe(true);
+    expect(catalog.users.some((user) => user.id === created.userId)).toBe(false);
+    const updatedList = h.svc.handlers['users.list']({ sessionToken: ownerLogin.token });
+    expect(updatedList.users.find((user) => user.id === created.userId)?.roleNameEn).toBe('Receptionist');
+
+    const staffLogin = await h.svc.handlers['auth.login']({ username: 'front.desk', password: 'Temp#FrontDesk987' });
+    expect(staffLogin.user.mustChangePassword).toBe(true);
+    expect(() => h.svc.handlers['users.list']({ sessionToken: staffLogin.token })).toThrowError(expectCode('FORBIDDEN'));
+    await h.svc.handlers['auth.changePassword']({ sessionToken: staffLogin.token, currentPassword: 'Temp#FrontDesk987', newPassword: 'New#FrontDeskPass987' });
+    await expect(h.auth.login({ username: 'front.desk', password: 'Temp#FrontDesk987' })).rejects.toMatchObject({ code: 'INVALID_CREDENTIALS' });
+    const rotated = await h.auth.login({ username: 'front.desk', password: 'New#FrontDeskPass987' });
+    expect(rotated.mustChangePassword).toBe(false);
+    expect(() => h.svc.handlers['auth.me']({ sessionToken: staffLogin.token })).toThrowError(expectCode('SESSION_EXPIRED'));
+
+    await h.svc.handlers['users.resetPassword']({ sessionToken: ownerLogin.token, userId: created.userId, newPassword: 'Reset#FrontDesk987' });
+    expect(() => h.svc.handlers['auth.me']({ sessionToken: rotated.token })).toThrowError(expectCode('SESSION_EXPIRED'));
+    const resetLogin = await h.auth.login({ username: 'front.desk', password: 'Reset#FrontDesk987' });
+    expect(resetLogin.mustChangePassword).toBe(true);
+    await h.svc.handlers['auth.changePassword']({ sessionToken: resetLogin.token, currentPassword: 'Reset#FrontDesk987', newPassword: 'Final#FrontDesk987' });
+
+    h.svc.handlers['users.update']({
+      sessionToken: ownerLogin.token, userId: created.userId, displayName: 'Front Desk 2', roleId: receptionist.id,
+      status: 'disabled', phone: '01000000000',
+    });
+    await expect(h.auth.login({ username: 'front.desk', password: 'Final#FrontDesk987' })).rejects.toMatchObject({ code: 'ACCOUNT_DISABLED' });
+    await expect(h.svc.handlers['users.resetPassword']({ sessionToken: ownerLogin.token, userId: ownerLogin.user.id, newPassword: 'New#OwnerPass987' })).rejects.toMatchObject({ code: 'FORBIDDEN' });
+
+    const chain = verifyAuditChain(h.svc.db.orm.select().from(auditLogs).orderBy(asc(auditLogs.seq)).all());
+    expect(chain.valid).toBe(true);
+  });
+
   it('restores an opted-in remembered session and clears it on logout', async () => {
     let savedToken: string | null = null;
     const vault: RememberedSessionVault = {

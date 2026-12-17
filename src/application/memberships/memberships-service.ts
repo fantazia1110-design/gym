@@ -1,13 +1,14 @@
 import { and, asc, desc, eq, inArray, sql } from 'drizzle-orm';
 import type { ServiceRuntime } from '../context';
 import type { Actor } from '../../security/rbac';
-import { requirePermission } from '../../security/rbac';
-import { gymProfile, invoiceItems, invoices, membershipBarcodeEvents, membershipBarcodes, membershipEvents, membershipPlans, memberships, members } from '../../db/schema';
+import { requirePermission, SYSTEM_ACTOR } from '../../security/rbac';
+import { gymProfile, invoiceItems, invoices, membershipBarcodeEvents, membershipBarcodes, membershipEvents, membershipFreezes, membershipPlans, memberships, members } from '../../db/schema';
 import type { MembershipDto, MembershipPlanDto } from '../../shared/ipc/contracts';
 import { AppError } from '../../shared/errors';
 import { newId } from '../../shared/ids';
-import { calculateMembershipPricing, computeTermEnd, decideStartDate, deriveMembershipStatus, type PlanTermInput } from '../../domain/memberships/engine';
-import { addDaysYmd, compareYmd } from '../../domain/dates/gym-date';
+import { calculateMembershipPricing, computeTermEnd, decideStartDate, deriveMembershipStatus, validateFreezeRequest, type PlanTermInput } from '../../domain/memberships/engine';
+import { addDaysYmd, compareYmd, diffDaysYmd } from '../../domain/dates/gym-date';
+import { expireDueMembershipFreezes } from './freeze-expiry';
 
 export interface CreatePlanInput {
   code: string;
@@ -34,11 +35,18 @@ function planDto(row: typeof membershipPlans.$inferSelect): MembershipPlanDto {
   };
 }
 
-function membershipDto(row: typeof memberships.$inferSelect, planName: string, memberName: string, today: string, barcode: { id: string; value: string } | null = null): MembershipDto {
+function freezeDaysInYear(startDate: string, endDate: string | null, year: string): number {
+  if (!endDate) return 0;
+  const from = compareYmd(startDate, `${year}-01-01`) < 0 ? `${year}-01-01` : startDate;
+  const to = compareYmd(endDate, `${year}-12-31`) > 0 ? `${year}-12-31` : endDate;
+  return compareYmd(from, to) > 0 ? 0 : diffDaysYmd(from, to) + 1;
+}
+
+function membershipDto(row: typeof memberships.$inferSelect, planName: string, memberName: string, today: string, barcode: { id: string; value: string } | null = null, hasActiveFreeze = false): MembershipDto {
   const status = deriveMembershipStatus({
     lifecycle: row.lifecycle, startDate: row.startDate, endDate: row.endDate,
     totalVisits: row.totalVisits, usedVisits: row.usedVisits,
-  }, { todayYmd: today, expiringSoonDays: 7 });
+  }, { todayYmd: today, expiringSoonDays: 7, hasActiveFreeze });
   return {
     id: row.id, membershipNo: row.membershipNo, memberId: row.memberId, memberName,
     planId: row.planId, planName, startDate: row.startDate, endDate: row.endDate,
@@ -107,19 +115,25 @@ export class MembershipsService {
       filters.push(sql`(${membershipPlans.name} like ${pattern} escape '\\' or ${members.fullName} like ${pattern} escape '\\' or ${memberships.membershipNo} like ${pattern} escape '\\')`);
     }
     const where = filters.length ? and(...filters) : undefined;
+    const today = this.runtime.db.tx((tx) => {
+      const current = this.runtime.today(tx);
+      expireDueMembershipFreezes(this.runtime, tx, SYSTEM_ACTOR, current);
+      return current;
+    });
     const orm = this.runtime.db.orm;
     const joinedRows = orm.select({ membership: memberships, planName: membershipPlans.name, memberName: members.fullName })
       .from(memberships).innerJoin(membershipPlans, eq(memberships.planId, membershipPlans.id))
       .innerJoin(members, eq(memberships.memberId, members.id)).where(where)
       .orderBy(desc(memberships.createdAt)).all();
-    const today = this.runtime.today();
     const barcodeByMembership = new Map<string, { id: string; value: string }>();
     if (joinedRows.length) {
       const activeBarcodes = orm.select({ id: membershipBarcodes.id, membershipId: membershipBarcodes.membershipId, barcodeValue: membershipBarcodes.barcodeValue })
         .from(membershipBarcodes).where(and(inArray(membershipBarcodes.membershipId, joinedRows.map((row) => row.membership.id)), eq(membershipBarcodes.status, 'active'))).all();
       activeBarcodes.forEach((row) => barcodeByMembership.set(row.membershipId, { id: row.id, value: row.barcodeValue }));
     }
-    const matching = joinedRows.map((r) => membershipDto(r.membership, r.planName, r.memberName, today, barcodeByMembership.get(r.membership.id) ?? null))
+    const activeFreezeIds = joinedRows.length ? new Set(orm.select({ membershipId: membershipFreezes.membershipId }).from(membershipFreezes)
+      .where(and(inArray(membershipFreezes.membershipId, joinedRows.map((row) => row.membership.id)), eq(membershipFreezes.status, 'active'))).all().map((row) => row.membershipId)) : new Set<string>();
+    const matching = joinedRows.map((r) => membershipDto(r.membership, r.planName, r.memberName, today, barcodeByMembership.get(r.membership.id) ?? null, activeFreezeIds.has(r.membership.id)))
       .filter((row) => !options.status || options.status === 'all' || row.status === options.status);
     const total = matching.length;
     const result = matching.slice(offset, offset + limit);
@@ -229,6 +243,75 @@ export class MembershipsService {
     return { ...result, status: deriveMembershipStatus({ lifecycle: result.lifecycle, startDate: result.startDate, endDate: result.endDate, totalVisits: result.totalVisits, usedVisits: result.usedVisits }, { todayYmd: result.today, expiringSoonDays: 7 }) };
   }
 
+  freeze(actor: Actor, id: string, requestedDays: number, reason: string): { membershipId: string; membershipNo: string; status: 'frozen'; endDate: string } {
+    requirePermission(actor, 'memberships:update');
+    this.runtime.assertModuleEnabled('memberships');
+    const why = reason.trim();
+    if (why.length < 3 || why.length > 300) throw new AppError('VALIDATION_ERROR', 'Provide a freeze reason between 3 and 300 characters.');
+    return this.runtime.db.tx((tx) => {
+      const row = tx.select().from(memberships).where(eq(memberships.id, id)).get();
+      if (!row) throw new AppError('NOT_FOUND', 'Membership was not found.');
+      const plan = tx.select().from(membershipPlans).where(eq(membershipPlans.id, row.planId)).get();
+      if (!plan) throw new AppError('INTEGRITY_ERROR', 'Membership plan was not found.');
+      if (row.lifecycle !== 'active') throw new AppError('STATE_CONFLICT', 'Only active memberships can be frozen.');
+      if (tx.select({ id: membershipFreezes.id }).from(membershipFreezes).where(and(eq(membershipFreezes.membershipId, id), eq(membershipFreezes.status, 'active'))).get()) {
+        throw new AppError('STATE_CONFLICT', 'Membership already has an active freeze.');
+      }
+      const today = this.runtime.today(tx);
+      const priorFreezes = tx.select().from(membershipFreezes).where(and(eq(membershipFreezes.membershipId, id), eq(membershipFreezes.status, 'ended'))).all();
+      const policy = this.runtime.rule('membership.freeze', tx);
+      if (!policy.allowWhileOverdue && row.invoiceId) {
+        const invoice = tx.select({ totalMinor: invoices.totalMinor, paidMinor: invoices.paidMinor }).from(invoices).where(eq(invoices.id, row.invoiceId)).get();
+        if (invoice && invoice.paidMinor < invoice.totalMinor) throw new AppError('BUSINESS_RULE_VIOLATION', 'Overdue membership invoices must be settled before this membership can be frozen.');
+      }
+      const decision = validateFreezeRequest({ requestedDays, membershipStartYmd: row.startDate, membershipEndYmd: row.endDate,
+        todayYmd: today, frozenDaysUsedThisTerm: priorFreezes.reduce((sum, item) => sum + item.appliedDays, 0),
+        freezesUsedThisTerm: priorFreezes.length, frozenDaysThisCalendarYear: priorFreezes.reduce((sum, item) => sum + freezeDaysInYear(item.startDate, item.endDate, today.slice(0, 4)), 0),
+        planMaxFreezeDays: plan.maxFreezeDays, planMaxFreezesPerTerm: plan.maxFreezesPerTerm, planMinFreezeDays: plan.minFreezeDays,
+        policy, actorCanApprove: actor.permissions.has('memberships:approve') });
+      const now = this.runtime.nowIso();
+      const freezeId = newId();
+      tx.insert(membershipFreezes).values({ id: freezeId, membershipId: id, memberId: row.memberId, startDate: today,
+        endDate: addDaysYmd(today, decision.days - 1), requestedDays, appliedDays: 0, reason: why, status: 'active',
+        approvedBy: requestedDays > policy.requiresApprovalAboveDays && actor.permissions.has('memberships:approve') ? actor.userId : null, createdBy: actor.userId, createdAt: now }).run();
+      tx.insert(membershipEvents).values({ id: newId(), membershipId: id, memberId: row.memberId, eventType: 'frozen',
+        beforeJson: JSON.stringify({ lifecycle: row.lifecycle, endDate: row.endDate }),
+        afterJson: JSON.stringify({ lifecycle: row.lifecycle, membershipEndDate: row.endDate, freezeId, startDate: today, freezeEndDate: addDaysYmd(today, decision.days - 1), requestedDays }),
+        reason: why, actorUserId: actor.userId, createdAt: now }).run();
+      this.runtime.audit(tx, actor, { action: 'membership.frozen', entityType: 'membership', entityId: id,
+        before: { lifecycle: row.lifecycle, endDate: row.endDate }, after: { freezeId, startDate: today, endDate: addDaysYmd(today, decision.days - 1), requestedDays }, reason: why });
+      return { membershipId: id, membershipNo: row.membershipNo, status: 'frozen', endDate: addDaysYmd(today, decision.days - 1) };
+    });
+  }
+
+  unfreeze(actor: Actor, id: string, reason: string): { membershipId: string; membershipNo: string; status: 'active'; appliedDays: number; endDate: string } {
+    requirePermission(actor, 'memberships:update');
+    this.runtime.assertModuleEnabled('memberships');
+    const why = reason.trim();
+    if (why.length < 3 || why.length > 300) throw new AppError('VALIDATION_ERROR', 'Provide a reactivation reason between 3 and 300 characters.');
+    return this.runtime.db.tx((tx) => {
+      const row = tx.select().from(memberships).where(eq(memberships.id, id)).get();
+      if (!row) throw new AppError('NOT_FOUND', 'Membership was not found.');
+      const freeze = tx.select().from(membershipFreezes).where(and(eq(membershipFreezes.membershipId, id), eq(membershipFreezes.status, 'active'))).get();
+      if (!freeze) throw new AppError('STATE_CONFLICT', 'Membership does not have an active freeze.');
+      if (row.lifecycle !== 'active') throw new AppError('STATE_CONFLICT', 'Only active memberships can be reactivated from a freeze.');
+      const today = this.runtime.today(tx);
+      const elapsedDays = compareYmd(today, freeze.startDate) >= 0 ? diffDaysYmd(freeze.startDate, today) + 1 : 0;
+      const scheduledDays = freeze.endDate ? diffDaysYmd(freeze.startDate, freeze.endDate) + 1 : freeze.requestedDays;
+      const appliedDays = Math.max(1, Math.min(freeze.requestedDays, scheduledDays, elapsedDays));
+      const endDate = addDaysYmd(row.endDate, appliedDays);
+      const now = this.runtime.nowIso();
+      tx.update(memberships).set({ endDate, updatedBy: actor.userId, updatedAt: now }).where(eq(memberships.id, id)).run();
+      tx.update(membershipFreezes).set({ status: 'ended', endDate: today, appliedDays, endedAt: now }).where(eq(membershipFreezes.id, freeze.id)).run();
+      tx.insert(membershipEvents).values({ id: newId(), membershipId: id, memberId: row.memberId, eventType: 'unfrozen',
+        beforeJson: JSON.stringify({ endDate: row.endDate, freezeEndDate: freeze.endDate }),
+        afterJson: JSON.stringify({ endDate, appliedDays, freezeId: freeze.id }), reason: why, actorUserId: actor.userId, createdAt: now }).run();
+      this.runtime.audit(tx, actor, { action: 'membership.unfrozen', entityType: 'membership', entityId: id,
+        before: { endDate: row.endDate, freezeId: freeze.id }, after: { endDate, appliedDays }, reason: why });
+      return { membershipId: id, membershipNo: row.membershipNo, status: 'active', appliedDays, endDate };
+    });
+  }
+
   cancel(actor: Actor, id: string, reason: string): { membershipId: string; membershipNo: string; status: 'cancelled' } {
     requirePermission(actor, 'memberships:update');
     this.runtime.assertModuleEnabled('memberships');
@@ -241,11 +324,13 @@ export class MembershipsService {
         throw new AppError('STATE_CONFLICT', 'Only an active or suspended membership can be cancelled.');
       }
       const now = this.runtime.nowIso();
+      const activeFreeze = tx.select().from(membershipFreezes).where(and(eq(membershipFreezes.membershipId, id), eq(membershipFreezes.status, 'active'))).get();
+      if (activeFreeze) tx.update(membershipFreezes).set({ status: 'cancelled', endDate: this.runtime.today(tx), appliedDays: 0, endedAt: now }).where(eq(membershipFreezes.id, activeFreeze.id)).run();
       tx.update(memberships).set({ lifecycle: 'cancelled', cancelledAt: now, cancelledBy: actor.userId,
         cancellationReason: why, updatedBy: actor.userId, updatedAt: now }).where(eq(memberships.id, id)).run();
       tx.insert(membershipEvents).values({ id: newId(), membershipId: id, memberId: row.memberId, eventType: 'cancelled',
-        beforeJson: JSON.stringify({ lifecycle: row.lifecycle, endDate: row.endDate }),
-        afterJson: JSON.stringify({ lifecycle: 'cancelled', endDate: row.endDate }),
+        beforeJson: JSON.stringify({ lifecycle: row.lifecycle, endDate: row.endDate, activeFreezeId: activeFreeze?.id ?? null }),
+        afterJson: JSON.stringify({ lifecycle: 'cancelled', endDate: row.endDate, freezeCancelled: Boolean(activeFreeze) }),
         reason: why, actorUserId: actor.userId, createdAt: now }).run();
       this.runtime.audit(tx, actor, { action: 'membership.cancelled', entityType: 'membership', entityId: id,
         before: { lifecycle: row.lifecycle, membershipNo: row.membershipNo },

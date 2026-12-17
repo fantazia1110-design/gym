@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
-import { eq } from 'drizzle-orm';
+import { and, eq, isNull } from 'drizzle-orm';
 import { z } from 'zod';
 import { AuthService, type LoginResult } from '../application/auth/auth-service';
 import { purgeMemberHistory } from '../application/members/member-purge';
@@ -27,10 +27,15 @@ import {
   incomeCategories,
   paymentMethods,
   themePresets,
+  roles,
+  users,
+  backupRecords,
+  restoreRecords,
 } from '../db/schema';
 import { seedSystemData } from '../db/seed';
 import { BackupService, type VerifiedBackupResult } from '../infrastructure/backup/backup-service';
 import { AutomaticBackupScheduler } from '../infrastructure/backup/automatic-backup-scheduler';
+import { MembershipFreezeScheduler } from '../infrastructure/memberships/membership-freeze-scheduler';
 import { DEFAULT_CURRENCY, DEFAULT_DATE_FORMAT, DEFAULT_TIMEZONE } from '../shared/constants';
 import { AppError, type ErrorPayload, type FieldIssue } from '../shared/errors';
 import type { Locale } from '../shared/i18n/messages';
@@ -57,8 +62,10 @@ import {
   wizardStep5Schema,
 } from '../shared/setup/wizard';
 import { todayInTimezone, zonedParts } from '../domain/dates/gym-date';
-import { validatePasswordStrength } from '../security/password';
+import { hashPassword, validatePasswordStrength, verifyPassword } from '../security/password';
+import { normalizeUsername } from '../domain/text/normalize';
 import { DATA_MANAGEMENT_ACTIONS } from '../shared/settings/data-management';
+import { RESTORE_DATABASE_CONFIRMATIONS } from '../shared/backup/restore';
 import { requirePermission, SYSTEM_ACTOR, type Actor } from '../security/rbac';
 import { DEFAULT_THEME_KEY } from '../shared/design-tokens/presets';
 import type { RuntimePaths } from './runtime-paths';
@@ -70,6 +77,7 @@ export interface MainServices {
   runtime: ServiceRuntime;
   backups: BackupService;
   backupScheduler: AutomaticBackupScheduler;
+  membershipFreezeScheduler: MembershipFreezeScheduler;
   bootstrap: BootstrapService;
   auth: AuthService;
   rules: BusinessRulesService;
@@ -298,7 +306,11 @@ export async function createMainServices(paths: RuntimePaths, options: MainServi
   });
   const rules = new BusinessRulesService(runtime);
   const backupScheduler = new AutomaticBackupScheduler(runtime, backups, () => paths.backupDir);
-  if (options.platform === process.platform) backupScheduler.start();
+  const membershipFreezeScheduler = new MembershipFreezeScheduler(runtime);
+  if ((options.platform ?? process.platform) === process.platform) {
+    backupScheduler.start();
+    membershipFreezeScheduler.start();
+  }
   const dashboard = new DashboardService(db);
   const memberService = new MembersService(runtime);
   const membershipsService = new MembershipsService(runtime);
@@ -606,10 +618,128 @@ export async function createMainServices(paths: RuntimePaths, options: MainServi
 
     'auth.lock': ({ sessionToken }) => toSessionDto(auth.lock(sessionToken)),
     'auth.unlock': async ({ sessionToken, password }) => toAuthDto(await auth.unlock(sessionToken, password)),
+    'auth.changePassword': async ({ sessionToken, currentPassword, newPassword }) => {
+      const { actor, user } = auth.resolveSession(sessionToken);
+      if (!(await verifyPassword(user.passwordHash, currentPassword))) throw new AppError('INVALID_CREDENTIALS', 'Current password is incorrect.');
+      if (currentPassword === newPassword) throw new AppError('WEAK_PASSWORD', 'Choose a password different from the current one.');
+      const profile = db.orm.select({ name: gymProfile.name }).from(gymProfile).where(eq(gymProfile.id, 'main')).get();
+      const fields = validatePasswordStrength(newPassword, {
+        minLength: runtime.rule('security.policy').minPasswordLength, username: user.username, displayName: user.displayName, gymName: profile?.name,
+      });
+      if (fields.length) throw new AppError('WEAK_PASSWORD', 'Choose a stronger password.', { fields });
+      const passwordHash = await hashPassword(newPassword);
+      const nowIso = runtime.nowIso();
+      db.tx((tx) => {
+        tx.update(users).set({ passwordHash, passwordAlgo: 'argon2id', passwordChangedAt: nowIso, mustChangePassword: false, tokenVersion: user.tokenVersion + 1, updatedAt: nowIso }).where(eq(users.id, user.id)).run();
+        runtime.audit(tx, actor, {
+          action: 'auth.password_changed', entityType: 'user', entityId: user.id,
+          summaryAr: `تغيير كلمة المرور للحساب: ${user.username}`, summaryEn: `Change password for account: ${user.username}`,
+          after: { passwordChanged: true }, nowIso,
+        });
+      });
+      options.rememberedSessionVault?.clear();
+      return { passwordChanged: true as const };
+    },
     'auth.recoverOwner': (p) => {
       const result = auth.recoverOwner(p);
       options.rememberedSessionVault?.clear();
       return result;
+    },
+    'users.list': ({ sessionToken }) => {
+      requireSessionActor(sessionToken, 'users:view');
+      const userRows = db.orm.select().from(users).all();
+      const roleRows = db.orm.select().from(roles).all();
+      const roleMap = new Map(roleRows.map((role) => [role.id, role]));
+      return {
+        users: userRows.filter((user) => !user.archivedAt).map((user) => {
+          const role = roleMap.get(user.roleId);
+          return {
+            id: user.id, username: user.username, displayName: user.displayName, roleId: user.roleId,
+            roleNameAr: role?.nameAr ?? 'بدون دور', roleNameEn: role?.nameEn ?? 'No role',
+            status: user.status, phone: user.phone, email: user.email, lastLoginAt: user.lastLoginAt,
+          };
+        }),
+        roles: roleRows.filter((role) => role.isActive).map(({ id, key, nameAr, nameEn }) => ({ id, key, nameAr, nameEn })),
+      };
+    },
+    'users.create': async ({ sessionToken, username, displayName, password, roleId, phone, email }) => {
+      const actor = requireSessionActor(sessionToken, 'users:create');
+      const normalized = normalizeUsername(username);
+      if (!normalized) throw new AppError('VALIDATION_ERROR', 'Enter a valid username.');
+      const role = db.orm.select().from(roles).where(eq(roles.id, roleId)).get();
+      if (!role?.isActive) throw new AppError('VALIDATION_ERROR', 'Select an active role.');
+      const profile = db.orm.select({ name: gymProfile.name }).from(gymProfile).where(eq(gymProfile.id, 'main')).get();
+      const passwordIssues = validatePasswordStrength(password, {
+        minLength: runtime.rule('security.policy').minPasswordLength, username: normalized, displayName, gymName: profile?.name,
+      });
+      if (passwordIssues.length) throw new AppError('WEAK_PASSWORD', 'Choose a stronger password.', { fields: passwordIssues });
+      const userId = randomUUID();
+      const nowIso = runtime.nowIso();
+      const passwordHash = await hashPassword(password);
+      db.tx((tx) => {
+        tx.insert(users).values({
+          id: userId, username: username.trim(), usernameNorm: normalized, displayName: displayName.trim(),
+          passwordHash, passwordAlgo: 'argon2id', passwordChangedAt: nowIso, roleId: role.id,
+          phone: phone?.trim() || null, email: email?.trim() || null, mustChangePassword: true, createdAt: nowIso, updatedAt: nowIso,
+        }).run();
+        runtime.audit(tx, actor, {
+          action: 'users.create', entityType: 'user', entityId: userId,
+          summaryAr: `إنشاء حساب مستخدم: ${normalized}`, summaryEn: `Create user account: ${normalized}`,
+          after: { username: normalized, roleKey: role.key, status: 'active' }, nowIso,
+        });
+      });
+      return { userId, username: username.trim() };
+    },
+    'users.update': ({ sessionToken, userId, displayName, roleId, status, phone, email }) => {
+      const actor = requireSessionActor(sessionToken, 'users:update');
+      const current = db.orm.select().from(users).where(eq(users.id, userId)).get();
+      if (!current || current.archivedAt) throw new AppError('NOT_FOUND', 'User account was not found.');
+      const role = db.orm.select().from(roles).where(eq(roles.id, roleId)).get();
+      if (!role?.isActive) throw new AppError('VALIDATION_ERROR', 'Select an active role.');
+      if (actor.userId === userId && (roleId !== current.roleId || status !== current.status)) {
+        throw new AppError('FORBIDDEN', 'You cannot change your own role or account status.');
+      }
+      if (current.roleId === 'role-owner' && status === 'disabled') {
+        const owners = db.orm.select().from(users).where(and(eq(users.roleId, current.roleId), eq(users.status, 'active'), isNull(users.archivedAt))).all();
+        if (owners.length <= 1) throw new AppError('STATE_CONFLICT', 'The last active Owner account cannot be disabled.');
+      }
+      const nowIso = runtime.nowIso();
+      const accessChanged = roleId !== current.roleId || status !== current.status;
+      db.tx((tx) => {
+        tx.update(users).set({
+          displayName: displayName.trim(), roleId, status, phone: phone?.trim() || null, email: email?.trim() || null,
+          ...(accessChanged ? { tokenVersion: current.tokenVersion + 1 } : {}), updatedAt: nowIso,
+        }).where(eq(users.id, userId)).run();
+        runtime.audit(tx, actor, {
+          action: 'users.update', entityType: 'user', entityId: userId,
+          summaryAr: `تعديل حساب المستخدم: ${current.username}`, summaryEn: `Update user account: ${current.username}`,
+          before: { displayName: current.displayName, roleId: current.roleId, status: current.status, phone: current.phone, email: current.email },
+          after: { displayName: displayName.trim(), roleId, roleKey: role.key, status, phone: phone?.trim() || null, email: email?.trim() || null }, nowIso,
+        });
+      });
+      return { userId, status };
+    },
+    'users.resetPassword': async ({ sessionToken, userId, newPassword }) => {
+      const actor = requireSessionActor(sessionToken, 'users:reset');
+      if (actor.userId === userId) throw new AppError('FORBIDDEN', 'Use Owner recovery to reset your own password.');
+      const target = db.orm.select().from(users).where(eq(users.id, userId)).get();
+      if (!target || target.archivedAt) throw new AppError('NOT_FOUND', 'User account was not found.');
+      const profile = db.orm.select({ name: gymProfile.name }).from(gymProfile).where(eq(gymProfile.id, 'main')).get();
+      const passwordIssues = validatePasswordStrength(newPassword, {
+        minLength: runtime.rule('security.policy').minPasswordLength, username: target.username, displayName: target.displayName, gymName: profile?.name,
+      });
+      if (passwordIssues.length) throw new AppError('WEAK_PASSWORD', 'Choose a stronger password.', { fields: passwordIssues });
+      const passwordHash = await hashPassword(newPassword);
+      const nowIso = runtime.nowIso();
+      db.tx((tx) => {
+        tx.update(users).set({ passwordHash, passwordAlgo: 'argon2id', passwordChangedAt: nowIso, mustChangePassword: true, tokenVersion: target.tokenVersion + 1, updatedAt: nowIso }).where(eq(users.id, userId)).run();
+        runtime.audit(tx, actor, {
+          action: 'users.password_reset', entityType: 'user', entityId: userId,
+          summaryAr: `إعادة تعيين كلمة مرور المستخدم: ${target.username}`, summaryEn: `Reset user password: ${target.username}`,
+          after: { mustChangePassword: true }, nowIso,
+        });
+      });
+      return { userId, passwordChanged: true as const };
     },
     'backups.list': ({ sessionToken, limit }): BackupRecordDto[] => {
       requireSessionActor(sessionToken, 'backups:view');
@@ -631,6 +761,113 @@ export async function createMainServices(paths: RuntimePaths, options: MainServi
       const actor = requireSessionActor(sessionToken, 'backups:view');
       const r = backups.reverifyRecordedBackup(id, actor, () => runtime.nowDate());
       return { record: toBackupRecordDto(r.record), verified: r.verified, errors: r.errors };
+    },
+    'backups.restore': async ({ sessionToken, id, password, confirmation }) => {
+      const actor = requireSessionActor(sessionToken, 'backups:manage');
+      if (actor.roleKey !== 'owner' || !actor.userId) throw new AppError('FORBIDDEN', 'Only the Owner can restore a database backup.');
+      if (!Object.values(RESTORE_DATABASE_CONFIRMATIONS).includes(confirmation as typeof RESTORE_DATABASE_CONFIRMATIONS[keyof typeof RESTORE_DATABASE_CONFIRMATIONS])) throw new AppError('VALIDATION_ERROR', 'The typed confirmation phrase does not match exactly.');
+      const reauthenticated = await auth.unlock(sessionToken, password);
+      if (reauthenticated.actor.userId !== actor.userId || reauthenticated.actor.roleKey !== 'owner') {
+        throw new AppError('FORBIDDEN', 'Owner reauthentication is required to restore a database backup.');
+      }
+      if (db.dbPath === ':memory:') throw new AppError('STATE_CONFLICT', 'Database restore is unavailable for an in-memory database.');
+      const verifiedRecord = backups.reverifyRecordedBackup(id, actor, () => runtime.nowDate());
+      if (!verifiedRecord.verified) throw new AppError('BACKUP_VERIFICATION_FAILED', `Backup verification failed: ${verifiedRecord.errors.join(' | ')}`);
+      const inspection = backups.verifyBackupFile(verifiedRecord.record.filePath, verifiedRecord.record.sha256 ?? undefined);
+      const latestVersion = db.migrationStatus().latestVersion;
+      if (!inspection.verified || inspection.schemaVersion > latestVersion) {
+        throw new AppError('BACKUP_VERIFICATION_FAILED', 'The selected backup is invalid or uses a newer database schema than this application supports.');
+      }
+      dataManagementInProgress = true;
+      let restored = false;
+      let connectionClosed = false;
+      let stagePath: string | null = null;
+      let rollbackPath: string | null = null;
+      const livePath = db.dbPath;
+      const liveSidecars = [`${livePath}-wal`, `${livePath}-shm`];
+      const rollbackSidecars: string[] = [];
+      try {
+        const preRestore = await backups.createVerifiedBackup({
+          directory: paths.backupDir, triggerType: 'pre_restore', actor, pin: true,
+          note: `Verified safety copy before restoring ${verifiedRecord.record.fileName}`,
+          now: () => runtime.nowDate(),
+        });
+        stagePath = `${livePath}.restore-${randomUUID()}.sqlite`;
+        rollbackPath = `${livePath}.pre-restore-${randomUUID()}`;
+        fs.copyFileSync(verifiedRecord.record.filePath, stagePath, fs.constants.COPYFILE_EXCL);
+        const stagedInspection = backups.verifyBackupFile(stagePath);
+        if (!stagedInspection.quickCheckOk || !stagedInspection.integrityOk || !stagedInspection.foreignKeysOk || stagedInspection.sha256 !== verifiedRecord.record.sha256) {
+          throw new AppError('BACKUP_VERIFICATION_FAILED', 'The staged backup failed its SQLite integrity checks.');
+        }
+        db.close();
+        connectionClosed = true;
+        fs.renameSync(livePath, rollbackPath);
+        for (const sidecar of liveSidecars) {
+          const rollbackSidecar = `${rollbackPath}${sidecar.endsWith('-wal') ? '-wal' : '-shm'}`;
+          rollbackSidecars.push(rollbackSidecar);
+          if (fs.existsSync(sidecar)) fs.renameSync(sidecar, rollbackSidecar);
+        }
+        fs.renameSync(stagePath, livePath);
+        stagePath = null;
+        db.reopen();
+        const restoredAt = runtime.nowIso();
+        db.tx((tx) => {
+          tx.insert(backupRecords).values({
+            id: preRestore.recordId, fileName: preRestore.fileName, filePath: preRestore.filePath, directory: preRestore.directory,
+            triggerType: 'pre_restore', status: 'verified', sizeBytes: preRestore.sizeBytes, sha256: preRestore.sha256,
+            dbSchemaVersion: preRestore.dbSchemaVersion, integrityOk: true, foreignKeysOk: true, appVersion: preRestore.appVersion,
+            gfsBucket: 'pinned', isPinned: true, startedAt: preRestore.startedAt, completedAt: preRestore.completedAt,
+            verifiedAt: preRestore.completedAt, createdBy: null, createdAt: preRestore.completedAt,
+          }).run();
+          const sourceRecord = tx.select({ id: backupRecords.id }).from(backupRecords).where(eq(backupRecords.id, id)).get();
+          const restoredActorExists = tx.select({ id: users.id }).from(users).where(eq(users.id, actor.userId!)).get();
+          tx.insert(restoreRecords).values({
+            id: randomUUID(), backupRecordId: sourceRecord?.id ?? null, sourceFilePath: verifiedRecord.record.filePath,
+            sourceSha256: verifiedRecord.record.sha256, preRestoreBackupId: preRestore.recordId, status: 'completed',
+            postIntegrityOk: true, postForeignKeysOk: true, startedBy: restoredActorExists?.id ?? null,
+            startedAt: restoredAt, completedAt: restoredAt,
+          }).run();
+          runtime.audit(tx, SYSTEM_ACTOR, {
+            action: 'backup.restored', entityType: 'backup', entityId: id,
+            summaryAr: `استعادة قاعدة البيانات من النسخة: ${verifiedRecord.record.fileName}`,
+            summaryEn: `Database restored from backup: ${verifiedRecord.record.fileName}`,
+            after: { sourceFileName: verifiedRecord.record.fileName, sourceSha256: verifiedRecord.record.sha256, preRestoreBackupFileName: preRestore.fileName },
+            nowIso: restoredAt,
+          });
+        });
+        restored = true;
+        connectionClosed = false;
+        for (const file of [rollbackPath, ...rollbackSidecars]) if (file) { try { fs.rmSync(file, { force: true }); } catch { /* verified pre-restore backup remains the recovery path */ } }
+        options.onFactoryReset?.();
+        return { restored: true as const, restartRequired: true as const, backupFileName: verifiedRecord.record.fileName, preRestoreBackupFileName: preRestore.fileName };
+      } catch (error) {
+        if (!restored && rollbackPath && fs.existsSync(rollbackPath)) {
+          try {
+            db.close();
+            connectionClosed = true;
+            fs.rmSync(livePath, { force: true });
+            fs.rmSync(`${livePath}-wal`, { force: true });
+            fs.rmSync(`${livePath}-shm`, { force: true });
+            fs.renameSync(rollbackPath, livePath);
+            for (const rollbackSidecar of rollbackSidecars) {
+              const suffix = rollbackSidecar.endsWith('-wal') ? '-wal' : '-shm';
+              if (fs.existsSync(rollbackSidecar)) fs.renameSync(rollbackSidecar, `${livePath}${suffix}`);
+            }
+            db.reopen();
+            connectionClosed = false;
+          } catch (rollbackError) {
+            throw new AppError('INTEGRITY_ERROR', `Restore failed and automatic rollback could not reopen the original database: ${String(rollbackError).slice(0, 200)}`, { cause: error });
+          }
+        } else if (connectionClosed) {
+          try { db.reopen(); connectionClosed = false; } catch (reopenError) {
+            throw new AppError('INTEGRITY_ERROR', `Restore failed and the original database could not be reopened: ${String(reopenError).slice(0, 200)}`, { cause: error });
+          }
+        }
+        throw error;
+      } finally {
+        if (stagePath) fs.rmSync(stagePath, { force: true });
+        if (!restored) dataManagementInProgress = false;
+      }
     },
     'backups.policy.get': ({ sessionToken }) => {
       requireSessionActor(sessionToken, 'backups:view');
@@ -858,6 +1095,8 @@ export async function createMainServices(paths: RuntimePaths, options: MainServi
     'memberships.list': ({ sessionToken, ...options }) => membershipsService.list(requireSessionActor(sessionToken, 'memberships:view'), options),
     'memberships.create': ({ sessionToken, ...input }) => membershipsService.create(requireSessionActor(sessionToken, 'memberships:create'), input),
     'memberships.cancel': ({ sessionToken, membershipId, reason }) => membershipsService.cancel(requireSessionActor(sessionToken, 'memberships:update'), membershipId, reason),
+    'memberships.freeze': ({ sessionToken, membershipId, requestedDays, reason }) => membershipsService.freeze(requireSessionActor(sessionToken, 'memberships:update'), membershipId, requestedDays, reason),
+    'memberships.unfreeze': ({ sessionToken, membershipId, reason }) => membershipsService.unfreeze(requireSessionActor(sessionToken, 'memberships:update'), membershipId, reason),
     'memberships.qr.reissue': ({ sessionToken, membershipId }) => membershipsService.reissueQr(requireSessionActor(sessionToken, 'memberships:update'), membershipId),
     'memberships.barcode.reissue': ({ sessionToken, membershipId }) => membershipsService.reissueBarcode(requireSessionActor(sessionToken, 'memberships:update'), membershipId),
     'memberships.barcode.cancel': ({ sessionToken, barcodeId, reason }) => membershipsService.cancelBarcode(requireSessionActor(sessionToken, 'memberships:update'), barcodeId, reason),
@@ -888,9 +1127,9 @@ export async function createMainServices(paths: RuntimePaths, options: MainServi
   };
 
   return {
-    paths, db, runtime, backups, backupScheduler, bootstrap, auth, rules, handlers, preMigrationBackupId,
+    paths, db, runtime, backups, backupScheduler, membershipFreezeScheduler, bootstrap, auth, rules, handlers, preMigrationBackupId,
     previewLogin: () => toAuthDto(auth.previewLogin()),
-    close: () => { backupScheduler.stop(); db.close(); },
+    close: () => { membershipFreezeScheduler.stop(); backupScheduler.stop(); db.close(); },
   };
 }
 
@@ -947,9 +1186,15 @@ export function createResilientCommandHandlers(deps: ResilientHandlersDeps): Com
     'auth.lock': (p) => requireServices().handlers['auth.lock'](p),
     'auth.unlock': (p) => requireServices().handlers['auth.unlock'](p),
     'auth.recoverOwner': (p) => requireServices().handlers['auth.recoverOwner'](p),
+    'auth.changePassword': (p) => requireServices().handlers['auth.changePassword'](p),
+    'users.list': (p) => requireServices().handlers['users.list'](p),
+    'users.create': (p) => requireServices().handlers['users.create'](p),
+    'users.update': (p) => requireServices().handlers['users.update'](p),
+    'users.resetPassword': (p) => requireServices().handlers['users.resetPassword'](p),
     'backups.list': (p) => requireServices().handlers['backups.list'](p),
     'backups.create': (p) => requireServices().handlers['backups.create'](p),
     'backups.verify': (p) => requireServices().handlers['backups.verify'](p),
+    'backups.restore': (p) => requireServices().handlers['backups.restore'](p),
     'backups.policy.get': (p) => requireServices().handlers['backups.policy.get'](p),
     'backups.policy.update': (p) => requireServices().handlers['backups.policy.update'](p),
     'members.codeSettings.get': (p) => requireServices().handlers['members.codeSettings.get'](p),
@@ -978,6 +1223,8 @@ export function createResilientCommandHandlers(deps: ResilientHandlersDeps): Com
     'memberships.list': (p) => requireServices().handlers['memberships.list'](p),
     'memberships.create': (p) => requireServices().handlers['memberships.create'](p),
     'memberships.cancel': (p) => requireServices().handlers['memberships.cancel'](p),
+    'memberships.freeze': (p) => requireServices().handlers['memberships.freeze'](p),
+    'memberships.unfreeze': (p) => requireServices().handlers['memberships.unfreeze'](p),
     'memberships.qr.reissue': (p) => requireServices().handlers['memberships.qr.reissue'](p),
     'memberships.barcode.reissue': (p) => requireServices().handlers['memberships.barcode.reissue'](p),
     'memberships.barcode.cancel': (p) => requireServices().handlers['memberships.barcode.cancel'](p),

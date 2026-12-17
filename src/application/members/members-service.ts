@@ -1,7 +1,7 @@
 import { and, asc, count, desc, eq, like, or, sql } from 'drizzle-orm';
 import type { ServiceRuntime } from '../context';
 import type { Actor } from '../../security/rbac';
-import { requirePermission } from '../../security/rbac';
+import { requirePermission, SYSTEM_ACTOR } from '../../security/rbac';
 import { auditLogs, members } from '../../db/schema';
 import type { AttendanceEntryDto, MemberDto, MemberListDto, MemberProfileDto, MembershipDto } from '../../shared/ipc/contracts';
 import { deriveMembershipStatus } from '../../domain/memberships/engine';
@@ -9,6 +9,7 @@ import { AppError } from '../../shared/errors';
 import { newId } from '../../shared/ids';
 import { buildMemberSearchNorm, digitsOnly, normalizePhoneForEgypt, normalizeSearchText } from '../../domain/text/normalize';
 import { purgeMemberHistory } from './member-purge';
+import { expireDueMembershipFreezes } from '../memberships/freeze-expiry';
 
 type MemberFields = {
   fullName: string;
@@ -93,10 +94,14 @@ export class MembersService {
   profile(actor: Actor, id: string, options: { attendanceOffset?: number; attendanceLimit?: number } = {}): MemberProfileDto {
     requirePermission(actor, 'members:view');
     const member = this.get(actor, id);
-    const today = this.runtime.today();
+    const canMemberships = actor.permissions.has('memberships:view');
+    const today = this.runtime.db.tx((tx) => {
+      const current = this.runtime.today(tx);
+      if (canMemberships) expireDueMembershipFreezes(this.runtime, tx, SYSTEM_ACTOR, current);
+      return current;
+    });
     const attendanceOffset = Math.max(0, Math.trunc(options.attendanceOffset ?? 0));
     const attendanceLimit = Math.max(1, Math.min(100, Math.trunc(options.attendanceLimit ?? 50)));
-    const canMemberships = actor.permissions.has('memberships:view');
     const canAttendance = actor.permissions.has('attendance:view');
     const canFinance = actor.permissions.has('finance:view');
     const canCoaching = actor.permissions.has('pt:view') || actor.permissions.has('classes:view');
@@ -125,7 +130,8 @@ export class MembersService {
     const memberships: MembershipDto[] = canMemberships ? (raw.prepare(`
       SELECT ms.*, mp.name AS plan_name,
         (SELECT mb.id FROM membership_barcodes mb WHERE mb.membership_id = ms.id AND mb.status = 'active' ORDER BY mb.issued_at DESC LIMIT 1) AS active_barcode_id,
-        (SELECT mb.barcode_value FROM membership_barcodes mb WHERE mb.membership_id = ms.id AND mb.status = 'active' ORDER BY mb.issued_at DESC LIMIT 1) AS active_barcode
+        (SELECT mb.barcode_value FROM membership_barcodes mb WHERE mb.membership_id = ms.id AND mb.status = 'active' ORDER BY mb.issued_at DESC LIMIT 1) AS active_barcode,
+        EXISTS(SELECT 1 FROM membership_freezes mf WHERE mf.membership_id = ms.id AND mf.status = 'active') AS has_active_freeze
       FROM memberships ms JOIN membership_plans mp ON mp.id = ms.plan_id
       WHERE ms.member_id = ? ORDER BY ms.start_date DESC, ms.created_at DESC
     `).all(id) as Array<Record<string, unknown>>).map((row) => ({
@@ -133,7 +139,7 @@ export class MembersService {
       planId: String(row['plan_id']), planName: String(row['plan_name']), startDate: String(row['start_date']), endDate: String(row['end_date']),
       totalVisits: row['total_visits'] == null ? null : Number(row['total_visits']), usedVisits: Number(row['used_visits'] ?? 0),
       lifecycle: String(row['lifecycle']) as MembershipDto['lifecycle'],
-      status: deriveMembershipStatus({ lifecycle: String(row['lifecycle']) as MembershipDto['lifecycle'], startDate: String(row['start_date']), endDate: String(row['end_date']), totalVisits: row['total_visits'] == null ? null : Number(row['total_visits']), usedVisits: Number(row['used_visits'] ?? 0) }, { todayYmd: today, expiringSoonDays: 7 }),
+      status: deriveMembershipStatus({ lifecycle: String(row['lifecycle']) as MembershipDto['lifecycle'], startDate: String(row['start_date']), endDate: String(row['end_date']), totalVisits: row['total_visits'] == null ? null : Number(row['total_visits']), usedVisits: Number(row['used_visits'] ?? 0) }, { todayYmd: today, expiringSoonDays: 7, hasActiveFreeze: Boolean(row['has_active_freeze']) }),
       totalAmountMinor: Number(row['total_amount_minor'] ?? 0), paidAmountMinor: Number(row['paid_amount_minor'] ?? 0),
       invoiceId: row['invoice_id'] == null ? null : String(row['invoice_id']), createdAt: String(row['created_at']),
       qrPayload: row['qr_code'] ? `gym-membership:v1:${String(row['qr_code'])}` : null,

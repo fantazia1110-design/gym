@@ -1,7 +1,7 @@
 import { and, desc, eq, like, or, sql } from 'drizzle-orm';
 import type { ServiceRuntime } from '../context';
 import type { Actor } from '../../security/rbac';
-import { requirePermission } from '../../security/rbac';
+import { requirePermission, SYSTEM_ACTOR } from '../../security/rbac';
 import { attendance, attendanceAttempts, invoices, membershipBarcodes, membershipFreezes, membershipPlans, memberships, members, paymentMethods, payments } from '../../db/schema';
 import { newId } from '../../shared/ids';
 import { evaluateEntry } from '../../domain/attendance/policy';
@@ -9,6 +9,7 @@ import { digitsOnly, normalizeSearchText } from '../../domain/text/normalize';
 import { zonedParts } from '../../domain/dates/gym-date';
 import { AppError } from '../../shared/errors';
 import type { AttendanceEntryDto } from '../../shared/ipc/contracts';
+import { expireDueMembershipFreezes } from '../memberships/freeze-expiry';
 
 function toDto(row: typeof attendance.$inferSelect, memberName: string, memberNo: string): AttendanceEntryDto {
   return { id: row.id, memberId: row.memberId, memberName, memberNo, membershipId: row.membershipId, checkInAt: row.checkInAt,
@@ -51,6 +52,7 @@ export class AttendanceService {
     const query = input.lookup.trim();
     if (query.length < 2 || query.length > 120) throw new AppError('VALIDATION_ERROR', 'Enter a member name, phone, member number, or scan code.');
     return this.runtime.db.tx((tx) => {
+      expireDueMembershipFreezes(this.runtime, tx, SYSTEM_ACTOR, today);
       const normalized = normalizeSearchText(query);
       const digits = digitsOnly(query);
       const qrPrefix = 'gym-membership:v1:';

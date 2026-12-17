@@ -368,6 +368,16 @@ describe('Modern design system primitives & shell integrity', () => {
           if (subscription) { subscription.lifecycle = 'cancelled'; subscription.status = 'cancelled'; }
           return ok({ membershipId: String(payload?.['membershipId']), membershipNo: subscription?.membershipNo ?? 'SUB-000001', status: 'cancelled' });
         }
+        if (cmd === 'memberships.freeze') {
+          const subscription = subscriptions.find((row) => row.id === payload?.['membershipId']);
+          if (subscription) subscription.status = 'frozen';
+          return ok({ membershipId: String(payload?.['membershipId']), membershipNo: subscription?.membershipNo ?? 'SUB-000001', status: 'frozen', endDate: '2026-12-16' });
+        }
+        if (cmd === 'memberships.unfreeze') {
+          const subscription = subscriptions.find((row) => row.id === payload?.['membershipId']);
+          if (subscription) subscription.status = 'active';
+          return ok({ membershipId: String(payload?.['membershipId']), membershipNo: subscription?.membershipNo ?? 'SUB-000001', status: 'active', appliedDays: 2, endDate: '2027-01-11' });
+        }
         if (cmd === 'memberships.create') {
           const member = memberRecords.find((row) => row.id === payload?.['memberId']) ?? memberRecords[0]!;
           const plan = plans.find((row) => row.id === payload?.['planId']) ?? plans[0]!;
@@ -591,10 +601,26 @@ describe('Modern design system primitives & shell integrity', () => {
     expect(membershipRow.cells).toHaveLength(8);
     expect(within(membershipRow).getByText('نشط').closest('span')).toHaveAttribute('data-tone', 'success');
     expect(within(membershipRow).queryByRole('button', { name: 'إدارة البطاقة' })).not.toBeInTheDocument();
-    expect(within(membershipRow).getAllByRole('button')).toHaveLength(1);
+    expect(within(membershipRow).getAllByRole('button')).toHaveLength(2);
+    expect(within(membershipRow).getByRole('button', { name: 'تجميد مؤقت' })).toBeInTheDocument();
     expect(within(membershipRow).getByRole('button', { name: 'إلغاء الاشتراك' })).toHaveAttribute('data-variant', 'danger');
     expect(within(membershipRow).getByRole('button', { name: 'إلغاء الاشتراك' })).toHaveClass('w-full', 'font-bold');
-    const refreshedMembershipRow = screen.getByText('SUB-000001', { selector: 'td' }).closest('tr') as HTMLElement;
+    await user.click(within(membershipRow).getByRole('button', { name: 'تجميد مؤقت' }));
+    const freezeDialog = screen.getByRole('dialog', { name: 'تجميد الاشتراك مؤقتًا' });
+    expect(within(freezeDialog).getByLabelText('عدد أيام التجميد')).toHaveValue(7);
+    expect(within(freezeDialog).getByLabelText('السبب')).toBeRequired();
+    await user.type(within(freezeDialog).getByLabelText('السبب'), 'إجازة مؤقتة');
+    await user.click(within(freezeDialog).getByRole('button', { name: 'تأكيد التجميد' }));
+    expect(invokeMock).toHaveBeenCalledWith('memberships.freeze', expect.objectContaining({ membershipId: 'membership-ui-1', requestedDays: 7, reason: 'إجازة مؤقتة' }));
+    const frozenResumeButton = await screen.findByRole('button', { name: 'إنهاء التجميد' });
+    await user.click(frozenResumeButton);
+    const resumeDialog = screen.getByRole('dialog', { name: 'إنهاء تجميد الاشتراك' });
+    await user.type(within(resumeDialog).getByLabelText('السبب'), 'انتهاء الإجازة');
+    await user.click(within(resumeDialog).getByRole('button', { name: 'إنهاء التجميد' }));
+    expect(invokeMock).toHaveBeenCalledWith('memberships.unfreeze', expect.objectContaining({ membershipId: 'membership-ui-1', reason: 'انتهاء الإجازة' }));
+    const resumedMembershipRow = screen.getByText('SUB-000001', { selector: 'td' }).closest('tr') as HTMLElement;
+    expect(await within(resumedMembershipRow).findByRole('button', { name: 'تجميد مؤقت' })).toBeInTheDocument();
+    const refreshedMembershipRow = resumedMembershipRow;
     await user.click(within(refreshedMembershipRow).getByRole('button', { name: 'إلغاء الاشتراك' }));
     const membershipCancelDialog = screen.getByRole('dialog', { name: 'تأكيد إلغاء الاشتراك' });
     expect(within(membershipCancelDialog).getByText(/لا يؤدي هذا الإجراء تلقائيًا إلى رد المبلغ/)).toBeInTheDocument();

@@ -57,6 +57,17 @@ describe('BackupService — verified Online Backups without risking prior good b
     } finally {
       copy.close();
     }
+
+    // Rehearse restoring the verified artifact into an isolated SQLite file, never over the live test DB.
+    const restoredCopyPath = path.join(h.dir, 'restored-copy.sqlite');
+    fs.copyFileSync(result.filePath, restoredCopyPath);
+    const restoredCopy = new DatabaseSync(restoredCopyPath);
+    try {
+      expect(restoredCopy.prepare('PRAGMA quick_check').get()).toMatchObject({ quick_check: 'ok' });
+      expect(restoredCopy.prepare("SELECT member_no AS no FROM members WHERE id = 'm-wal'").get()).toMatchObject({ no: 'MEM-000777' });
+    } finally {
+      restoredCopy.close();
+    }
     expect(service.latestVerified()?.id).toBe(result.recordId);
     expect(service.list()[0]).toMatchObject({ id: result.recordId, status: 'verified', existsOnDisk: true });
   });

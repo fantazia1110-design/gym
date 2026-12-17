@@ -3,9 +3,10 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { DatabaseSync } from 'node:sqlite';
+import { eq } from 'drizzle-orm';
 import { GymDatabase } from '../../src/db/client';
 import { seedSystemData } from '../../src/db/seed';
-import { appSettings } from '../../src/db/schema';
+import { appSettings, backupRecords, restoreRecords } from '../../src/db/schema';
 import { loadAndVerifyManifest, type MigrationManifest } from '../../src/db/migrator';
 import {
   createMainServices,
@@ -14,6 +15,8 @@ import {
 } from '../../src/main/service-container';
 import { resolveRuntimePaths, type RuntimePaths } from '../../src/main/runtime-paths';
 import { AppError, toErrorPayload, type ErrorPayload } from '../../src/shared/errors';
+import { RESTORE_DATABASE_CONFIRMATIONS } from '../../src/shared/backup/restore';
+import { TEST_OWNER_PASSWORD, testFirstRunPayload } from '../helpers/setup-fixture';
 
 const fullMigrations = path.resolve('migrations');
 const tempRoots: string[] = [];
@@ -110,6 +113,38 @@ describe('Main service container startup gates', () => {
 
     await expect(svc.handlers['setup.chooseBackupDirectory']({})).resolves.toBe(path.join(root, 'chosen-backups'));
     expect(pickerDefaultPath).toBe(paths.backupDir);
+  });
+
+  it('restores a verified backup only after Owner reauthentication and retains a verified safety copy', async () => {
+    const root = makeRoot();
+    const paths = pathsFor(root);
+    let restartRequested = false;
+    const svc = await createMainServices(paths, {
+      appVersion: '1.0.0-test', migrationsDir: fullMigrations,
+      onFactoryReset: () => { restartRequested = true; },
+    });
+    openServices.push(svc);
+    const setup = await svc.bootstrap.completeFirstRun(testFirstRunPayload(paths.backupDir));
+    const login = await svc.auth.login({ username: 'gym.owner', password: TEST_OWNER_PASSWORD });
+    svc.db.raw.prepare("UPDATE users SET display_name = 'Changed before restore' WHERE username_norm = 'gym.owner'").run();
+
+    await expect(svc.handlers['backups.restore']({
+      sessionToken: login.token, id: setup.backup.recordId, password: 'wrong password',
+      confirmation: RESTORE_DATABASE_CONFIRMATIONS.ar,
+    })).rejects.toMatchObject({ code: 'INVALID_CREDENTIALS' });
+    expect(svc.db.raw.prepare("SELECT display_name FROM users WHERE username_norm = 'gym.owner'").get()).toMatchObject({ display_name: 'Changed before restore' });
+
+    const restored = await svc.handlers['backups.restore']({
+      sessionToken: login.token, id: setup.backup.recordId, password: TEST_OWNER_PASSWORD,
+      confirmation: RESTORE_DATABASE_CONFIRMATIONS.ar,
+    });
+    expect(restored).toMatchObject({ restored: true, restartRequired: true, backupFileName: setup.backup.fileName });
+    expect(restored.preRestoreBackupFileName).toMatch(/\.sqlite$/);
+    expect(svc.db.raw.prepare("SELECT display_name FROM users WHERE username_norm = 'gym.owner'").get()).not.toMatchObject({ display_name: 'Changed before restore' });
+    expect(fs.existsSync(path.join(paths.backupDir, restored.preRestoreBackupFileName))).toBe(true);
+    expect(svc.db.orm.select().from(backupRecords).where(eq(backupRecords.fileName, restored.preRestoreBackupFileName)).get()).toMatchObject({ status: 'verified', isPinned: true });
+    expect(svc.db.orm.select().from(restoreRecords).all()).toHaveLength(1);
+    expect(restartRequested).toBe(true);
   });
 
   it('boots a fresh local DB, applies all migrations, seeds catalog data only, and serves typed bootstrap info', async () => {

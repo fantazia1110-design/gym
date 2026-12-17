@@ -91,6 +91,19 @@ export const IPC_COMMANDS = {
     newPassword: z.string().min(1).max(256),
     confirmPassword: z.string().min(1).max(256),
   }).strict(),
+  'auth.changePassword': z.object({ sessionToken: sessionTokenInput, currentPassword: z.string().min(1).max(128), newPassword: z.string().min(1).max(128) }).strict(),
+  'users.list': z.object({ sessionToken: sessionTokenInput }).strict(),
+  'users.create': z.object({
+    sessionToken: sessionTokenInput, username: z.string().trim().min(3).max(80),
+    displayName: z.string().trim().min(1).max(120), password: z.string().min(1).max(128),
+    roleId: z.string().min(1).max(80), phone: z.string().trim().max(40).optional(), email: z.string().trim().email().max(254).optional(),
+  }).strict(),
+  'users.update': z.object({
+    sessionToken: sessionTokenInput, userId: z.string().min(1).max(80), displayName: z.string().trim().min(1).max(120),
+    roleId: z.string().min(1).max(80), status: z.enum(['active', 'disabled']), phone: z.string().trim().max(40).optional(),
+    email: z.string().trim().email().max(254).optional(),
+  }).strict(),
+  'users.resetPassword': z.object({ sessionToken: sessionTokenInput, userId: z.string().min(1).max(80), newPassword: z.string().min(1).max(128) }).strict(),
   'backups.list': z.object({
     sessionToken: optionalSessionTokenInput,
     limit: z.number().int().min(1).max(500).optional(),
@@ -103,6 +116,10 @@ export const IPC_COMMANDS = {
   'backups.verify': z.object({
     sessionToken: optionalSessionTokenInput,
     id: z.string().trim().min(1).max(80),
+  }).strict(),
+  'backups.restore': z.object({
+    sessionToken: sessionTokenInput, id: z.string().trim().min(1).max(80),
+    password: z.string().min(1).max(256), confirmation: z.string().trim().min(1).max(100),
   }).strict(),
   'backups.policy.get': z.object({ sessionToken: sessionTokenInput }).strict(),
   'backups.policy.update': z.object({
@@ -236,6 +253,8 @@ export const IPC_COMMANDS = {
     changeTiming: z.enum(['immediate', 'after_current']).optional(),
   }).strict(),
   'memberships.cancel': z.object({ sessionToken: sessionTokenInput, membershipId: z.string().uuid(), reason: z.string().trim().min(3).max(300) }).strict(),
+  'memberships.freeze': z.object({ sessionToken: sessionTokenInput, membershipId: z.string().uuid(), requestedDays: z.number().int().min(1).max(365), reason: z.string().trim().min(3).max(300) }).strict(),
+  'memberships.unfreeze': z.object({ sessionToken: sessionTokenInput, membershipId: z.string().uuid(), reason: z.string().trim().min(3).max(300) }).strict(),
   'memberships.qr.reissue': z.object({ sessionToken: sessionTokenInput, membershipId: z.string().uuid() }).strict(),
   'memberships.barcode.reissue': z.object({ sessionToken: sessionTokenInput, membershipId: z.string().uuid() }).strict(),
   'memberships.barcode.cancel': z.object({ sessionToken: sessionTokenInput, barcodeId: z.string().uuid(), reason: z.string().trim().min(3).max(300) }).strict(),
@@ -659,9 +678,15 @@ export interface IpcCommandOutputs {
   'auth.lock': SessionDto;
   'auth.unlock': AuthResultDto;
   'auth.recoverOwner': OwnerRecoveryResultDto;
+  'auth.changePassword': { passwordChanged: true };
+  'users.list': { users: Array<{ id: string; username: string; displayName: string; roleId: string; roleNameAr: string; roleNameEn: string; status: 'active' | 'disabled' | 'locked'; phone: string | null; email: string | null; lastLoginAt: string | null }>; roles: Array<{ id: string; key: string; nameAr: string; nameEn: string }> };
+  'users.create': { userId: string; username: string };
+  'users.update': { userId: string; status: 'active' | 'disabled' };
+  'users.resetPassword': { userId: string; passwordChanged: true };
   'backups.list': BackupRecordDto[];
   'backups.create': VerifiedBackupDto;
   'backups.verify': BackupVerifyResultDto;
+  'backups.restore': { restored: true; restartRequired: true; backupFileName: string; preRestoreBackupFileName: string };
   'backups.policy.get': BackupPolicySettingsDto;
   'backups.policy.update': BackupPolicySettingsDto;
   'members.codeSettings.get': { mode: MemberCodeMode };
@@ -690,6 +715,8 @@ export interface IpcCommandOutputs {
   'memberships.list': { rows: MembershipDto[]; total: number; limit: number; offset: number };
   'memberships.create': MembershipDto;
   'memberships.cancel': { membershipId: string; membershipNo: string; status: 'cancelled' };
+  'memberships.freeze': { membershipId: string; membershipNo: string; status: 'frozen'; endDate: string };
+  'memberships.unfreeze': { membershipId: string; membershipNo: string; status: 'active'; appliedDays: number; endDate: string };
   'memberships.qr.reissue': { membershipId: string; membershipNo: string; qrPayload: string };
   'memberships.barcode.reissue': { membershipId: string; membershipNo: string; barcodeId: string; barcodeValue: string };
   'memberships.barcode.cancel': { barcodeId: string; status: 'cancelled' };

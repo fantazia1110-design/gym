@@ -9,6 +9,7 @@ import { appSettings, auditLogs, cashboxes, membershipBarcodes, membershipFreeze
 import { FinanceService } from '../../src/application/finance/finance-service';
 import { asc, eq } from 'drizzle-orm';
 import { verifyAuditChain } from '../../src/security/audit';
+import { MembershipFreezeScheduler } from '../../src/infrastructure/memberships/membership-freeze-scheduler';
 
 let handle: TestDatabaseHandle | null = null;
 afterEach(() => { handle?.cleanup(); handle = null; });
@@ -104,9 +105,10 @@ describe('MembershipsService', () => {
     });
     const plan = service.createPlan(SYSTEM_ACTOR, {
       code: 'CANCEL-TEST', name: 'باقة الإلغاء', nameEn: null, kind: 'monthly', durationDays: null, durationMonths: 1,
-      visitCount: null, priceMinor: 25000, taxRateBps: 0, maxFreezeDays: 0, maxFreezesPerTerm: 0, minFreezeDays: 1,
+      visitCount: null, priceMinor: 25000, taxRateBps: 0, maxFreezeDays: 10, maxFreezesPerTerm: 1, minFreezeDays: 3,
     });
     const membership = service.create(SYSTEM_ACTOR, { memberId: member.id, planId: plan.id });
+    service.freeze(SYSTEM_ACTOR, membership.id, 3, 'تعليق قبل الإلغاء');
     const invoiceBefore = handle.db.raw.prepare('SELECT status,total_minor,paid_minor FROM invoices WHERE id = ?').get(membership.invoiceId);
 
     expect(service.cancel(SYSTEM_ACTOR, membership.id, 'طلب إلغاء العضو')).toEqual({
@@ -117,10 +119,51 @@ describe('MembershipsService', () => {
       lifecycle: 'cancelled', cancellation_reason: 'طلب إلغاء العضو', cancelled_by: SYSTEM_ACTOR.userId,
     });
     expect(handle.db.raw.prepare('SELECT status,total_minor,paid_minor FROM invoices WHERE id = ?').get(membership.invoiceId)).toEqual(invoiceBefore);
+    expect(handle.db.orm.select().from(membershipFreezes).where(eq(membershipFreezes.membershipId, membership.id)).get()).toMatchObject({ status: 'cancelled', appliedDays: 0 });
     expect(handle.db.raw.prepare("SELECT event_type,reason FROM membership_events WHERE membership_id = ? AND event_type = 'cancelled'").get(membership.id)).toMatchObject({ event_type: 'cancelled', reason: 'طلب إلغاء العضو' });
     expect(() => service.cancel(SYSTEM_ACTOR, membership.id, 'إلغاء مرة أخرى')).toThrowError(expect.objectContaining({ code: 'STATE_CONFLICT' }));
     const audit = handle.db.orm.select().from(auditLogs).orderBy(asc(auditLogs.seq)).all();
     expect(verifyAuditChain(audit).valid).toBe(true);
+  });
+
+  it('freezes attendance, enforces freeze policy, extends the term on resume, and records an audit trail', () => {
+    handle = createTestDatabase();
+    let now = new Date('2026-12-10T12:00:00.000Z');
+    const runtime = new ServiceRuntime(handle.db, { now: () => now });
+    const membersService = new MembersService(runtime);
+    const service = new MembershipsService(runtime);
+    const member = membersService.create(SYSTEM_ACTOR, {
+      fullName: 'اختبار التجميد', fullNameEn: null, phone: '01002223334', phoneAlt: null, email: null,
+      birthDate: null, gender: null, address: null, joinDate: '2026-12-10', status: 'active',
+      emergencyContactName: null, emergencyContactPhone: null, emergencyContactRelation: null, notes: null,
+    });
+    const plan = service.createPlan(SYSTEM_ACTOR, {
+      code: 'FREEZE-TEST', name: 'باقة التجميد', nameEn: null, kind: 'monthly', durationDays: null, durationMonths: 1,
+      visitCount: null, priceMinor: 25000, taxRateBps: 0, maxFreezeDays: 10, maxFreezesPerTerm: 2, minFreezeDays: 3,
+    });
+    const membership = service.create(SYSTEM_ACTOR, { memberId: member.id, planId: plan.id });
+    const attendance = new AttendanceService(runtime);
+    const forbiddenActor = { ...SYSTEM_ACTOR, userId: 'not-authorized-user', roleKey: 'staff', permissions: new Set<string>() };
+    expect(() => service.freeze(forbiddenActor, membership.id, 7, 'ظرف صحي مؤقت')).toThrowError(expect.objectContaining({ code: 'FORBIDDEN' }));
+    expect(service.freeze(SYSTEM_ACTOR, membership.id, 7, 'ظرف صحي مؤقت')).toMatchObject({ status: 'frozen', endDate: '2026-12-16' });
+    expect(service.list(SYSTEM_ACTOR, {}).rows.find((row) => row.id === membership.id)?.status).toBe('frozen');
+    expect(attendance.checkIn(SYSTEM_ACTOR, { lookup: member.memberNo, method: 'member_no' })).toMatchObject({ allowed: false, reasonCode: 'FROZEN' });
+    expect(() => service.freeze(SYSTEM_ACTOR, membership.id, 3, 'محاولة ثانية')).toThrowError(expect.objectContaining({ code: 'STATE_CONFLICT' }));
+    now = new Date('2026-12-12T12:00:00.000Z');
+    expect(service.unfreeze(SYSTEM_ACTOR, membership.id, 'انتهاء الظرف الصحي')).toMatchObject({ status: 'active', appliedDays: 3, endDate: '2027-01-12' });
+    expect(service.list(SYSTEM_ACTOR, {}).rows.find((row) => row.id === membership.id)?.status).toBe('active');
+    expect(handle.db.orm.select().from(membershipFreezes).where(eq(membershipFreezes.membershipId, membership.id)).get()).toMatchObject({ status: 'ended', requestedDays: 7, appliedDays: 3, reason: 'ظرف صحي مؤقت' });
+    expect(handle.db.raw.prepare("SELECT count(*) AS n FROM membership_events WHERE membership_id = ? AND event_type IN ('frozen','unfrozen')").get(membership.id)).toMatchObject({ n: 2 });
+
+    service.freeze(SYSTEM_ACTOR, membership.id, 3, 'إجازة ثلاثة أيام');
+    now = new Date('2026-12-15T12:00:00.000Z');
+    expect(new MembershipFreezeScheduler(runtime).runOnce()).toBe(1);
+    expect(attendance.checkIn(SYSTEM_ACTOR, { lookup: member.memberNo, method: 'member_no' })).toMatchObject({ allowed: true });
+    expect(service.list(SYSTEM_ACTOR, {}).rows.find((row) => row.id === membership.id)).toMatchObject({ status: 'active', endDate: '2027-01-15' });
+    expect(handle.db.orm.select().from(membershipFreezes).where(eq(membershipFreezes.membershipId, membership.id)).all()).toMatchObject([
+      { status: 'ended', appliedDays: 3 }, { status: 'ended', appliedDays: 3 },
+    ]);
+    expect(verifyAuditChain(handle.db.orm.select().from(auditLogs).orderBy(asc(auditLogs.seq)).all()).valid).toBe(true);
   });
 
   it('never generates member QR or membership barcodes and accepts externally assigned member codes', () => {

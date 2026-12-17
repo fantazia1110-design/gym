@@ -2,6 +2,7 @@ import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { BUILT_IN_THEMES } from '@shared/design-tokens';
+import { RESTORE_DATABASE_CONFIRMATIONS } from '@shared/backup/restore';
 import { fail, ok } from '@shared/errors';
 import type { AuthResultDto, BackupRecordDto, BootstrapInfoDto, GymBridge } from '@shared/ipc/contracts';
 import App from '@renderer/App';
@@ -99,6 +100,9 @@ describe('Sign-in, lock/unlock, live backups & Owner recovery UI', () => {
       if (command === 'backups.verify') {
         return ok({ record: MANUAL_BACKUP, verified: true, errors: [] });
       }
+      if (command === 'backups.restore') {
+        return ok({ restored: true, restartRequired: true, backupFileName: MANUAL_BACKUP.fileName, preRestoreBackupFileName: 'gym-backup-pre-restore.sqlite' });
+      }
       if (command === 'auth.lock') {
         locked = true;
         return ok(makeAuth(String(payload['sessionToken']), true).session);
@@ -154,6 +158,16 @@ describe('Sign-in, lock/unlock, live backups & Owner recovery UI', () => {
     const manualRow = screen.getByText('gym-backup-manual.sqlite').closest('li')!;
     await user.click(within(manualRow).getByRole('button', { name: 'إعادة فحص' }));
     expect(await screen.findByText('اجتازت النسخة الفحص الكامل والبصمة وملف التوثيق.')).toBeInTheDocument();
+    await user.click(within(manualRow).getByRole('button', { name: 'استعادة' }));
+    expect(await screen.findByRole('heading', { name: 'استعادة قاعدة البيانات' })).toBeInTheDocument();
+    await user.type(screen.getByLabelText('كلمة مرور المالك الحالية'), 'N7!kQ9-vR2-mX4');
+    await user.type(screen.getByLabelText('اكتب عبارة التأكيد حرفيًا'), RESTORE_DATABASE_CONFIRMATIONS.ar);
+    await user.click(screen.getByRole('button', { name: 'استعادة وإعادة التشغيل' }));
+    await waitFor(() => expect(invoke).toHaveBeenCalledWith('backups.restore', {
+      sessionToken: 'tok-login-abcdefghijklmnopqrstuvwxyz', id: MANUAL_BACKUP.id,
+      password: 'N7!kQ9-vR2-mX4', confirmation: RESTORE_DATABASE_CONFIRMATIONS.ar,
+    }));
+    expect(await screen.findByText(/سيعاد تشغيل التطبيق الآن/u)).toBeInTheDocument();
 
     // Lock -> wrong unlock -> correct unlock.
     await user.click(screen.getByRole('button', { name: 'قفل الجلسة' }));
